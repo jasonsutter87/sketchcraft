@@ -28,7 +28,7 @@ describe.skipIf(!bin)("Roof framing", () => {
   const members = async (name: string) => (await groups()).filter((g) => g.name === name);
   const framings = async () => (await groups()).filter((g) => g.name === "Roof framing");
   /** runs "Roof framing…" on `selection`, answering its form with its defaults and `answers`; `form` is the form it showed */
-  const frame = async (selection: object, answers: Record<string, unknown> = {}) => {
+  const frame = async (selection: Record<string, number[]>, answers: Record<string, unknown> = {}) => {
     const p = loadPlugin("roof-framing", engine);
     let form: { fields: { id: string; value: unknown }[] } | null = null;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
