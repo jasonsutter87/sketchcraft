@@ -1,0 +1,20 @@
+{
+  "name": "Block world",
+  "version": "1.0.0",
+  "requires": "0.3.17",
+  "author": "SketchCraft",
+  "description": "A seeded world of 1 m blocks in one click: meadow, desert or snow; gentle hills to mountains; lakes or islands; oaks, pines or cacti. The same seed builds the same world. Each material is its own group, and a spawn point lets Play mode walk it.",
+  "commands": [
+    {
+      "id": "block-world",
+      "label": "Block world…",
+      "hint": "A seeded voxel world: biome, hills, water and trees",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 13h6v8H3zM9 9h6v12H9zM15 5h6v16h-6zM3 13l6-4M9 9l6-4\"/></svg>"
+    },
+    {
+      "id": "block-world-sample",
+      "label": "Block world: sample",
+      "hint": "A 32-block meadow with a lake and trees (seed 2026)"
+    }
+  ]
+}
