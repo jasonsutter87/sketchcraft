@@ -631,6 +631,21 @@ pub fn remove(id: &str) -> Result<Value> {
     Ok(json!({"id": id, "moved_to": away}))
 }
 
+/// The name a plugin shows (its plugin.json `name`), from the id it runs as: for the history ("from plugin
+/// “Cabinets”", #579). None when no plugin has that id, or its manifest has no name.
+pub fn name_of(id: &str) -> Option<String> {
+    // an id is one folder name, never a path: letters, digits, dashes and underscores only
+    if id.is_empty() || id.len() > 80 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return None;
+    }
+    let manifest = match BUILTIN.iter().find(|(b, ..)| *b == id) {
+        Some((_, m, _)) => m.to_string(),
+        None => std::fs::read_to_string(dir().join(id).join("plugin.json")).ok()?,
+    };
+    let v: Value = serde_json::from_str(&manifest).ok()?;
+    v["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).map(String::from)
+}
+
 /// Every plugin: manifest fields, its code, and whether it's built in. A
 /// folder that can't be read is listed in `problems` instead.
 pub fn list() -> Value {

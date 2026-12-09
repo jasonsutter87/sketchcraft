@@ -115,12 +115,13 @@ export function PluginBanner({ plugin, form }: { plugin: Plugin; form?: boolean 
 /**
  * One CSV cell. A text cell that starts like a spreadsheet formula (= + - @, tab or
  * return) gets a leading quote, so opening the file in a spreadsheet can't run it;
- * real numbers are left as they are.
+ * real numbers are left as they are, written any usual way ("-3.5", "-.5", "-3,5", "-1,234.5"; #580).
  */
+const PLAIN_NUMBER = /^[-+]?(\d+([.,]\d+)*|[.,]\d+)([eE][-+]?\d+)?$/;
 export const guardCell = (v: string | number) => {
   const s = String(v ?? "");
   const number = typeof v === "number" && Number.isFinite(v);
-  return !number && /^[=+\-@\t\r]/.test(s) && !/^[-+]?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(s) ? `'${s}` : s;
+  return !number && /^[=+\-@\t\r]/.test(s) && !PLAIN_NUMBER.test(s) ? `'${s}` : s;
 };
 
 export const csvCell = (v: string | number) => {

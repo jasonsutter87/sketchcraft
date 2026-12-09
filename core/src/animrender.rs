@@ -191,6 +191,13 @@ impl VideoJob {
         self.stop.store(true, Ordering::SeqCst);
     }
 
+    /// The program is ending: stop drawing and remove the frames now. Nothing can save them as pictures once the
+    /// app is gone, and an app that quits without dropping what it holds would leave them for the day-old sweep (#580).
+    pub fn discard(&self) {
+        self.stop();
+        std::fs::remove_dir_all(self.dir.path()).ok();
+    }
+
     pub fn snapshot(&self) -> State {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }

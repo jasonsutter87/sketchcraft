@@ -309,6 +309,9 @@ pub struct Engine {
     redo_origins: Vec<String>,
     /// who the open batch's changes are from (the last plugin to send a command into it)
     batch_origin: Option<String>,
+    /// each plugin's display name by the id it runs as, looked up once (#579); emptied when plugins are installed,
+    /// updated or removed
+    plugin_names: HashMap<String, Option<String>>,
     /// what the last batch that a plugin made changed: who, and how many things (read by `end_batch`'s reply)
     last_batch: Option<(String, usize)>,
     /// drawings of sheet viewports and hatches kept between page views and exports (never saved; see `draft::cache`)
@@ -456,6 +459,13 @@ impl Engine {
         }
     }
 
+    /// The program is ending: a render's frames go (see `VideoJob::discard`).
+    pub fn discard_video_frames(&mut self) {
+        if let Some(job) = self.video_job.take() {
+            job.discard();
+        }
+    }
+
     /// Who made the step Undo would take back, and the one Redo would do again.
     pub fn undo_origin(&self) -> Option<&str> {
         if self.undo.is_empty() { None } else { self.step_origins.last().map(String::as_str) }
@@ -464,10 +474,22 @@ impl Engine {
         if self.redo.is_empty() { None } else { self.redo_origins.last().map(String::as_str) }
     }
 
+    /// The name the history shows for the plugin `from` (its plugin.json name; else its id).
+    fn plugin_shown(&mut self, from: Option<&str>) -> Option<String> {
+        let id = from?;
+        let name = self.plugin_names.entry(id.to_string()).or_insert_with(|| crate::plugins::name_of(id)).clone();
+        Some(name.unwrap_or_else(|| id.to_string()))
+    }
+
     /// Keep each step's origin beside the step: the commands that push or take steps say who made them.
     fn exec_value_tracked(&mut self, caller: &Caller, v: Value, from: Option<&str>) -> Value {
-        let label = Self::origin_label(caller, from);
         let cmd = v.get("cmd").and_then(Value::as_str).unwrap_or("").to_string();
+        // a plugin's steps are labeled with its name; `from` (its id) still keys anything by plugin
+        let shown = if matches!(caller, Caller::Plugin) { self.plugin_shown(from) } else { None };
+        let label = Self::origin_label(caller, shown.as_deref());
+        if PLUGIN_CHANGES.contains(&cmd.as_str()) {
+            self.plugin_names.clear();
+        }
         let (u0, r0) = (self.undo.len(), self.redo.len());
         // a plugin's commands inside a batch make the batch the plugin's
         if self.batch.is_some() && !matches!(caller, Caller::Ui) {
@@ -1606,6 +1628,9 @@ fn step_bytes(memo: &mut HashMap<(usize, usize, usize), usize>, s: &Step) -> usi
 }
 
 /// A plugin's id as `plugin_data` keys it: the same slug the install gives its folder.
+/// Commands that install, update or remove plugins: a plugin's name may change with them.
+const PLUGIN_CHANGES: &[&str] = &["install_plugin", "remove_plugin", "plugin_library_install"];
+
 fn plugin_key(name: &str) -> String {
     crate::plugins::slug(name)
 }

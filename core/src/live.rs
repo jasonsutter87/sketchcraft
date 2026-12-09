@@ -682,7 +682,12 @@ impl Live {
     /// The program is ending (the app quitting, the bridge stopping): write a change still waiting. The app calls this
     /// itself, because its process exits without dropping what it holds.
     pub fn flush_on_exit(&mut self) {
+        // a plugin or an agent still running: what it changed so far is kept (as one step), not lost (#580)
+        if self.engine.in_batch() {
+            self.exec_as(&Caller::Ui, &json!({"cmd": "end_batch"}));
+        }
         self.flush_deferred();
+        self.engine.discard_video_frames();
     }
 
     /// What a closed batch that shrank the model a lot, or ran something destructive, forces a backup for.
