@@ -160,3 +160,32 @@ fn requires_refuses_a_newer_app_and_a_bad_version() {
     assert_eq!(problem["error"], "Future needs SketchCraft 0.4.0 or later (you have 0.3.14)");
     std::fs::remove_dir_all(&home).ok();
 }
+
+#[test]
+fn every_plugin_folder_installs_with_the_commands_its_manifest_lists() {
+    let _turn = ENV.lock().unwrap_or_else(|p| p.into_inner());
+    let home = std::env::temp_dir().join(format!("sc-plugin-folders-{}", std::process::id()));
+    std::fs::remove_dir_all(&home).ok();
+    std::fs::create_dir_all(&home).unwrap();
+    std::env::set_var("SKETCHCRAFT_DOC", home.join("live.sketchcraft"));
+    // new enough for any plugin here, whatever release it waits for
+    std::env::set_var("SKETCHCRAFT_APP_VERSION", "99.0.0");
+    let mut e = Engine::new();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins");
+    let mut folders: Vec<String> = std::fs::read_dir(&root).unwrap().flatten().filter(|d| d.path().join("plugin.json").is_file()).map(|d| d.file_name().to_string_lossy().into_owned()).collect();
+    folders.sort();
+    assert!(folders.len() >= 15, "{folders:?}");
+    // Cut list and Map region come with the app
+    let builtin = ["cutlist", "mapregion"];
+    let ids = |v: &Value| v.as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    for folder in folders.iter().filter(|f| !builtin.contains(&f.as_str())) {
+        let manifest: Value = serde_json::from_slice(&std::fs::read(root.join(folder).join("plugin.json")).unwrap()).unwrap();
+        let r = run(&mut e, json!({"cmd":"install_plugin","data": b64(&zip_of_folder(folder))}));
+        assert_eq!(r["ok"], true, "{folder}: {r}");
+        let list = run(&mut e, json!({"cmd":"plugins"}));
+        assert_eq!(list["problems"], json!([]), "{folder}: {list}");
+        let p = list["plugins"].as_array().unwrap().iter().find(|p| p["id"] == r["id"]).unwrap_or_else(|| panic!("{folder} listed"));
+        assert_eq!(ids(&p["commands"]), ids(&manifest["commands"]), "{folder}");
+    }
+    std::fs::remove_dir_all(&home).ok();
+}
