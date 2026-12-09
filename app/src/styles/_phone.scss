@@ -32,6 +32,42 @@
     overflow-y: auto;
   }
 
+  /* the ✕ in the corner of every dialog (SheetClose): the sheet has no backdrop to tap and, on a phone, no Escape key.
+     It is drawn over the corner and stays there while the sheet scrolls; the first thing in the sheet (its title line)
+     leaves it room, so it takes none of a short screen's height. */
+  .sheet-x {
+    position: sticky;
+    top: -14px;
+    z-index: 5;
+    display: flex;
+    justify-content: flex-end;
+    height: 0;
+    margin: -14px -14px 0;
+
+    &-btn {
+      @include grid-center-box($tap);
+      border-radius: 50%;
+      background: var(--panel, $white);
+      font-size: 20px;
+      line-height: 1;
+      color: var(--muted);
+    }
+
+    + * {
+      padding-right: $tap;
+    }
+  }
+
+  /* the command search starts with its box, which is as wide as the sheet: it stops short of the ✕ */
+  .sheet.palette .sheet-x + input {
+    width: calc(100% - #{$tap});
+  }
+
+  .sheet.welcome .sheet-x {
+    top: 0;
+    margin: 0;
+  }
+
   /* fields a finger can hit, and text big enough not to need zooming */
   .sheet {
     input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
@@ -66,6 +102,40 @@
       flex-wrap: wrap;
       max-width: 100%;
     }
+  }
+
+  /* Render's settings: a label over its control (beside it the sun choices were squeezed to a word a line) */
+  .render-controls {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  /* a message sits at the bottom, where it does not cover a dialog's title and fields (at the top it did), and its Undo
+     is a finger wide */
+  .toast {
+    top: auto;
+    bottom: 16px;
+    max-width: calc(100% - 24px);
+
+    .toast-undo {
+      min-height: $tap - 4px;
+      padding: 2px 14px;
+    }
+  }
+
+  /* a plugin's form: the field takes what is left of the line (its box was a few pixels wider than the sheet) */
+  .plugin-field {
+    grid-template-columns: minmax(0, 8em) minmax(0, 1fr);
+
+    input,
+    select {
+      width: 100%;
+      min-width: 0;
+    }
+  }
+
+  .plugin-hint {
+    margin-left: calc(8em + 10px);
   }
 
   /* Themes: a layout card is a picture and its words, one card to a row */
@@ -128,12 +198,33 @@
       display: none;
     }
 
-    &.top {
+    &.top,
+    &.sub {
       position: fixed;
       left: 8px;
       right: 8px;
       top: calc(env(safe-area-inset-top, 0px) + 52px);
       max-height: calc(100dvh - 110px);
+    }
+
+    /* a submenu takes the place of its parent, under a "‹ Back" row, instead of cascading over it. Its place is set
+       inline from where a computer would put it beside its name, hence !important */
+    &.sub {
+      left: 8px !important;
+      right: 8px;
+      top: calc(env(safe-area-inset-top, 0px) + 52px) !important;
+      max-height: calc(100dvh - 110px) !important;
+      visibility: visible !important;
+    }
+
+    .mi-back {
+      position: sticky;
+      top: -5px;
+      z-index: 1;
+      display: flex;
+      background: var(--panel);
+      font-weight: 600;
+      color: var(--accent-ink);
     }
   }
 }
@@ -159,6 +250,10 @@
         flex: 1 0 auto;
         min-height: $tap - 6px;
       }
+    }
+
+    .menubar-item > button {
+      min-height: $tap - 4px;
     }
 
     .top-actions {
@@ -213,6 +308,194 @@
   }
 }
 
+/* ---------- the panels' rows (Outliner, Tags, Channel Box, Library, Views): a finger-sized row ---------- */
+
+/* a row button is drawn small but its box is $tap-row; the eye and lock are there on the selected row (and on rows
+   where they are switched on), since a finger has no hover to bring them out */
+@include phone {
+  .panel {
+    .orow {
+      height: $tap-row;
+
+      .rowbtn {
+        @include grid-center-box($tap-row);
+        display: none;
+      }
+
+      &.on .rowbtn,
+      .rowbtn.keep {
+        display: grid;
+        opacity: 1;
+      }
+    }
+
+    .swatch-in {
+      @include grid-center-box($tap-row);
+    }
+
+    .bytag {
+      min-height: $tap-row;
+    }
+
+    .cb-tabs button {
+      min-height: $tap-row;
+    }
+
+    .cb-row {
+      height: $tap-row;
+    }
+
+    .cb-f,
+    .cb-name {
+      height: $tap-row - 2px;
+    }
+
+    .wide-input {
+      min-height: $tap-row;
+    }
+
+    .btn.small,
+    .units-select,
+    .lib-search,
+    .cut-btn,
+    .hatch-btn {
+      min-height: $tap-row;
+    }
+
+    .cut-btn,
+    .hatch-btn {
+      min-width: $tap-row;
+    }
+
+    button.link {
+      display: inline-flex;
+      align-items: center;
+      min-height: $tap-row;
+      padding: 0 6px;
+    }
+  }
+}
+
+/* upright, a panel is half the screen: the channel names give the number boxes more of it, and the selected Outliner
+   row puts its eye and lock on a line of their own under the name (beside it they would squeeze the name out) */
+@include phone-portrait {
+  .panel .orow.on {
+    flex-wrap: wrap;
+    height: auto;
+    padding-bottom: 2px;
+
+    &::before {
+      content: "";
+      order: 1;
+      flex: 0 0 100%;
+      height: 0;
+    }
+
+    .name {
+      min-height: $tap-row;
+      line-height: $tap-row;
+    }
+
+    .rowbtn {
+      order: 2;
+    }
+
+    .rowbtn:not(.rowbtn ~ .rowbtn) {
+      margin-left: auto;
+    }
+  }
+
+  /* a name being typed takes the line, and a finger's height */
+  .panel .orow .rename {
+    flex: 1 1 0;
+    min-width: 0;
+    height: $tap-row - 6px;
+  }
+
+  .panel .cb-row {
+    grid-template-columns: 68px minmax(0, 1fr);
+  }
+}
+
+/* the Layout workspace: its tools and zoom buttons under a finger (the tool column scrolls when it is taller than the view) */
+@include phone {
+  .paper-tools .paper-tool {
+    @include size($tap-row);
+  }
+
+  .paper-bar button {
+    min-width: $tap-row;
+    min-height: $tap-row;
+  }
+
+  .panel input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]),
+  .panel select {
+    min-height: $tap-row - 4px;
+  }
+
+  .coach-hide {
+    @include size($tap-row);
+  }
+
+  .paper-opts input:not([type="checkbox"]),
+  .paper-opts select {
+    min-height: $tap-row - 4px;
+  }
+}
+
+/* the Animate workspace's time slider: the playback range bar and the transport buttons take a line each, finger-sized
+   (they were wrapped one after another, labels apart from their boxes), the numbers and switches follow */
+@include phone {
+  .time-slider .ts-range {
+    gap: 6px 8px;
+
+    .ts-bar {
+      order: -2;
+      flex: 1 0 100%;
+      height: $tap-row - 8px;
+    }
+
+    .ts-pb {
+      order: -1;
+      flex: 1 0 100%;
+      margin-left: 0;
+      gap: 4px;
+
+      button {
+        flex: 1;
+        height: $tap-row;
+      }
+    }
+
+    .ts-num,
+    .ts-tog {
+      min-height: $tap-row - 4px;
+    }
+  }
+}
+
+/* the on-screen keyboard takes more than half of an upright screen: the box being typed into gets what is left. Typing a
+   measurement (the Value box) wants the view, so the panels step aside; a channel or a rename wants its panel, so the view
+   gives up most of its room. (The window is resized for the keyboard, see MainActivity.kt.) */
+@include phone-portrait {
+  .app:has(.measure input:focus) {
+    grid-template-rows: auto minmax(0, 1fr);
+
+    .panel {
+      display: none;
+    }
+  }
+
+  .app:has(.panel input:focus) {
+    grid-template-rows: auto minmax(0, 1fr) minmax(0, 4fr);
+
+    .panel-toggles,
+    .measure {
+      display: none;
+    }
+  }
+}
+
 /* ---------- sideways: a short screen ---------- */
 
 @include phone-landscape {
@@ -232,5 +515,130 @@
   .app.dock-classic .ws-strip,
   .coach {
     display: none;
+  }
+
+  /* the Animate time slider is taller than the sideways screen has room for (it left the 3D view nothing): it takes a share
+     of the height and scrolls inside it */
+  .time-slider {
+    max-height: $phone-landscape-slider-share;
+    overflow-y: auto;
+  }
+}
+
+/* ---------- Play mode on a touch screen: a pad to walk with, buttons to jump, run and fly ---------- */
+
+/* the finger looks by dragging anywhere on the view (session.ts); the pad and the buttons are the keys. The keys'
+   words (W A S D ...) and R's give way to them. */
+@include touch {
+  /* the hint card, the Objects / Properties switches and the Value box are for building, and sat under the pad */
+  .app:has(.play-overlay) {
+    .coach,
+    .panel-toggles,
+    .measure {
+      display: none;
+    }
+  }
+
+  .play-overlay {
+    .play-message {
+      top: 38%;
+    }
+
+    .play-hint,
+    .play-back {
+      display: none;
+    }
+
+    .play-game {
+      top: 8px;
+      bottom: auto;
+    }
+
+    .play-touch {
+      display: block;
+    }
+
+    .play-pad,
+    .play-actions {
+      position: absolute;
+      bottom: 16px;
+      pointer-events: none;
+    }
+
+    .play-pad {
+      left: 16px;
+      display: grid;
+      grid-template-columns: repeat(3, $tap + 8px);
+      grid-template-rows: repeat(3, $tap + 8px);
+      gap: 4px;
+    }
+
+    .play-actions {
+      right: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .play-pad button,
+    .play-actions button {
+      @include size($tap + 8px);
+      border-radius: 50%;
+      background: $play-panel;
+      color: $play-ink;
+      font-size: 22px;
+      pointer-events: auto;
+      touch-action: none;
+      user-select: none;
+
+      &:active,
+      &[aria-pressed="true"] {
+        background: $play-gold;
+        color: $play-panel;
+      }
+    }
+
+    .play-pad-up {
+      grid-area: 1 / 2;
+    }
+
+    .play-pad-left {
+      grid-area: 2 / 1;
+    }
+
+    .play-pad-right {
+      grid-area: 2 / 3;
+    }
+
+    .play-pad-down {
+      grid-area: 3 / 2;
+    }
+
+    .play-leave {
+      min-height: $tap - 4px;
+    }
+  }
+}
+
+/* sideways with the on-screen keyboard up, little more than 100 px of the screen is left: the bars above the view step
+   aside so the box being typed into, the view and the panels share it */
+@include phone-landscape {
+  @media (max-height: 220px) {
+    .topbar,
+    .stage .toolbar,
+    .app.dock-classic .views,
+    .app.dock-classic .ws-strip {
+      display: none;
+    }
+
+    /* the two panels share one column: the one with the field being typed into gets all of it */
+    .app:has(.panel.right input:focus) .panel.left,
+    .app:has(.panel.left input:focus) .panel.right {
+      display: none;
+    }
+
+    .app:has(.panel input:focus) .panel {
+      grid-row: 2 / -1;
+    }
   }
 }

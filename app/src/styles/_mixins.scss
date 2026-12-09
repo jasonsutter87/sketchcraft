@@ -176,8 +176,16 @@
   }
 }
 
+// held sideways: short and wide. An upright phone with its keyboard up is short too (300 px), but never this wide.
 @mixin phone-landscape {
-  @media (max-height: $phone-landscape-height) and (pointer: coarse) {
+  @media (max-height: $phone-landscape-height) and (min-width: $phone-portrait-width + 1) and (pointer: coarse) {
+    @content;
+  }
+}
+
+/* any touch screen, large or small */
+@mixin touch {
+  @media (pointer: coarse) {
     @content;
   }
 }

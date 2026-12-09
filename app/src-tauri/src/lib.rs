@@ -491,7 +491,11 @@ fn doc_for(app: &tauri::App) -> std::path::PathBuf {
     if std::env::var_os("SKETCHCRAFT_DOC").is_none() {
         if let Ok(dir) = app.path().app_data_dir() {
             let _ = std::fs::create_dir_all(&dir);
-            return dir.join("live.sketchcraft");
+            let doc = dir.join("live.sketchcraft");
+            // the Plugins, Library and Backups folders go beside it (they had been looked for in a Documents folder a phone
+            // can't write to, so a plugin could not be installed)
+            sketchcraft::live::set_phone_doc(doc.clone());
+            return doc;
         }
     }
     let _ = app;

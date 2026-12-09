@@ -641,6 +641,10 @@
     font-size: 12px;
     white-space: nowrap;
   }
+  // the walking pad and the jump, run and fly buttons: for a finger (_phone.scss shows them on touch screens)
+  .play-touch {
+    display: none;
+  }
   .play-message {
     position: absolute;
     left: 50%;

@@ -22,7 +22,29 @@ function noticeText(n: PlayNotice, t: (k: string) => string) {
   return n.total ? fill("play.finishedGot", { time, got: n.got, total: n.total }) : fill("play.finished", { time });
 }
 
-export function PlayOverlay({ hud, onLeave }: { hud: PlayHud; onLeave: () => void }) {
+/** the pad a finger walks with (shown on touch screens only, by the styles): the key each button holds down for Play */
+const PAD: { key: string; code: string; label: string }[] = [
+  { key: "up", code: "KeyW", label: "▲" },
+  { key: "left", code: "KeyA", label: "◀" },
+  { key: "right", code: "KeyD", label: "▶" },
+  { key: "down", code: "KeyS", label: "▼" },
+];
+const BUTTONS: { key: string; code: string; label: string; text: string }[] = [
+  { key: "jump", code: "Space", label: "⤒", text: "play.jump" },
+  { key: "run", code: "ShiftLeft", label: "»", text: "play.run" },
+];
+
+/** a button held for as long as a finger is on it */
+function HoldButton({ code, onKey, className, label, name }: { code: string; onKey: (code: string, down: boolean) => void; className: string; label: string; name: string }) {
+  const up = () => onKey(code, false);
+  return (
+    <button className={`play-hud ${className}`} aria-label={name} title={name} onPointerDown={(e) => (e.currentTarget.setPointerCapture(e.pointerId), onKey(code, true))} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onContextMenu={(e) => e.preventDefault()}>
+      {label}
+    </button>
+  );
+}
+
+export function PlayOverlay({ hud, onLeave, onKey }: { hud: PlayHud; onLeave: () => void; onKey: (code: string, down: boolean) => void }) {
   const { t } = useLocale();
   const g = hud.game;
   return (
@@ -52,6 +74,21 @@ export function PlayOverlay({ hud, onLeave }: { hud: PlayHud; onLeave: () => voi
       <button className="play-hud play-leave" onClick={onLeave}>
         {t("play.leave")}
       </button>
+      <div className="play-touch">
+        <div className="play-pad">
+          {PAD.map((b) => (
+            <HoldButton key={b.key} code={b.code} onKey={onKey} className={`play-pad-${b.key}`} label={b.label} name={t(`play.pad.${b.key}`)} />
+          ))}
+        </div>
+        <div className="play-actions">
+          {BUTTONS.map((b) => (
+            <HoldButton key={b.key} code={b.code} onKey={onKey} className={`play-act-${b.key}`} label={b.label} name={t(b.text)} />
+          ))}
+          <button className="play-hud play-act-fly" aria-pressed={hud.mode === "fly"} aria-label={t("play.fly")} title={t("play.fly")} onClick={() => (onKey("KeyF", true), onKey("KeyF", false))}>
+            ✈
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

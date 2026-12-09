@@ -260,7 +260,20 @@ pub fn doc_path(var: Option<std::ffi::OsString>, testing: bool, home: Option<Pat
     home.unwrap_or_else(|| PathBuf::from(".")).join("Documents/SketchCraft/live.sketchcraft")
 }
 
+/// Where a phone keeps the model (its private data folder, which is the one place it can write): set once at start,
+/// so the Library, Plugins and Backups folders beside it follow, instead of a Documents folder that isn't there.
+static PHONE_DOC: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+pub fn set_phone_doc(doc: PathBuf) {
+    let _ = PHONE_DOC.set(doc);
+}
+
 pub fn default_doc() -> PathBuf {
+    if std::env::var_os("SKETCHCRAFT_DOC").is_none() {
+        if let Some(doc) = PHONE_DOC.get() {
+            return doc.clone();
+        }
+    }
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
     doc_path(std::env::var_os("SKETCHCRAFT_DOC"), running_as_cargo_test(), home)
 }

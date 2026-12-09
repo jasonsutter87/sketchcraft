@@ -626,6 +626,7 @@ function ModelingApp() {
     [playing, scene, picked]
   );
   const stopPlay = useCallback(() => playSession.current?.stop(), []);
+  const pressPlayKey = useCallback((code: string, down: boolean) => playSession.current?.press(code, down), []);
   // a new picture of the model (an animation pose) is what Play collides with; closing the window ends Play
   useEffect(() => {
     if (scene) playSession.current?.setScene(scene);
@@ -2535,7 +2536,7 @@ function ModelingApp() {
         {scene && loftPanel && <LoftPanel key={loftPanel.group ?? "new"} sel={sel} run={run} group={loftPanel.group} onSay={say} onClose={() => setLoftPanel(null)} />}
         {scene && <FlipbookBar scene={scene} run={run} refresh={refresh} busy={runningPlugins.length > 0} />}
         {scene?.laid_out && <LaidOutBar laid={scene.laid_out} selected={selIds(sel)} units={scene.units || "m"} onBack={backFromLaidOut} />}
-        {playHud && <PlayOverlay hud={playHud} onLeave={stopPlay} />}
+        {playHud && <PlayOverlay hud={playHud} onLeave={stopPlay} onKey={pressPlayKey} />}
         {working > 0 && (
           <div className="working" role="status" aria-live="polite">
             <span className="working-spin" aria-hidden="true" />

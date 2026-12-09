@@ -17,7 +17,7 @@ export { allowed, announceChange, batcher, MAX_COMMANDS, MAX_FETCHES, RUBY_REPLA
 export type { RunHandle, ToolPoint, ToolSession } from "./pluginhost";
 export type { PluginField, PluginForm, PluginResult };
 import { formatLength, parseLength } from "./units";
-import { Sheet, SheetHead, useEscapeToClose } from "./sheet";
+import { Sheet, SheetClose, SheetHead, useEscapeToClose } from "./sheet";
 import { RegionPicker, tilesLoadByThemselves, type Region } from "./regionpicker";
 import { installEntry, loadLibrary, type LibEntry, type Library } from "./pluginlibrary";
 import { LibraryBrowse, LibraryConfirm } from "./pluginlibraryui";
@@ -562,6 +562,7 @@ export function PluginFormDialog({ form, plugin, units, done, stop }: { form: Pl
         role="dialog"
         aria-label={form.title ?? plugin.name}
       >
+        <SheetClose onClose={() => done(null)} />
         <div className="sheet-head">
           <b>{form.title ?? plugin.name}</b>
           <span className="muted">{plugin.builtin ? t("plugins.builtinLabel") : t("plugins.pluginLabel").replace("{name}", () => String(plugin.name))}</span>
