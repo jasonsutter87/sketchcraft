@@ -263,7 +263,13 @@ fn the_cut_list_counts_every_railing_part() {
     // 4 posts + 24 balusters + the top rail + the bottom rail
     assert_eq!(n, 4 + 24 + 2, "{parts}");
     assert!(parts["parts"].as_array().unwrap().iter().any(|p| p["name"] == "Baluster"));
-    let _ = g;
+    // picked, the railing is an assembly: its parts are its pieces (what Cut list lists for the selection)
+    let picked = ok(&mut e, json!({"cmd": "parts", "ids": [g]}));
+    assert_eq!(picked["parts"].as_array().unwrap().len(), n, "{picked}");
+    // and a piece picked with it is still one part
+    let post = picked["parts"][0]["id"].clone();
+    let both = ok(&mut e, json!({"cmd": "parts", "ids": [post, g]}));
+    assert_eq!(both["parts"].as_array().unwrap().len(), n, "{both}");
     // and the stairs' own railings, with the steps
     let mut e = Engine::new();
     ok(&mut e, json!({"cmd": "stairs", "at": [0, 0, 0], "rise": 1.0, "railing": "left"}));

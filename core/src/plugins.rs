@@ -741,6 +741,38 @@ pub fn wanted_parts(m: &Model, ids: &[Id]) -> Vec<Id> {
     }
 }
 
+/// `ids` with each assembly in them (a group of groups with no faces of its own, like a framed wall or a roof's
+/// framing) opened into its parts: the shown groups inside it with nothing grouped inside them. A part listed twice,
+/// or inside an assembly listed too, is one part. (Lay out parts keeps a picked group whole; a parts list wants its boards.)
+pub fn open_assemblies(m: &Model, ids: &[Id]) -> Vec<Id> {
+    use std::collections::{HashMap, HashSet};
+    let mut kids: HashMap<Id, Vec<Id>> = HashMap::new();
+    for (&id, g) in &m.groups {
+        if let Some(p) = g.parent {
+            kids.entry(p).or_default().push(id);
+        }
+    }
+    let owns_faces: HashSet<Id> = m.faces.values().filter_map(|f| f.group).collect();
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    let mut todo: Vec<Id> = ids.iter().rev().copied().collect();
+    while let Some(id) = todo.pop() {
+        match kids.get(&id) {
+            Some(inside) if !owns_faces.contains(&id) => {
+                let mut inside: Vec<Id> = inside.iter().copied().filter(|k| !m.groups[k].hidden).collect();
+                inside.sort_unstable();
+                todo.extend(inside.into_iter().rev());
+            }
+            _ => {
+                if seen.insert(id) {
+                    out.push(id);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Measure these parts (see `measure`). The model's faces are sorted into their groups once, so the work grows with the
 /// model and not with the parts times the model.
 pub fn measure_parts(m: &Model, wanted: Vec<Id>) -> Vec<Measured> {
@@ -861,10 +893,10 @@ pub(crate) fn tidy3(v: DVec3, step: f64) -> [f64; 3] {
     v.to_array().map(|x| tidy(x, step))
 }
 
-/// What `parts` answers for each part: name, kind, material, `size` as [length, width, thickness] (largest first),
+/// What `parts` answers for each part (a picked assembly answers for its parts, see `open_assemblies`): name, kind, material, `size` as [length, width, thickness] (largest first),
 /// and its frame: `origin`, `axes` {u, w, n} and the `extent` along each (see `Measured`).
 pub fn parts(m: &Model, ids: &[Id]) -> Vec<Value> {
-    measure(m, ids)
+    measure(m, &open_assemblies(m, ids))
         .into_iter()
         .map(|p| {
             json!({
