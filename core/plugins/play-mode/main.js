@@ -4,8 +4,13 @@
 //
 //   a group named "Spawn point" (or "Spawn point 90": the way it faces, degrees from red toward green)
 //   a group named "Trigger: <message>"
+//   a group named "Collectible: <what>"  picked up by walking into it; a count and a timer show (0.3.18)
+//   a group named "Checkpoint"           where R (back) brings you once you've walked into it (0.3.18)
+//   a group named "Finish"               stops the timer (0.3.18); without one, the last collectible does
 //
-// A spawn point is a small pad; a trigger is a box. Neither is drawn or solid while Play runs.
+// A spawn point is a small pad; a trigger, a checkpoint and the finish are boxes. None of those is drawn or solid
+// while Play runs (a checkpoint's flag and the finish's arch are ordinary groups beside them, so they show). A
+// collectible is a gold gem, drawn until it's picked up, never solid.
 
 /** where a picked face is (its middle), else null */
 async function pickedFace(ctx) {
@@ -28,6 +33,111 @@ async function box(ctx, name, [x0, y0, z0], [x1, y1, z1]) {
 }
 
 const cleanMessage = (s) => String(s || "").trim().replace(/\s+/g, " ").slice(0, 200);
+
+/** run an engine command; a refusal becomes an error */
+const must = (ctx) => async (cmd) => {
+  const r = await ctx.run(cmd);
+  if (!r || r.ok === false) throw new Error((r && r.error) || cmd.cmd);
+  return r;
+};
+
+const GOLD = { name: "Collectible gold", color: [0.95, 0.74, 0.18], roughness: 0.3, metalness: 0.8 };
+const FLAG = { name: "Checkpoint red", color: [0.86, 0.24, 0.2], roughness: 0.8, metalness: 0 };
+const POST = { name: "Finish post grey", color: [0.35, 0.36, 0.4], roughness: 0.7, metalness: 0.2 };
+const BANNER = { name: "Finish banner white", color: [0.96, 0.96, 0.94], roughness: 0.9, metalness: 0 };
+/** a gem: half its width, and how high its middle floats over the floor (m) */
+const GEM = 0.25;
+const GEM_LIFT = 1;
+/** a checkpoint flag's pole and cloth, and a finish arch's posts and banner (m) */
+const POLE = { w: 0.08, h: 2.4 };
+const CLOTH = { w: 0.7, t: 0.03, h: 0.45 };
+const ARCH = { w: 0.2, h: 3, banner: 0.5 };
+const FINISH = /^\s*finish(?:\s*line)?\s*$/i;
+const BOX_FIELDS = (at, size) => [
+  { id: "w", section: "Size", label: "Width (red)", type: "length", value: size[0], min: 0.1, max: 1000 },
+  { id: "d", label: "Depth (green)", type: "length", value: size[1], min: 0.1, max: 1000 },
+  { id: "h", label: "Height (blue)", type: "length", value: size[2], min: 0.1, max: 1000 },
+  ...AT_FIELDS("Middle of its floor", at),
+];
+const AT_FIELDS = (section, at) => [
+  { id: "x", section, label: "Along red", type: "length", value: at[0], min: -100000, max: 100000 },
+  { id: "y", label: "Along green", type: "length", value: at[1], min: -100000, max: 100000 },
+  { id: "z", label: "Along blue", type: "length", value: at[2], min: -100000, max: 100000 },
+];
+
+/** an upright gem round (x, y, z): 8 triangles, anticlockwise seen from outside */
+function gemFaces([x, y, z], r) {
+  const h = r * 1.4;
+  const top = [x, y, z + h];
+  const bottom = [x, y, z - h];
+  const ring = [[x + r, y, z], [x, y + r, z], [x - r, y, z], [x, y - r, z]];
+  const out = [];
+  for (let k = 0; k < 4; k++) {
+    const [a, b] = [ring[k], ring[(k + 1) % 4]];
+    out.push([a, b, top], [b, a, bottom]);
+  }
+  return out;
+}
+
+/** a group of these boxes' outside faces ([x0, y0, z0, x1, y1, z1] each), painted; its id */
+async function solid(run, name, boxes, paint) {
+  const g = await run({ cmd: "begin_group", name });
+  await run({ cmd: "polygons", items: shellOf(boxes), exact: true });
+  await run({ cmd: "end_group" });
+  await run({ cmd: "material", name: paint.name, color: paint.color, roughness: paint.roughness, metalness: paint.metalness });
+  await run({ cmd: "paint", ids: [g.group], material: paint.name });
+  return g.group;
+}
+
+/** gold gems floating over these floor points, each a collectible named for `what` */
+async function gems(run, what, points) {
+  const ids = [];
+  for (const [x, y, z] of points) {
+    const g = await run({ cmd: "begin_group", name: `Collectible: ${what}` });
+    await run({ cmd: "polygons", items: gemFaces([x, y, z + GEM_LIFT], GEM), exact: true });
+    await run({ cmd: "end_group" });
+    ids.push(g.group);
+  }
+  await run({ cmd: "material", name: GOLD.name, color: GOLD.color, roughness: GOLD.roughness, metalness: GOLD.metalness });
+  await run({ cmd: "paint", ids, material: GOLD.name });
+}
+
+/** a box volume with this name (a checkpoint or the finish), from its floor's corner and its size */
+async function volume(run, name, [x, y, z], [w, d, h]) {
+  await run({ cmd: "begin_group", name });
+  await run({ cmd: "polygons", items: shellOf([[x, y, z, x + w, y + d, z + h]]), exact: true });
+  await run({ cmd: "end_group" });
+}
+
+/** a checkpoint: the volume, and a red flag at its back-left corner so you can see it */
+async function checkpoint(run, from, size) {
+  await volume(run, "Checkpoint", from, size);
+  const [x, y, z] = [from[0], from[1] + size[1] - POLE.w, from[2]];
+  await solid(run, "Checkpoint flag", [
+    [x, y, z, x + POLE.w, y + POLE.w, z + POLE.h],
+    [x + POLE.w, y, z + POLE.h - CLOTH.h, x + POLE.w + CLOTH.w, y + CLOTH.t, z + POLE.h],
+  ], FLAG);
+}
+
+/** the finish: the volume (an earlier one goes: there is one finish), and an arch over it along red */
+async function finish(ctx, run, from, size) {
+  const info = await ctx.run({ cmd: "info" });
+  const old = ((info && info.ok && info.groups) || []).filter((x) => FINISH.test(x.name || "")).map((x) => x.id);
+  if (old.length) await run({ cmd: "delete", ids: old });
+  await volume(run, "Finish", from, size);
+  // the arch spans the box's longer side, so you walk through it the short way; worked out along red, then turned
+  const across = size[0] >= size[1] ? 0 : 1;
+  const [a0, a1] = [from[across], from[across] + size[across]];
+  const m = from[1 - across] + size[1 - across] / 2;
+  const z = from[2];
+  const [t, b] = [ARCH.w / 2, ARCH.w / 4];
+  const turn = ([p0, q0, z0, p1, q1, z1]) => (across === 0 ? [p0, q0, z0, p1, q1, z1] : [q0, p0, z0, q1, p1, z1]);
+  await solid(run, "Finish posts", [
+    turn([a0 - ARCH.w, m - t, z, a0, m + t, z + ARCH.h]),
+    turn([a1, m - t, z, a1 + ARCH.w, m + t, z + ARCH.h]),
+  ], POST);
+  await solid(run, "Finish banner", [turn([a0, m - b, z + ARCH.h - ARCH.banner, a1, m + b, z + ARCH.h])], BANNER);
+}
 
 sketchcraft.command("play", async (ctx) => {
   // the app starts Play itself; this runs only where there is no window to walk in
@@ -97,6 +207,68 @@ sketchcraft.command("make-trigger", async (ctx) => {
   if (!msg) return ctx.toast("Type the message to show.");
   for (const id of ids) await ctx.run({ cmd: "rename", id, name: `Trigger: ${msg}` });
   ctx.toast(`Made ${ids.length} ${ids.length === 1 ? "trigger" : "triggers"}.`);
+});
+
+sketchcraft.command("add-collectible", async (ctx) => {
+  const at = (await pickedFace(ctx)) || [0, 0, 0];
+  const a = await ctx.ask({
+    title: "Collectibles",
+    text: "Gold gems to pick up in Play: walking into one picks it up, and a count and a timer show. With no finish, picking up the last one ends the run. Pick a face first to float them over that spot.",
+    ok: "Add",
+    fields: [
+      { id: "what", label: "What they are", type: "text", value: "Coin" },
+      { id: "count", label: "How many, in a row", type: "number", value: 1, min: 1, max: 50 },
+      { id: "gap", label: "Gap between them", type: "length", value: 1.5, min: 0.5, max: 100 },
+      { id: "along", label: "The row runs along", type: "choice", options: ["Red", "Green"], value: "Red" },
+      ...AT_FIELDS("The first one's floor", at),
+    ],
+  });
+  if (!a) return;
+  const what = cleanMessage(a.what).slice(0, 60) || "Coin";
+  const n = Math.max(1, Math.min(50, Math.round(Number(a.count) || 1)));
+  const d = a.along === "Green" ? [0, 1] : [1, 0];
+  const points = Array.from({ length: n }, (_, k) => [a.x + d[0] * k * a.gap, a.y + d[1] * k * a.gap, a.z]);
+  try {
+    await gems(must(ctx), what, points);
+  } catch (e) {
+    return ctx.toast("Couldn't add them: " + e.message);
+  }
+  ctx.toast(`${n === 1 ? `Added a ${what.toLowerCase()}` : `Added ${n} ${what.toLowerCase()}s`}: walking into one in Play picks it up.`);
+});
+
+sketchcraft.command("add-checkpoint", async (ctx) => {
+  const at = (await pickedFace(ctx)) || [0, 0, 0];
+  const a = await ctx.ask({
+    title: "Checkpoint",
+    text: "Walking into it in Play is where R brings you back to. The box isn't drawn or solid there; a red flag shows where it is. Pick a face first to stand it on that face.",
+    ok: "Add",
+    fields: BOX_FIELDS(at, [2, 2, 2.5]),
+  });
+  if (!a) return;
+  try {
+    await checkpoint(must(ctx), [a.x - a.w / 2, a.y - a.d / 2, a.z], [a.w, a.d, a.h]);
+  } catch (e) {
+    return ctx.toast("Couldn't add the checkpoint: " + e.message);
+  }
+  ctx.toast("Checkpoint added: once you walk into it, R brings you back there.");
+});
+
+sketchcraft.command("add-finish", async (ctx) => {
+  const at = (await pickedFace(ctx)) || [0, 0, 0];
+  const a = await ctx.ask({
+    title: "Finish",
+    text: "Walking into it in Play stops the timer and shows your time. There's one finish: an earlier one goes. An arch over its longer side shows where it is, so make it long across your path. Pick a face first to stand it on that face.",
+    ok: "Add",
+    fields: BOX_FIELDS(at, [3, 1, 2.5]),
+  });
+  if (!a) return;
+  const run = must(ctx);
+  try {
+    await finish(ctx, run, [a.x - a.w / 2, a.y - a.d / 2, a.z], [a.w, a.d, a.h]);
+  } catch (e) {
+    return ctx.toast("Couldn't add the finish: " + e.message);
+  }
+  ctx.toast("Finish added: walking into it in Play stops the clock.");
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -256,15 +428,23 @@ function buildIsland() {
       { message: "You made it to the lookout!", from: [tx + 2, ty + 2, top], size: [2, 2, 2.5] },
       { message: "You crossed the sky bridge!", from: [(last[0] + last[2]) / 2 - 1, (last[1] + last[3]) / 2 - 1, last[4]], size: [2, 2, 2.5] },
     ],
+    // a run: coins on the way (the beach, the tower's foot, the lookout, two platforms), a checkpoint at the lookout
+    // and the finish on the last platform
+    coins: [
+      [0.5, -7.5, groundHeight(0, -8)],
+      [tx + 0.5, ty - 1.5, g],
+      [tx + 3, ty + 3, top],
+      [(slabs[1][0] + slabs[1][2]) / 2, (slabs[1][1] + slabs[1][3]) / 2, slabs[1][4]],
+      [(slabs[2][0] + slabs[2][2]) / 2, (slabs[2][1] + slabs[2][3]) / 2, slabs[2][4]],
+    ],
+    checkpoint: { from: [tx + 2, ty + 2, top], size: [2, 2, 2.5] },
+    // the last platform is reached going along red, so the finish is long along green: its arch spans the path
+    finish: { from: [(last[0] + last[2]) / 2 - 0.5, (last[1] + last[3]) / 2 - 1, last[4]], size: [1, 2, 2.5] },
   };
 }
 
 sketchcraft.command("sample-island", async (ctx) => {
-  const run = async (cmd) => {
-    const r = await ctx.run(cmd);
-    if (!r || r.ok === false) throw new Error((r && r.error) || cmd.cmd);
-    return r;
-  };
+  const run = must(ctx);
   const island = buildIsland();
   /** a group of these boxes' outside faces, painted with its material */
   const draw = async (spec) => {
@@ -296,8 +476,11 @@ sketchcraft.command("sample-island", async (ctx) => {
     const s = island.spawn;
     await marker(`Spawn point ${s.yaw}`, [s.at[0] - 0.4, s.at[1] - 0.4, s.at[2]], [0.8, 0.8, 0.03]);
     for (const t of island.triggers) await marker(`Trigger: ${t.message}`, t.from, t.size);
+    await gems(run, "Coin", island.coins);
+    await checkpoint(run, island.checkpoint.from, island.checkpoint.size);
+    await finish(ctx, run, island.finish.from, island.finish.size);
   } catch (e) {
     return ctx.toast("Couldn't make the island: " + e.message);
   }
-  ctx.toast("Block island is ready. Press Play: you start on the beach, facing the tower.");
+  ctx.toast(`Block island is ready. Press Play: you start on the beach, facing the tower. Pick up the ${island.coins.length} coins and reach the last platform against the clock.`);
 });
