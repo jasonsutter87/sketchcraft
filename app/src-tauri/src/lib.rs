@@ -28,6 +28,10 @@ mod export_uri;
 mod handoff;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod spacemouse;
+// Linux without a GPU: WebKit's software paths (#619); its tests run everywhere
+#[cfg(any(target_os = "linux", test))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod nogpu;
 
 struct App(Mutex<Live>);
 
@@ -496,6 +500,9 @@ fn doc_for(app: &tauri::App) -> std::path::PathBuf {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // before any thread or the webview: no GPU, no DMA-BUF renderer (nogpu.rs)
+    #[cfg(target_os = "linux")]
+    nogpu::apply();
     // a second launch (double-clicking another file while SketchCraft is open) hands its file to the running one and
     // exits, instead of starting a second engine on the same live file; if that fails it starts normally (handoff.rs)
     #[cfg(desktop)]
