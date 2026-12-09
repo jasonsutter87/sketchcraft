@@ -221,6 +221,26 @@ fn a_plugin_step_is_named_by_the_plugins_name_not_its_id() {
     assert_eq!(sketchcraft::plugins::name_of("../mapregion"), None);
 }
 
+/// #580: quitting while a plugin is still running keeps what it changed so far.
+#[test]
+fn quitting_during_a_plugin_run_keeps_what_it_changed() {
+    use sketchcraft::live::Live;
+    use sketchcraft::policy::Caller;
+    let dir = scratch("quit-batch");
+    let doc = dir.join("live.sketchcraft");
+    let mut app = Live::open(doc.clone());
+    assert_eq!(app.exec(&json!({"cmd": "begin_batch"}))["ok"], true);
+    let r = app.exec_as_from(&Caller::Plugin, &json!({"cmd": "rect", "from": [0, 0, 0], "to": [2, 2, 0]}), Some("cutlist"));
+    assert_eq!(r["ok"], true, "{r}");
+    // the app quits mid-run: it flushes, and its process ends without dropping anything
+    app.flush_on_exit();
+    assert!(!app.engine.in_batch());
+    std::mem::forget(app);
+    let back = Live::open(doc);
+    assert_eq!(back.engine.model.faces.len(), 1, "the plugin's rectangle was saved");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// SPECTER-006: what an agent saved while the app was closed is announced when the person's window opens.
 #[test]
 fn the_person_is_told_what_an_agent_changed_while_the_app_was_closed() {

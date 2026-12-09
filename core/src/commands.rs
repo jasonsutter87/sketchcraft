@@ -459,6 +459,13 @@ impl Engine {
         }
     }
 
+    /// The program is ending: a render's frames go (see `VideoJob::discard`).
+    pub fn discard_video_frames(&mut self) {
+        if let Some(job) = self.video_job.take() {
+            job.discard();
+        }
+    }
+
     /// Who made the step Undo would take back, and the one Redo would do again.
     pub fn undo_origin(&self) -> Option<&str> {
         if self.undo.is_empty() { None } else { self.step_origins.last().map(String::as_str) }
