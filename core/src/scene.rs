@@ -11,8 +11,9 @@ use serde_json::{json, Value};
 /// The most triangles a scene is built for (#296). A model that expands past it is open, but is not drawn: building
 /// and sending a scene costs about 100 bytes of JSON and a few microseconds per triangle, so a model of 8 million
 /// expanded edges and faces (a local build with the size limit raised) asked for gigabytes and left the window
-/// not responding. Everything the default size limit (`nesting::MAX_EXPANDED`) allows is under this.
-pub const MAX_SCENE_TRIANGLES: usize = 2_000_000;
+/// not responding. Opening and importing refuse a model whose triangles pass `nesting::MAX_EXPANDED`, so everything
+/// that opens is drawn.
+pub const MAX_SCENE_TRIANGLES: usize = crate::nesting::MAX_EXPANDED;
 
 const DEFAULT_COLOR: [f32; 3] = [0.95, 0.94, 0.91];
 const BACK_COLOR: [f32; 3] = [0.65, 0.68, 0.82];
