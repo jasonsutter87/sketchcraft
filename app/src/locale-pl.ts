@@ -152,6 +152,8 @@ export default {
   "settings.general": "Ogólne",
   "settings.unitsTip": "Jednostki otwartego modelu",
   "settings.theme": "Motyw",
+  "settings.uiSize": "Rozmiar interfejsu",
+  "settings.uiSizeTip": "Mniejszy zostawia więcej miejsca na model na ekranie telefonu",
   "settings.selection": "Zaznaczenie",
   "settings.selectionNote": "Wygląd zaznaczonych ścian i krawędzi, w każdym modelu.",
   "settings.selColor": "Kolor",

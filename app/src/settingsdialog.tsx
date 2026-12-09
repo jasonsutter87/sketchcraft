@@ -8,7 +8,9 @@ import { LANGUAGE_TABLE } from "./languages";
 import { useLocale } from "./locale";
 import { BACKGROUNDS, bgLabel, FACE_STYLES, LANGUAGES } from "./menumodel";
 import { DEFAULT_SELECTION, loadSelectionStyle, onSelectionStyle, saveSelectionStyle, SELECTION_TINTS, SELECTION_WIDTHS, type SelectionStyle } from "./selectionstyle";
+import { onMobileApp } from "./engine";
 import { Sheet, SheetHead } from "./sheet";
+import { cleanUiSize, loadUiSize, saveUiSize, UI_SIZES, type UiSize } from "./uiscale";
 import { UNIT_OPTIONS } from "./units";
 import type { Styles } from "./viewport/types";
 
@@ -47,6 +49,7 @@ export function SettingsDialog({
 }) {
   const { t, preference, setPreference } = useLocale();
   const [sel, setSel] = useState<SelectionStyle>(loadSelectionStyle);
+  const [uiSize, setUiSize] = useState<UiSize>(loadUiSize);
   useEffect(() => {
     const off = onSelectionStyle(setSel);
     return off;
@@ -89,6 +92,26 @@ export function SettingsDialog({
           {t("menu.themes")}
         </button>
       )}
+      {onMobileApp &&
+        row(
+          t("settings.uiSize"),
+          <select
+            value={uiSize}
+            onChange={(e) => {
+              const s = cleanUiSize(e.target.value);
+              setUiSize(s);
+              saveUiSize(s);
+            }}
+            data-testid="settings-ui-size"
+          >
+            {UI_SIZES.map((s) => (
+              <option key={s} value={s}>
+                {Math.round(s * 100)}%
+              </option>
+            ))}
+          </select>,
+          t("settings.uiSizeTip")
+        )}
 
       <div className="section-title">{t("settings.selection")}</div>
       <p className="muted small">{t("settings.selectionNote")}</p>

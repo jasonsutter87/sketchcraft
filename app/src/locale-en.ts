@@ -151,6 +151,8 @@ export default {
   "settings.general": "General",
   "settings.unitsTip": "The units of the model that's open",
   "settings.theme": "Theme",
+  "settings.uiSize": "Interface size",
+  "settings.uiSizeTip": "Smaller fits more of the model on a phone screen",
   "settings.selection": "Selection",
   "settings.selectionNote": "How selected faces and edges look, in every model.",
   "settings.selColor": "Colour",

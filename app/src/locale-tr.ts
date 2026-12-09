@@ -152,6 +152,8 @@ export default {
   "settings.general": "Genel",
   "settings.unitsTip": "Açık modelin birimleri",
   "settings.theme": "Tema",
+  "settings.uiSize": "Arayüz boyutu",
+  "settings.uiSizeTip": "Küçük boyut, telefon ekranında modele daha çok yer bırakır",
   "settings.selection": "Seçim",
   "settings.selectionNote": "Seçili yüzlerin ve kenarların görünümü, her modelde.",
   "settings.selColor": "Renk",

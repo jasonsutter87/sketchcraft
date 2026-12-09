@@ -152,6 +152,8 @@ export default {
   "settings.general": "Algemeen",
   "settings.unitsTip": "De eenheden van het open model",
   "settings.theme": "Thema",
+  "settings.uiSize": "Grootte van de interface",
+  "settings.uiSizeTip": "Kleiner laat meer ruimte voor het model op een telefoonscherm",
   "settings.selection": "Selectie",
   "settings.selectionNote": "Hoe geselecteerde vlakken en randen eruitzien, in elk model.",
   "settings.selColor": "Kleur",

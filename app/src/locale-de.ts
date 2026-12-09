@@ -152,6 +152,8 @@ export default {
   "settings.general": "Allgemein",
   "settings.unitsTip": "Die Einheiten des geöffneten Modells",
   "settings.theme": "Design",
+  "settings.uiSize": "Oberflächengröße",
+  "settings.uiSizeTip": "Kleiner zeigt mehr vom Modell auf dem Handybildschirm",
   "settings.selection": "Auswahl",
   "settings.selectionNote": "Wie ausgewählte Flächen und Kanten aussehen, in jedem Modell.",
   "settings.selColor": "Farbe",

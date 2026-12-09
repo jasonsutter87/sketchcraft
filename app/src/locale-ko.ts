@@ -152,6 +152,8 @@ export default {
   "settings.general": "일반",
   "settings.unitsTip": "열려 있는 모델의 단위",
   "settings.theme": "테마",
+  "settings.uiSize": "인터페이스 크기",
+  "settings.uiSizeTip": "작게 하면 휴대폰 화면에서 모델을 더 넓게 볼 수 있습니다",
   "settings.selection": "선택",
   "settings.selectionNote": "모든 모델에서 선택한 면과 모서리의 모양.",
   "settings.selColor": "색상",

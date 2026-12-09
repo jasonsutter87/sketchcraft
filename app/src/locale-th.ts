@@ -152,6 +152,8 @@ export default {
   "settings.general": "ทั่วไป",
   "settings.unitsTip": "หน่วยของโมเดลที่เปิดอยู่",
   "settings.theme": "ธีม",
+  "settings.uiSize": "ขนาดส่วนติดต่อ",
+  "settings.uiSizeTip": "เล็กลงเพื่อให้เห็นโมเดลได้มากขึ้นบนหน้าจอโทรศัพท์",
   "settings.selection": "การเลือก",
   "settings.selectionNote": "ลักษณะของหน้าและขอบที่เลือก ในทุกโมเดล",
   "settings.selColor": "สี",

@@ -151,6 +151,8 @@ export default {
   "settings.general": "ທົ່ວໄປ",
   "settings.unitsTip": "ໜ່ວຍວັດແທກຂອງໂມເດວທີ່ເປີດຢູ່",
   "settings.theme": "ທີມ",
+  "settings.uiSize": "ຂະໜາດໜ້າຈໍ",
+  "settings.uiSizeTip": "ນ້ອຍລົງ ເຮັດໃຫ້ເຫັນແບບຈຳລອງຫຼາຍຂຶ້ນໃນໜ້າຈໍໂທລະສັບ",
   "settings.selection": "ການເລືອກ",
   "settings.selectionNote": "ລັກສະນະຂອງພື້ນໜ້າ ແລະ ເສັ້ນຂອບທີ່ຖືກເລືອກໃນທຸກໂມເດວ.",
   "settings.selColor": "ສີ",
