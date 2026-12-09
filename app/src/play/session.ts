@@ -7,7 +7,8 @@
 import type * as THREE from "three";
 import type { Scene } from "../engine";
 import { PlayBody, type PlayInput, type PlayMode } from "./body";
-import { findMarkers, triggersAt, type Markers } from "./markers";
+import { NOTICE_MS, PlayGoals, type PlayGame, type PlayNotice } from "./goals";
+import { findMarkers, noMarkers, triggersAt, type Markers } from "./markers";
 import { EYE, PlayWorld, STEP } from "./world";
 
 /** the view the session borrows */
@@ -30,6 +31,10 @@ export interface PlayHud {
   animating: boolean;
   /** the model has a spawn point */
   spawned: boolean;
+  /** the model has collectibles or a finish: what's been picked up and the time (null: it has neither) */
+  game: PlayGame | null;
+  /** a moment in the game (picked up, a checkpoint, the finish), for a few seconds */
+  notice: PlayNotice | null;
 }
 
 export interface PlayOptions {
@@ -42,15 +47,15 @@ export interface PlayOptions {
   anim?: { range: [number, number]; show(t: number | null): Promise<void> };
 }
 
-/** how long a trigger's message stays up */
-const MESSAGE_MS = 4000;
 /** the least gap between two poses asked of the engine while an animation plays */
 const POSE_GAP_MS = 50;
 
 export class PlaySession {
   readonly body = new PlayBody();
   world: PlayWorld | null = null;
-  markers: Markers = { spawn: null, triggers: [], ids: new Set() };
+  markers: Markers = noMarkers();
+  /** collectibles, checkpoints, the finish and the time */
+  readonly goals = new PlayGoals(() => this.markers);
   /** the messages shown so far, newest last (the tests read this) */
   log: string[] = [];
   /** how many times the collision world was built */
@@ -108,6 +113,7 @@ export class PlaySession {
     }
     // standing in a trigger when Play starts does not count as walking into it
     this.inside = new Set(triggersAt(this.markers.triggers, b.x, b.y, b.z).map((t) => t.group));
+    this.goals.start([b.x, b.y, b.z], b.yaw);
     rig.controls.enabled = false;
     cam.up.set(0, 0, 1);
     cam.fov = 72;
@@ -201,6 +207,7 @@ export class PlaySession {
         // a tap on Space is a jump even when it is up again before the next frame
         if (e.code === "Space" && !e.repeat) this.jumpTap = true;
         if (e.code === "KeyF" && !e.repeat) this.toggle();
+        if (e.code === "KeyR" && !e.repeat) this.goBack();
       },
       true,
     );
@@ -255,6 +262,22 @@ export class PlaySession {
     }
   }
 
+  /** back to the last checkpoint reached (or where Play started), facing the way you faced there */
+  goBack() {
+    const { at, yaw } = this.goals.back;
+    this.body.place(at[0], at[1], at[2], yaw);
+    this.body.pitch = 0;
+    this.goals.cameBack(at);
+    this.inside = new Set(triggersAt(this.markers.triggers, ...at).map((t) => t.group));
+    this.aim();
+    this.hud();
+  }
+
+  /** the marker groups the view leaves out (all but the collectibles not yet picked up) */
+  hiddenGroups(): Set<number> {
+    return this.goals.hidden();
+  }
+
   toggle(mode?: PlayMode) {
     this.body.setMode(mode ?? (this.body.mode === "walk" ? "fly" : "walk"));
     this.hud();
@@ -297,6 +320,8 @@ export class PlaySession {
     this.jumpTap = false;
     this.aim();
     this.triggers(now);
+    const b = this.body;
+    this.goals.step([b.x, b.y, b.z], b.yaw, dt, now);
     this.animate(now);
     if (this.message && now > this.messageUntil) this.message = null;
     this.hud();
@@ -317,7 +342,7 @@ export class PlaySession {
     for (const t of this.markers.triggers)
       if (now_.has(t.group) && !this.inside.has(t.group)) {
         this.message = t.message;
-        this.messageUntil = now + MESSAGE_MS;
+        this.messageUntil = now + NOTICE_MS;
         this.log.push(t.message);
       }
     this.inside = now_;
@@ -335,7 +360,8 @@ export class PlaySession {
   }
 
   private hud(force = false) {
-    const h: PlayHud = { mode: this.body.mode, message: this.message, locked: this.locked, animating: !!this.o.anim, spawned: !!this.markers.spawn };
+    const g = this.goals;
+    const h: PlayHud = { mode: this.body.mode, message: this.message, locked: this.locked, animating: !!this.o.anim, spawned: !!this.markers.spawn, game: g.game(), notice: g.notice };
     const key = JSON.stringify(h);
     if (!force && key === this.lastHud) return;
     this.lastHud = key;

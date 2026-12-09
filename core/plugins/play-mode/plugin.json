@@ -1,9 +1,9 @@
 {
   "name": "Play mode",
-  "version": "1.0.0",
-  "requires": "0.3.17",
+  "version": "1.1.0",
+  "requires": "0.3.18",
   "author": "SketchCraft",
-  "description": "Walk your model as a game: first person with gravity, jumping, stairs and collision, and a fly toggle. Press Play (or the Play button on the tool bar), then W A S D and the mouse; Esc leaves. Animation keys play while you walk. Place spawn points and trigger volumes that show a message when you walk into them. Playing never edits your model. Play mode: sample block island builds a small island of cubes (a beach, trees, a tower and floating platforms) to try it on.",
+  "description": "Walk your model as a game: first person with gravity, jumping, stairs and collision, and a fly toggle. Press Play (or the Play button on the tool bar), then W A S D and the mouse; Esc leaves. Animation keys play while you walk. Place spawn points, trigger volumes that show a message when you walk into them, gold collectibles to pick up, checkpoints that R brings you back to, and a finish that stops the clock: a count and a timer show while you play. Playing never edits your model. Play mode: sample block island builds a small island of cubes (a beach, trees, a tower and floating platforms, with coins to collect and a finish) to try it on.",
   "commands": [
     {
       "id": "play",
@@ -25,6 +25,21 @@
       "id": "make-trigger",
       "label": "Make trigger from group…",
       "hint": "Turn the picked groups into trigger volumes with a message"
+    },
+    {
+      "id": "add-collectible",
+      "label": "Add collectibles…",
+      "hint": "Gold gems to pick up: a count and a timer show in Play"
+    },
+    {
+      "id": "add-checkpoint",
+      "label": "Add checkpoint…",
+      "hint": "Where R brings you back to once you've walked into it"
+    },
+    {
+      "id": "add-finish",
+      "label": "Add finish…",
+      "hint": "Walking into it stops the clock and shows your time"
     },
     {
       "id": "sample-island",

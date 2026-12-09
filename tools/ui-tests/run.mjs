@@ -145,8 +145,8 @@ const env = {
   HOME: path.join(scratch, 'home'),
   XDG_CACHE_HOME: path.join(scratch, 'cache'),
   SKETCHCRAFT_DOC: path.join(scratch, 'live.sketchcraft'),
-  // the plugins that are downloads need 0.3.15 (their plugin.json "requires"); the version in the source tree is still 0.3.14 until the release
-  SKETCHCRAFT_APP_VERSION: process.env.SKETCHCRAFT_APP_VERSION ?? '0.3.17',
+  // the downloads' plugin.json "requires" the coming release (Play mode's game needs 0.3.18); the source tree's version moves at the release
+  SKETCHCRAFT_APP_VERSION: process.env.SKETCHCRAFT_APP_VERSION ?? '0.3.18',
   SKETCHCRAFT_DEV_PORT: devPort,
   VITE_BRIDGE_PORT: bridgePort,
   SKETCHCRAFT_BRIDGE_TOKEN: [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, '0')).join(''),

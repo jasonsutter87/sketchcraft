@@ -6,7 +6,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 import { PlayBody, type PlayInput } from "../src/play/body";
-import { PlayWorld, STEP } from "../src/play/world";
+import { PlayWorld, RADIUS, STEP } from "../src/play/world";
 
 type Cmd = Record<string, unknown>;
 const dir = path.resolve(__dirname, "../../core/plugins/play-mode");
@@ -42,7 +42,15 @@ async function sample() {
   return { log, toasts, faces };
 }
 
-const tris = (faces: { quad: number[][] }[]) => faces.flatMap(({ quad: q }) => [...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]]);
+/** every face as triangles (a fan from its first corner) */
+const tris = (faces: { quad: number[][] }[]) => faces.flatMap(({ quad: q }) => q.slice(2).flatMap((_, k) => [...q[0], ...q[k + 1], ...q[k + 2]]));
+/** a marker the app finds by name (never solid); a checkpoint's flag and the finish's arch are not markers */
+const isMarker = (f: { path: string[] }) => /^(trigger|spawn point|collectible)\b|^(checkpoint|finish)$/i.test(f.path[0]);
+/** the box of the faces in the top-level groups named `name` */
+const boxOf = (faces: { path: string[]; quad: number[][] }[], name: string) => {
+  const pts = faces.filter((f) => f.path[0] === name).flatMap((f) => f.quad);
+  return { min: [0, 1, 2].map((d) => Math.min(...pts.map((p) => p[d]))), max: [0, 1, 2].map((d) => Math.max(...pts.map((p) => p[d]))) };
+};
 const area = (q: number[][]) => {
   // the normal of the quad's first three corners
   const u = q[1].map((v, i) => v - q[0][i]), w = q[2].map((v, i) => v - q[0][i]);
@@ -51,8 +59,8 @@ const area = (q: number[][]) => {
 
 describe("the sample block island", () => {
   it("is a command of the plugin", () => {
-    expect(manifest.commands.map((c: { id: string }) => c.id)).toEqual(["play", "place-spawn", "add-trigger", "make-trigger", "sample-island"]);
-    expect(manifest.commands[4].label).toBe("Play mode: sample block island");
+    expect(manifest.commands.map((c: { id: string }) => c.id)).toEqual(["play", "place-spawn", "add-trigger", "make-trigger", "add-collectible", "add-checkpoint", "add-finish", "sample-island"]);
+    expect(manifest.commands.at(-1).label).toBe("Play mode: sample block island");
   });
 
   it("draws the named groups, a spawn point facing the tower, and the triggers", async () => {
@@ -73,9 +81,10 @@ describe("the sample block island", () => {
     expect(names).toContain("Tree trunks");
     // groups are closed and balanced, one material each, and nothing is drawn twice
     expect(log.filter((c) => c.cmd === "begin_group")).toHaveLength(log.filter((c) => c.cmd === "end_group").length);
-    expect(log.filter((c) => c.cmd === "material").map((c) => c.name)).toEqual(["Meadow green", "Sand", "Water blue", "Wood brown", "Leaf green", "Stone grey", "Light stone grey", "Pale wood"]);
-    expect(log.filter((c) => c.cmd === "paint").length).toBe(8);
-    expect(log.length).toBeLessThan(80);
+    expect(log.filter((c) => c.cmd === "material").map((c) => c.name)).toEqual(["Meadow green", "Sand", "Water blue", "Wood brown", "Leaf green", "Stone grey", "Light stone grey", "Pale wood", "Collectible gold", "Checkpoint red", "Finish post grey", "Finish banner white"]);
+    expect(log.filter((c) => c.cmd === "paint").length).toBe(12);
+    // a handful of commands, not one per cube (the coins, the checkpoint and the finish are about twenty)
+    expect(log.length).toBeLessThan(110);
     expect(faces.length).toBeGreaterThan(500);
     expect(faces.length).toBeLessThan(8000);
   });
@@ -104,7 +113,7 @@ describe("the sample block island", () => {
 
   it("can be walked: up the tower's steps and across the platforms", async () => {
     const { faces } = await sample();
-    const solid = faces.filter((f) => !f.path[0].startsWith("Trigger") && !f.path[0].startsWith("Spawn"));
+    const solid = faces.filter((f) => !isMarker(f));
     const w = new PlayWorld(tris(solid));
     const ground = -0.3;
     const spawn = faces.find((f) => f.path[0].startsWith("Spawn point"))!;
@@ -113,8 +122,10 @@ describe("the sample block island", () => {
     b.place(sp[0], sp[1], 1, (73 * Math.PI) / 180);
     const none: PlayInput = { fwd: 0, side: 0, up: 0, run: false, jump: false };
     /** walk toward (x, y) like a person would: jump at a wall that is too tall or at an edge with nothing beyond it */
+    const trail: number[][] = [];
     const walkTo = (x: number, y: number, tol = 0.35, seconds = 12) => {
       for (let t = 0; t < seconds; t += 1 / 60) {
+        trail.push([b.x, b.y, b.z]);
         const dx = x - b.x, dy = y - b.y;
         if (Math.hypot(dx, dy) < tol) return true;
         b.yaw = Math.atan2(dy, dx);
@@ -147,5 +158,15 @@ describe("the sample block island", () => {
       for (let i = 0; i < 40; i++) b.step(none, 1 / 60, w, ground);
       expect(b.z).toBeCloseTo(z, 1);
     }
+    // the run: that way passes within reach of every coin (Play's reach is the body's radius, its height 1.8 m) and
+    // ends in the finish
+    const coins = faces.filter((f) => f.path[0] === "Collectible: Coin");
+    const gems: number[][] = [];
+    for (let k = 0; k < coins.length; k += 8) gems.push([0, 1, 2].map((d) => coins.slice(k, k + 8).flatMap((f) => f.quad).reduce((s, p) => s + p[d], 0) / 24));
+    expect(gems).toHaveLength(5);
+    for (const g of gems)
+      expect(trail.some(([x, y, z]) => Math.hypot(x - g[0], y - g[1]) < RADIUS + 0.25 && g[2] > z && g[2] < z + 1.8), `the coin at ${g.map((v) => v.toFixed(1))}`).toBe(true);
+    const fin = boxOf(faces, "Finish");
+    expect(b.x > fin.min[0] && b.x < fin.max[0] && b.y > fin.min[1] && b.y < fin.max[1] && b.z + 1.8 > fin.min[2]).toBe(true);
   });
 });

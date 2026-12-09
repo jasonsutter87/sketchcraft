@@ -616,9 +616,15 @@ function ModelingApp() {
   const startPlayRef = useRef<() => void>(() => {});
   const playSession = useRef<PlaySession | null>(null);
   const [playHud, setPlayHud] = useState<PlayHud | null>(null);
-  // while it plays, spawn points and triggers are not drawn (they are for the builder)
+  // while it plays, spawn points, triggers, checkpoints and the finish are not drawn (they are for the builder), nor a
+  // collectible once it's picked up
   const playing = playHud != null;
-  const viewScene = useMemo(() => (playing && scene ? withoutGroups(scene, findMarkers(scene).ids) : scene), [playing, scene]);
+  const picked = playHud?.game?.got ?? 0;
+  const viewScene = useMemo(
+    () => (playing && scene ? withoutGroups(scene, playSession.current?.hiddenGroups() ?? findMarkers(scene).hidden) : scene),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `picked` changes what hiddenGroups() gives
+    [playing, scene, picked]
+  );
   const stopPlay = useCallback(() => playSession.current?.stop(), []);
   // a new picture of the model (an animation pose) is what Play collides with; closing the window ends Play
   useEffect(() => {
