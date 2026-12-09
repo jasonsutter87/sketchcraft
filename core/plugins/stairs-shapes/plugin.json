@@ -1,0 +1,21 @@
+{
+  "name": "Stairs: L, U and spiral",
+  "version": "1.0.0",
+  "requires": "0.3.17",
+  "author": "SketchCraft",
+  "description": "Stairs that turn: L and U stairs with landings, and spiral stairs round a post, with even risers and SketchCraft's railings along the open side or both. Click the foot and the way it climbs. One group, one Undo.",
+  "commands": [
+    {
+      "id": "stairs-shapes",
+      "label": "Stairs: L, U or spiral",
+      "hint": "Click the foot of the stairs, then the way it climbs",
+      "tool": true,
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 21h4v-4h4v-4h3\"/><path d=\"M14 13V9h4V5h3\"/><path d=\"M14 13l4 4\"/></svg>"
+    },
+    {
+      "id": "stairs-shapes-sample",
+      "label": "Stairs: sample",
+      "hint": "An L, a U and a spiral, with railings"
+    }
+  ]
+}
