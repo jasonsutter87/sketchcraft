@@ -594,13 +594,13 @@ pub fn run() {
             }
             // a helper program (ffmpeg, Python, a DWG converter) still running goes with the app
             if let tauri::RunEvent::Exit = event {
-                // the last event: write anything changed since the first quit event's flush (#580)
-                if let Some(state) = app.try_state::<App>() {
-                    flush_when_free(&state.0, std::time::Duration::from_secs(1), |live| live.flush_on_exit());
-                }
                 #[cfg(desktop)]
                 if let Some(g) = app.try_state::<HandoffGuard>() {
                     g.0.close();
+                }
+                // the last event: write anything changed since the first quit event's flush (#580)
+                if let Some(state) = app.try_state::<App>() {
+                    flush_when_free(&state.0, std::time::Duration::from_secs(1), |live| live.flush_on_exit());
                 }
                 sketchcraft::helper::kill_all();
             }
