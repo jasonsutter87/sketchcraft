@@ -1,0 +1,26 @@
+{
+  "name": "Kitbash",
+  "version": "1.0.0",
+  "requires": "0.3.17",
+  "author": "SketchCraft",
+  "description": "Set dressing that makes its own pieces: scatter low-poly rocks and ruins (broken walls, columns, fallen drums, rubble) over the ground, or greeble faces with raised panels. Seeded, each piece its own part, one Undo.",
+  "commands": [
+    {
+      "id": "kitbash-scatter",
+      "label": "Kitbash: scatter rocks or ruins…",
+      "hint": "Pick the ground (faces or a group): rocks, ruins or both, made as they're scattered",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 20h20M4 20l2-4 3 1 2 3M13 20v-8h3v8M17 20v-5l3-1v6\"/></svg>"
+    },
+    {
+      "id": "kitbash-greeble",
+      "label": "Kitbash: greeble faces…",
+      "hint": "Pick faces (or a group): raised panels over them",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 4h18v16H3zM6 7h5v4H6zM13 7h5v3h-5zM13 12h5v5h-5zM6 13h5v4H6z\"/></svg>"
+    },
+    {
+      "id": "kitbash-sample",
+      "label": "Kitbash: sample",
+      "hint": "A greebled hull with rocks and ruins round it"
+    }
+  ]
+}
