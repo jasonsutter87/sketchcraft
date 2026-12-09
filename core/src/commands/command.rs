@@ -187,6 +187,10 @@ pub enum Command {
         #[serde(default)]
         outlines: bool,
     },
+    /// The shown faces of groups and component placements as world-space triangles (a group's nested groups too), for
+    /// a plugin that needs their shape (what cloth falls on): `triangles`, each a flat [x, y, z, x, y, z, x, y, z] in
+    /// meters, and `total`. At most 200,000; past that, `truncated`.
+    Triangles { ids: Vec<Id> },
     /// The face under a point (on its plane, inside its outline), or the
     /// nearest face center if none contains it. Optional facing filter.
     Pick {

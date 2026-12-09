@@ -115,6 +115,7 @@ impl Command {
         !matches!(
             self,
             Command::Faces { .. }
+                | Command::Triangles { .. }
                 | Command::Volume { .. }
                 | Command::CheckSolid { .. }
                 | Command::PrintCheck { .. }
@@ -1409,7 +1410,7 @@ impl Engine {
             ) => self.run_build(c),
             c @ (
                 Command::BeginGroup { .. } | Command::EndGroup { .. } | Command::Group { .. } |
-                Command::Faces { .. } | Command::Pick { .. } | Command::Copy { .. } | Command::MakeComponent { .. } |
+                Command::Faces { .. } | Command::Triangles { .. } | Command::Pick { .. } | Command::Copy { .. } | Command::MakeComponent { .. } |
                 Command::Place { .. } | Command::PlaceMany { .. } | Command::ComponentFaceMe { .. } | Command::ComponentCuts { .. } |
                 Command::Edit { .. } | Command::Close { .. } | Command::Explode { .. } | Command::Components { .. } |
                 Command::Ungroup { .. } | Command::MakeUnique { .. } | Command::Connected { .. } |
