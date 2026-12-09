@@ -1,14 +1,14 @@
 {
   "name": "Cabinets",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "requires": "0.3.17",
   "author": "SketchCraft",
-  "description": "Build kitchen and casework cabinets from a few numbers: a run along a wall split into base, wall or tall boxes with doors, drawer stacks, open shelves, a sink base or a filler, an optional countertop and end panels. Every board is its own named part, so Cut list reads it at once. Each cabinet remembers its numbers: pick one and use Cabinet builder: edit cabinet… to change it. One Undo per build.",
+  "description": "Build cabinets for every room from a few numbers: kitchens, bathroom vanities and linen towers, garage lockers and a workbench with a pegboard, bedroom dressers and nightstands, closet wardrobes, hanging rods and shoe cubbies, and built-ins like bookcases, a window seat and a mudroom bench with hooks. Pick a kind and it starts with the right sizes, fronts and top. Every board is its own named part, so Cut list reads it at once. Each cabinet remembers its numbers: pick one and use Cabinet builder: edit cabinet… to change it. One Undo per build.",
   "commands": [
     {
       "id": "cabinet-run",
       "label": "Cabinet builder: new run…",
-      "hint": "Build a run of base, wall or tall cabinets along a length, or along a picked edge",
+      "hint": "Build a run of kitchen, bath, garage, bedroom, closet or built-in cabinets along a length, or along a picked edge",
       "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"6\" width=\"18\" height=\"12\" rx=\"1\"/><path d=\"M9 6v12M15 6v12\"/><path d=\"M7.5 11v2M16.5 11v2\"/><path d=\"M4 20h16\"/></svg>"
     },
     {
@@ -20,6 +20,31 @@
       "id": "cabinet-sample",
       "label": "Cabinet builder: sample kitchen",
       "hint": "A 3 m kitchen run: base cabinets with a sink base and a drawer stack, wall cabinets and a countertop"
+    },
+    {
+      "id": "cabinet-sample-bath",
+      "label": "Cabinet builder: sample bathroom",
+      "hint": "A double vanity with a countertop, medicine cabinets and a linen tower"
+    },
+    {
+      "id": "cabinet-sample-garage",
+      "label": "Cabinet builder: sample garage",
+      "hint": "A workbench with drawers and a pegboard, overhead storage and two tall lockers"
+    },
+    {
+      "id": "cabinet-sample-bedroom",
+      "label": "Cabinet builder: sample bedroom",
+      "hint": "A dresser between two nightstands, and a chest of drawers"
+    },
+    {
+      "id": "cabinet-sample-closet",
+      "label": "Cabinet builder: sample closet",
+      "hint": "A wardrobe, an open hanging section, open shelving and shoe cubbies"
+    },
+    {
+      "id": "cabinet-sample-builtins",
+      "label": "Cabinet builder: sample built-ins",
+      "hint": "Bookcases round a window seat, a mudroom bench with hooks and a media console"
     }
   ]
 }
