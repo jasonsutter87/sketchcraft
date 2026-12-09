@@ -24,7 +24,7 @@ describe.skipIf(!bin)("Kitbash", () => {
     await engine.run({ cmd: "end_group" });
     return { group: g.group as number, face: f.face as number };
   };
-  const run = async (command: string, selection: object, answers: Record<string, unknown>) => {
+  const run = async (command: string, selection: Record<string, number[]>, answers: Record<string, unknown>) => {
     const p = loadPlugin("kitbash", engine);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await p.commands[command](p.ctx([(f: any) => ({ ...defaults(f), ...answers })], selection));
