@@ -1,6 +1,7 @@
 // The 3D view's shared types: tools, styles, the camera and the operation in progress.
 import type * as THREE from "three";
 import type { FaceInfo, Reply, Scene, Vec3 } from "../engine";
+import type { PreviewLine } from "../pluginclean";
 import type { Sel, SelMode } from "../selection";
 import type { VPaintSettings } from "../vertexpaint";
 import type { PaintTri, Painter, TPaintSettings } from "../texturepaint";
@@ -214,7 +215,7 @@ export interface Props {
   pluginTool?: {
     name: string;
     hint: string;
-    preview: [number, number, number][][];
+    preview: PreviewLine[];
     anchor: [number, number, number] | null;
     move: (at: PluginPoint) => void;
     click: (at: PluginPoint) => void;

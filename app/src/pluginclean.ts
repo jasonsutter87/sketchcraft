@@ -149,18 +149,41 @@ export function cleanPoint(p: unknown): Point3 | null {
 }
 
 /** A tool's preview lines: at most `max` segments, each exactly two good points; the rest are skipped. */
-export function cleanPreview(lines: unknown, max = 5000): Point3[][] {
+export function cleanPreview(lines: unknown, color?: unknown, max = 5000): PreviewLine[] {
   if (!Array.isArray(lines)) return [];
-  const out: Point3[][] = [];
+  const all = cleanColor(color);
+  const out: PreviewLine[] = [];
   const n = Math.min(lines.length, max * 2);
   for (let i = 0; i < n && out.length < max; i++) {
     const l = lines[i];
-    if (!Array.isArray(l) || l.length !== 2) continue;
-    const a = cleanPoint(l[0]);
-    const b = cleanPoint(l[1]);
-    if (a && b) out.push([a, b]);
+    // [from, to], or { from, to, color } for a line of its own colour
+    const [p, q, own] = Array.isArray(l) && l.length === 2 ? [l[0], l[1], undefined] : l && typeof l === "object" && !Array.isArray(l) ? [(l as Record<string, unknown>).from, (l as Record<string, unknown>).to, (l as Record<string, unknown>).color] : [];
+    const a = cleanPoint(p);
+    const b = cleanPoint(q);
+    if (a && b) out.push({ a, b, color: own === undefined ? all : cleanColor(own) });
   }
   return out;
+}
+
+/** A line a plugin tool shows; `color` null is the accent (the default). */
+export interface PreviewLine {
+  a: Point3;
+  b: Point3;
+  color: number | null;
+}
+
+/** The colours a plugin may name; "accent" (or anything not understood) is the default. */
+export const PREVIEW_COLORS: Record<string, number> = { red: 0xe0393e, orange: 0xf08c00, yellow: 0xe8c21a, green: 0x2e9d5b, blue: 0x1f6feb, black: 0x1d1e24, white: 0xffffff };
+const HEX_COLOR = /^#(?:([0-9a-f]{3})|([0-9a-f]{6}))$/i;
+
+/** A preview colour: a name from PREVIEW_COLORS or "#rgb" / "#rrggbb", as a number; null for the accent. */
+export function cleanColor(v: unknown): number | null {
+  if (typeof v !== "string") return null;
+  const s = v.trim().toLowerCase();
+  if (s in PREVIEW_COLORS) return PREVIEW_COLORS[s];
+  const m = HEX_COLOR.exec(s);
+  if (!m) return null;
+  return m[2] ? parseInt(m[2], 16) : parseInt([...m[1]].map((c) => c + c).join(""), 16);
 }
 
 // ---- names and menus --------------------------------------------------------------

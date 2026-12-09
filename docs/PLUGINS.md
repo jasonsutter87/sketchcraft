@@ -237,7 +237,7 @@ it locked to (`endpoint`, `midpoint`, `center`, `origin`, `on-edge`, `face`,
 
 | | |
 | --- | --- |
-| `ctx.preview(lines)` | lines to draw: `[[from, to], ...]`, in meters; `[]` clears them |
+| `ctx.preview(lines, { color })` | lines to draw: `[[from, to], ...]`, in meters; `[]` clears them. They're the accent colour (the selection's) unless `color` names one for all of them; a line written `{ from, to, color }` has its own. A colour is `"red"`, `"orange"`, `"yellow"`, `"green"`, `"blue"`, `"black"`, `"white"`, `"accent"` or `"#rrggbb"` / `"#rgb"`; anything else is the accent. Needs 0.3.18: an older app draws `[from, to]` lines in the accent and leaves out `{ from, to }` ones |
 | `ctx.anchor(point)` | where the rubber band and the arrow-key axis locks start (`null`: none) |
 | `ctx.hint(text)` | the hint in the corner while the tool runs |
 | `ctx.finish()` | leave the tool (Esc or picking another tool does too) |
