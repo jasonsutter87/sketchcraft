@@ -1,0 +1,20 @@
+{
+  "name": "Elevations & sections",
+  "version": "1.0.0",
+  "requires": "0.3.18",
+  "author": "SketchCraft",
+  "description": "One sheet of drawings for one thing: its front, right, back and left elevations, a top view and sections through its middle, at one standard scale that fits the paper, labelled, with live overall dimensions. For a cabinet, a chair, a part or a room. One Undo.",
+  "commands": [
+    {
+      "id": "object-drawings",
+      "label": "Elevations & sections sheet…",
+      "hint": "Pick a group or component (or nothing, for the whole model)",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"2.5\" y=\"3.5\" width=\"19\" height=\"17\" rx=\"1\"/><rect x=\"5\" y=\"7\" width=\"5\" height=\"5\"/><rect x=\"14\" y=\"7\" width=\"5\" height=\"5\"/><path d=\"M5 16h14M5 15v2M19 15v2\"/></svg>"
+    },
+    {
+      "id": "object-drawings-sample",
+      "label": "Elevations & sections: sample",
+      "hint": "A bookcase, drawn on a sheet"
+    }
+  ]
+}
