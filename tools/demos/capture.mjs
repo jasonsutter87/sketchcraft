@@ -12,7 +12,7 @@
 // app/public/learn/demos.json (what the in-app Learn center shows).
 //
 // --stills: for each demo of a plugin (its `plugin` field), the end of the demo as one clean picture of the 3D
-// view (no selection, caption or open window), written to tools/plugins/pictures/<plugin>-1.jpg for the plugin
+// view (no selection, caption or open window), written to tools/plugins/pictures/<plugin>-<picture or 1>.jpg for the plugin
 // library (tools/plugins/build-library.mjs). Without names, every plugin demo.
 
 import fs from 'node:fs';
@@ -100,7 +100,7 @@ try {
     await page.waitForTimeout(2000);
     const frames = fs.mkdtempSync(path.join(os.tmpdir(), `demo-${d.name}-`));
     const h = recorder(page, frames);
-    const out = stills && path.join(pictures, `${d.plugin}-1.jpg`);
+    const out = stills && path.join(pictures, `${d.plugin}-${d.picture ?? 1}.jpg`); // `picture`: a plugin with more than one demo numbers them
     // h.keep(): the demo's best moment, taken as the still (else the end of the demo)
     let kept = false;
     h.keep = async () => {

@@ -145,7 +145,7 @@ describe.skipIf(!bin)("Cabinets", () => {
     const run = (first: object, second: object = {}) => cab.ctx([(f: any) => ({ ...defaults(f), ...first }), (f: any) => ({ ...defaults(f), counter: false, ...second })]); // eslint-disable-line @typescript-eslint/no-explicit-any
     // 2.5 m with boxes no wider than 0.9 m: three boxes of 833 mm
     await cab.commands["cabinet-run"](run({ length: 2.5, max: 0.9 }));
-    expect(cab.toasts.at(-1)).toMatch(/^Built 3 boxes, 2\.5 m of base cabinets/);
+    expect(cab.toasts.at(-1)).toMatch(/^Built 3 boxes \(Kitchen: base\), 2\.5 m long/);
     expect((await engine.run({ cmd: "parts" })).parts.filter((p: { name: string }) => p.name === "Back")).toHaveLength(3);
     await cab.commands["cabinet-run"](run({ length: 30, max: 0.15 }));
     expect(cab.toasts.at(-1)).toMatch(/the most in one run is 24/);
@@ -157,5 +157,57 @@ describe.skipIf(!bin)("Cabinets", () => {
     expect(cab.toasts.at(-1)).toMatch(/"bogus" isn't a front I know/);
     await cab.commands["cabinet-run"](run({ widths: "600" }, { height: 0.2 }));
     expect(cab.toasts.at(-1)).toMatch(/isn't tall enough for its toe kick/);
+  });
+
+  it("builds every room's sample in one go, with named parts the cut list reads (#588)", async () => {
+    const want: Record<string, string[]> = {
+      bath: ["Countertop", "Door", "False front", "Shelf"],
+      garage: ["Workbench top", "Pegboard", "Drawer front", "Hanging rod"],
+      bedroom: ["Top", "Drawer front", "Drawer side", "Drawer bottom"],
+      closet: ["Hanging rod", "Divider", "Shelf", "Door"],
+      builtins: ["Back panel", "Coat hook", "Divider", "Drawer front", "Shelf"],
+    };
+    for (const [room, names] of Object.entries(want)) {
+      await engine.run({ cmd: "new" });
+      const cab = loadPlugin("cabinets", engine);
+      await cab.commands[`cabinet-sample-${room}`](cab.ctx());
+      expect(cab.toasts.at(-1), room).not.toMatch(/Couldn't/);
+      const parts: string[] = (await engine.run({ cmd: "parts" })).parts.map((p: { name: string }) => p.name);
+      for (const n of names) expect(parts, `${room}: ${n}`).toContain(n);
+    }
+  });
+
+  it("a kind's sizes and front come from its preset, and edit cabinet… reads the kind back (#588)", async () => {
+    await engine.run({ cmd: "new" });
+    const cab = loadPlugin("cabinets", engine);
+    let second: { title: string; fields: { id: string; value: unknown }[] } | undefined;
+    await cab.commands["cabinet-run"](
+      cab.ctx([
+        (f: any) => ({ ...defaults(f), kind: "Bedroom: dresser", widths: "800" }), // eslint-disable-line @typescript-eslint/no-explicit-any
+        (f: any) => ((second = f), defaults(f)), // eslint-disable-line @typescript-eslint/no-explicit-any
+      ]),
+    );
+    expect(second!.title).toMatch(/^Bedroom: dresser: 1 box/);
+    expect(defaults(second!)).toMatchObject({ height: 0.8, depth: 0.5, drawers: 4, top: "Top in the front colour", color: "Natural oak" });
+    expect(cab.toasts.at(-1)).toMatch(/^Built 1 box \(Bedroom: dresser\)/);
+    const parts = (await engine.run({ cmd: "parts" })).parts.map((p: { name: string }) => p.name);
+    expect(parts.filter((n: string) => n === "Drawer front")).toHaveLength(4);
+    expect(parts).toContain("Top");
+    const g = cab.out.selected!.groups!;
+    const dresser = (await engine.run({ cmd: "info" })).groups.find((x: { id: number; name: string }) => g.includes(x.id) && x.name.startsWith("Dresser"));
+    expect(dresser?.name).toBe("Dresser 800");
+    let edit: { title: string } | undefined;
+    await cab.commands["cabinet-edit"](cab.ctx([(f: any) => ((edit = f), null)], { groups: [dresser.id] })); // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(edit!.title).toMatch(/^Edit dresser, 0\.8 m wide/);
+  });
+
+  it("says plainly when a rod or cubbies won't fit", async () => {
+    await engine.run({ cmd: "new" });
+    const cab = loadPlugin("cabinets", engine);
+    const run = (first: object, second: object = {}) => cab.ctx([(f: any) => ({ ...defaults(f), ...first }), (f: any) => ({ ...defaults(f), ...second })]); // eslint-disable-line @typescript-eslint/no-explicit-any
+    await cab.commands["cabinet-run"](run({ kind: "Closet: wardrobe", widths: "900" }, { height: 0.9 }));
+    expect(cab.toasts.at(-1)).toMatch(/hanging rod needs a cabinet at least/);
+    await cab.commands["cabinet-run"](run({ kind: "Closet: shoe cubbies", widths: "400" }, { cols: 6 }));
+    expect(cab.toasts.at(-1)).toMatch(/6 cubby columns don't fit/);
   });
 });
