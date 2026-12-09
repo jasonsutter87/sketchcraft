@@ -12,9 +12,13 @@ import "@fontsource/ibm-plex-mono/600.css";
 import "./styles/main.scss";
 import { onMobileApp } from "./engine";
 import { applyUiSize, loadUiSize } from "./uiscale";
+import { keepFocusedFieldInView } from "./keyboard";
 
 // phones: the interface size the person chose, before the first layout (uiscale.ts)
-if (onMobileApp) applyUiSize(loadUiSize());
+if (onMobileApp) {
+  applyUiSize(loadUiSize());
+  keepFocusedFieldInView();
+}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

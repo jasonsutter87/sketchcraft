@@ -14,6 +14,8 @@ const check = (ok, what, more = '') => {
   if (!ok) failed++;
 };
 
+// the least height of the 3D view that is still a view, with the Animate time slider up
+const MIN_VIEW_WITH_SLIDER = 80;
 const SIZES = { upright: { width: 384, height: 784 }, sideways: { width: 784, height: 384 } };
 // menu > item (each opens a dialog), a few of the widest
 const DIALOGS = [
@@ -154,6 +156,32 @@ for (const [name, size] of Object.entries(SIZES)) {
   check(rows.swatch.length > 0 && rows.swatch.every(([w, h]) => w >= 40 && h >= 40), `${tag}: a tag's colour box is 40 px`, JSON.stringify(rows.swatch));
   const cb = await p.evaluate(() => [...document.querySelectorAll('.panel .cb-row')].map((e) => Math.round(e.getBoundingClientRect().height)).filter((h) => h > 0));
   check(cb.length > 0 && cb.every((h) => h >= 40), `${tag}: Channel Box rows are 40 px`, cb.join(','));
+
+  // the Layout workspace: its tools and zoom buttons are finger-sized
+  await p.locator('.ws-switch button', { hasText: /^Layout/ }).click();
+  await wait(800);
+  await p.locator('button', { hasText: /\+ Add page/ }).first().click();
+  await wait(800);
+  const lay = await p.evaluate(() => {
+    const px = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 ? [Math.round(r.width), Math.round(r.height)] : null; };
+    return { tools: [...document.querySelectorAll('.paper-tools .paper-tool')].map(px).filter(Boolean), bar: [...document.querySelectorAll('.paper-bar button')].map(px).filter(Boolean) };
+  });
+  check(lay.tools.length > 0 && lay.tools.every(([w, h]) => w >= 40 && h >= 40), `${tag}: Layout tools are 40 px`, JSON.stringify(lay.tools.slice(0, 3)));
+  check(lay.bar.length > 0 && lay.bar.every(([w, h]) => w >= 40 && h >= 40), `${tag}: Layout zoom buttons are 40 px`, JSON.stringify(lay.bar.slice(0, 3)));
+
+  // the Animate workspace: the time slider's transport buttons are finger-sized and the slider stays on the screen
+  await pageExec(p, { cmd: 'anim_key', ids: [g], time: 1, position: [1, 0, 0] }); // a keyed model offers Animate
+  await wait(500);
+  await p.locator('.ws-switch button', { hasText: /^Animate/ }).click();
+  await wait(800);
+  const ts = await p.evaluate(() => {
+    const t = document.querySelector('.time-slider');
+    const r = t?.getBoundingClientRect();
+    return r ? { bottom: r.bottom, vh: innerHeight, view: document.querySelector('.viewport').getBoundingClientRect().height, btns: [...t.querySelectorAll('.ts-pb button')].map((e) => Math.round(e.getBoundingClientRect().height)) } : null;
+  });
+  check(!!ts && ts.bottom <= ts.vh + 1, `${tag}: the Animate time slider is on the screen`, ts ? `${Math.round(ts.bottom)} of ${ts.vh}` : 'none');
+  check(!!ts && ts.view >= MIN_VIEW_WITH_SLIDER, `${tag}: the 3D view keeps room above the time slider`, ts ? `${Math.round(ts.view)} px` : '');
+  check(!!ts && ts.btns.length > 0 && ts.btns.every((h) => h >= 40), `${tag}: the time slider's buttons are 40 px`, ts ? ts.btns.join(',') : '');
   await ctx.close();
 }
 

@@ -516,6 +516,13 @@
   .coach {
     display: none;
   }
+
+  /* the Animate time slider is taller than the sideways screen has room for (it left the 3D view nothing): it takes a share
+     of the height and scrolls inside it */
+  .time-slider {
+    max-height: $phone-landscape-slider-share;
+    overflow-y: auto;
+  }
 }
 
 /* ---------- Play mode on a touch screen: a pad to walk with, buttons to jump, run and fly ---------- */
@@ -622,6 +629,16 @@
     .app.dock-classic .views,
     .app.dock-classic .ws-strip {
       display: none;
+    }
+
+    /* the two panels share one column: the one with the field being typed into gets all of it */
+    .app:has(.panel.right input:focus) .panel.left,
+    .app:has(.panel.left input:focus) .panel.right {
+      display: none;
+    }
+
+    .app:has(.panel input:focus) .panel {
+      grid-row: 2 / -1;
     }
   }
 }
