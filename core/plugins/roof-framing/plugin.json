@@ -1,0 +1,20 @@
+{
+  "name": "Roof framing",
+  "version": "1.0.0",
+  "requires": "0.3.17",
+  "author": "SketchCraft",
+  "description": "Frame a roof: rafters with birdsmouths, a ridge board, hips, jacks and ceiling joists, or Fink, Howe, King post and Scissor trusses. Every member its own part, ready for Cut list; pick the framing again to change it.",
+  "commands": [
+    {
+      "id": "roof-framing",
+      "label": "Roof framing…",
+      "hint": "Pick a roof (or nothing, and give a span): rafters or trusses",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 15 12 5l10 10M4 15h16M12 5v10M8 15l4-6 4 6\"/></svg>"
+    },
+    {
+      "id": "roof-framing-sample",
+      "label": "Roof framing: sample",
+      "hint": "A gable and a hip on rafters, and a gable on Fink trusses"
+    }
+  ]
+}
