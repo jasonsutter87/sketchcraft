@@ -31,7 +31,7 @@ export function PlayOverlay({ hud, onLeave }: { hud: PlayHud; onLeave: () => voi
       {g && (
         <div className="play-game" data-done={g.done ? "1" : "0"} aria-label={t("play.time")}>
           <div className="play-time">{playTime(g.tenths)}</div>
-          {g.total > 0 && <div className="play-count">{t("play.count").replace("{got}", String(g.got)).replace("{total}", String(g.total))}</div>}
+          {g.total > 0 && <div className="play-count">{t("play.count").replace("{got}", () => String(g.got)).replace("{total}", () => String(g.total))}</div>}
           <div className="play-back">{t(g.checkpoint ? "play.backCheckpoint" : "play.backStart")}</div>
         </div>
       )}
