@@ -12,7 +12,7 @@ import type { Tool } from "./Viewport";
 import { toolTitle } from "./keymapstore";
 import { TOOL_INFO, WORKSPACES, type Layout, type Workspace, type WorkspaceEdits } from "./workspace";
 import { useLocale } from "./locale";
-import { Sheet, useEscapeToClose } from "./sheet";
+import { Sheet, SheetClose, useEscapeToClose } from "./sheet";
 
 /** the tools an icon set can cover (its files are named after these) */
 const TOOL_NAMES = Object.keys(TOOL_INFO);
@@ -198,6 +198,7 @@ export function AppearanceDialog({
       onClick={onClose}
     >
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t("appearance.label")}>
+        <SheetClose onClose={onClose} />
         <div className="sheet-head">
           <b>{t("appearance.themes")}</b>
           <span className="muted">{editing ? t("appearance.editing").replace("{name}", () => String(skinText(editing, "name", t))) : t("appearance.sub")}</span>

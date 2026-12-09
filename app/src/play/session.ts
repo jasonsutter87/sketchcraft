@@ -50,6 +50,9 @@ export interface PlayOptions {
 /** the least gap between two poses asked of the engine while an animation plays */
 const POSE_GAP_MS = 50;
 
+/** how far a finger's drag turns the view, against a mouse's: a thumb covers less of the screen than a hand does of a desk */
+const TOUCH_LOOK = 1.6;
+
 export class PlaySession {
   readonly body = new PlayBody();
   world: PlayWorld | null = null;
@@ -221,6 +224,24 @@ export class PlaySession {
       true,
     );
     on(window, "blur", () => this.keys.clear());
+    // a finger looks around by dragging (a touch drag sends no mouse moves); the pad in the overlay walks. Before the mouse
+    // swallower below, which would stop these events; the overlay's own buttons are left alone.
+    let finger: { id: number; x: number; y: number } | null = null;
+    const onPad = (e: Event) => !!(e.target as Element | null)?.closest?.(".play-hud");
+    on<PointerEvent>(window, "pointerdown", (e) => {
+      if (e.pointerType === "touch" && !finger && !onPad(e)) finger = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    }, true);
+    on<PointerEvent>(window, "pointermove", (e) => {
+      if (!finger || finger.id !== e.pointerId) return;
+      this.body.turn((e.clientX - finger.x) * TOUCH_LOOK, (e.clientY - finger.y) * TOUCH_LOOK);
+      finger.x = e.clientX;
+      finger.y = e.clientY;
+    }, true);
+    for (const type of ["pointerup", "pointercancel"]) {
+      on<PointerEvent>(window, type, (e) => {
+        if (finger?.id === e.pointerId) finger = null;
+      }, true);
+    }
     // the mouse is Play's too, except on its own buttons
     for (const type of ["pointerdown", "pointerup", "pointermove", "mousedown", "mouseup", "click", "dblclick", "auxclick", "wheel", "contextmenu"]) {
       on<Event>(
@@ -288,6 +309,9 @@ export class PlaySession {
     if (down) {
       this.keys.add(code);
       if (code === "Space") this.jumpTap = true;
+      // the keys that act once, not while held (the window's key handler does the same)
+      if (code === "KeyF") this.toggle();
+      if (code === "KeyR") this.goBack();
     } else this.keys.delete(code);
   }
 

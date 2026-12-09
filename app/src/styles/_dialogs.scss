@@ -83,6 +83,11 @@
   background: rgba(20, 22, 32, 0.32);
 }
 
+/* the ✕ in a dialog's corner: phones only (see _phone.scss), a computer closes with the backdrop, Escape or the Close button */
+.sheet-x {
+  display: none;
+}
+
 .sheet {
   width: var(--sheet-width, min(920px, calc(100vw - 32px)));
   max-height: calc(100vh - 64px);

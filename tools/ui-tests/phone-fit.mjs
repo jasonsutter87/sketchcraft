@@ -2,8 +2,10 @@
 // Phones (touch screens), held upright (384 x 784) and sideways (784 x 384): every dialog is the whole screen and
 // fits it with nothing running off the side, the menus fit and reach every item, the workspace tabs are on the main
 // screen, the 3D view keeps a usable share of the screen, and a computer's window is not given the phone layout.
+// Round two: every dialog has a visible close button (44 px, top right) that closes it, the rows in the panels have
+// 40 px buttons, a submenu replaces its parent under a Back row on a phone and still cascades on a computer.
 // In a real browser against the dev page (docs/dev/building.md; SKETCHCRAFT_ENGINE=wasm needs no bridge).
-import { launch, PAGE } from '../demos/lib.mjs';
+import { launch, PAGE, pageExec } from '../demos/lib.mjs';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
@@ -88,10 +90,70 @@ for (const [name, size] of Object.entries(SIZES)) {
       check(d.w >= size.width - 1 && d.h >= size.height - 1, `${tag}: ${item} fills the screen`, `${Math.round(d.w)}x${Math.round(d.h)}`);
       check(d.sx <= 1 && d.wide === 0, `${tag}: ${item} has nothing running off the side`, `scroll ${d.sx}, ${d.wide} past the edge`);
     }
-    await p.keyboard.press('Escape');
-    await wait(150);
-    if (await p.locator('.sheet-backdrop').count()) await p.reload().then(() => p.waitForSelector('.viewport canvas'));
+    // a visible close button, a finger wide, at the top right of the screen, that closes the dialog like Escape does
+    const x = await p.evaluate(() => {
+      const r = document.querySelector('.sheet .sheet-x-btn')?.getBoundingClientRect();
+      return r && r.width > 0 ? { w: r.width, h: r.height, right: r.right, top: r.top } : null;
+    });
+    check(!!x && x.w >= 44 && x.h >= 44, `${tag}: ${item} has a close button of at least 44 px`, x ? `${Math.round(x.w)}x${Math.round(x.h)}` : 'none');
+    check(!!x && x.right >= size.width - 24 && x.top <= 24, `${tag}: ${item}'s close button is at the top right`, x ? `right ${Math.round(x.right)}, top ${Math.round(x.top)}` : '');
+    await p.locator('.sheet .sheet-x-btn').first().click().catch(() => {});
+    await wait(200);
+    check((await p.locator('.sheet-backdrop').count()) === 0, `${tag}: the close button closes ${item}`);
+    if (await p.locator('.sheet-backdrop').count()) {
+      await p.keyboard.press('Escape');
+      await p.reload().then(() => p.waitForSelector('.viewport canvas'));
+    }
   }
+
+  // a submenu takes the place of its parent, under a Back row
+  await p.locator('.topbar button', { hasText: /^Menu$/ }).click();
+  await p.locator('.menubar-menu.top button', { hasText: /^File/ }).click();
+  await p.locator('.menubar-menu:not(.top) button[aria-haspopup]').first().click();
+  await wait(250);
+  const sub = await p.evaluate(() => {
+    // File is itself a submenu of the Menu button's list, Export one of File's: the newest is on top
+    const menus = [...document.querySelectorAll('.menubar-menu')];
+    const top = menus[menus.length - 1];
+    const s = top?.getBoundingClientRect();
+    const t = menus[menus.length - 2]?.getBoundingClientRect();
+    const back = top?.querySelector('.mi-back')?.getBoundingClientRect();
+    return s && t ? { l: s.left, r: s.right, tl: t.left, tr: t.right, back: !!back && back.height >= 40, first: back ? Math.abs(back.top - s.top) < 12 : false } : null;
+  });
+  check(!!sub && Math.abs(sub.l - sub.tl) < 2 && Math.abs(sub.r - sub.tr) < 2, `${tag}: a submenu sits exactly over its parent`, sub ? `${Math.round(sub.l)}-${Math.round(sub.r)} over ${Math.round(sub.tl)}-${Math.round(sub.tr)}` : 'no submenu');
+  check(!!sub && sub.back && sub.first, `${tag}: a submenu starts with a finger-sized Back row`);
+  const before = await p.locator('.menubar-menu').count();
+  await p.locator('.menubar-menu .mi-back').last().click();
+  await wait(200);
+  check((await p.locator('.menubar-menu').count()) === before - 1, `${tag}: Back returns to the menu it came from`);
+  await p.keyboard.press('Escape');
+  await p.keyboard.press('Escape');
+
+  // the panels' rows: a finger-sized row, its buttons at 40 px, the channel boxes too
+  await pageExec(p, { cmd: 'new' });
+  const face = (await pageExec(p, { cmd: 'rect', from: [0, 0, 0], to: [2, 2, 0] })).face;
+  const g = (await pageExec(p, { cmd: 'group', ids: [face], name: 'Walls box' })).group;
+  await pageExec(p, { cmd: 'tag', ids: [g], tag: 'Walls' });
+  await wait(500);
+  await p.locator('.panel-toggles button', { hasText: /^Objects/ }).click();
+  await p.locator('.orow', { hasText: /Walls box/ }).first().click();
+  await wait(300);
+  const rows = await p.evaluate(() => {
+    const px = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 ? [Math.round(r.width), Math.round(r.height)] : null; };
+    return {
+      orow: [...document.querySelectorAll('.panel .orow')].map((e) => e.getBoundingClientRect().height).filter((h) => h > 0),
+      btns: [...document.querySelectorAll('.panel .orow.on .rowbtn')].map(px).filter(Boolean),
+      swatch: [...document.querySelectorAll('.panel .swatch-in')].map(px).filter(Boolean),
+      keep: document.querySelectorAll('.panel .orow:not(.on) .rowbtn:not(.keep)').length,
+      shown: [...document.querySelectorAll('.panel .orow:not(.on) .rowbtn:not(.keep)')].filter((e) => e.getBoundingClientRect().width > 0).length,
+    };
+  });
+  check(rows.orow.length > 0 && rows.orow.every((h) => h >= 38), `${tag}: Outliner rows are 40 px`, rows.orow.map(Math.round).join(','));
+  check(rows.btns.length >= 2 && rows.btns.every(([w, h]) => w >= 40 && h >= 40), `${tag}: the selected row's eye and lock are 40 px`, JSON.stringify(rows.btns));
+  check(rows.shown === 0, `${tag}: an unselected row hides its eye and lock`, `${rows.shown} shown`);
+  check(rows.swatch.length > 0 && rows.swatch.every(([w, h]) => w >= 40 && h >= 40), `${tag}: a tag's colour box is 40 px`, JSON.stringify(rows.swatch));
+  const cb = await p.evaluate(() => [...document.querySelectorAll('.panel .cb-row')].map((e) => Math.round(e.getBoundingClientRect().height)).filter((h) => h > 0));
+  check(cb.length > 0 && cb.every((h) => h >= 40), `${tag}: Channel Box rows are 40 px`, cb.join(','));
   await ctx.close();
 }
 
@@ -105,6 +167,25 @@ for (const [name, size] of Object.entries(SIZES)) {
     return r ? { w: r.width, h: r.height } : null;
   });
   check(!!d && d.w < 600 && d.h < 700, 'a narrow computer window still shows dialogs as cards', d ? `${Math.round(d.w)}x${Math.round(d.h)}` : '');
+  check((await p.locator('.sheet .sheet-x-btn').count()) === 1 && !(await p.locator('.sheet .sheet-x-btn').isVisible()), 'a computer keeps its dialog without a corner close button');
+  await ctx.close();
+}
+
+// ...and a submenu cascades beside its parent there, with no Back row
+{
+  const ctx = await phone({ width: 1100, height: 760 }, false);
+  const p = await open(ctx);
+  await p.locator('.menubar > .menubar-item > button', { hasText: /^File/ }).click();
+  await p.locator('.menubar-menu button[aria-haspopup]').first().click();
+  await wait(250);
+  const cascade = await p.evaluate(() => {
+    const menus = [...document.querySelectorAll('.menubar-menu')];
+    const s = menus[menus.length - 1]?.getBoundingClientRect();
+    const t = menus[menus.length - 2]?.getBoundingClientRect();
+    const back = menus[menus.length - 1]?.querySelector('.mi-back');
+    return s && t ? { beside: s.left >= t.right - 4 || s.right <= t.left + 4, back: !!back && back.getBoundingClientRect().width > 0 } : null;
+  });
+  check(!!cascade && cascade.beside && !cascade.back, 'on a computer a submenu still cascades beside its parent, with no Back row');
   await ctx.close();
 }
 

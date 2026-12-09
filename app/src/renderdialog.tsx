@@ -6,7 +6,7 @@ import { pickSave, pickBlender, pickFolder } from "./files";
 import { animRange, hasKeys, type AnimData } from "./anim";
 import { blenderArg, blenderProblem, blenderState, locateBlender, type BlenderState } from "./blenderpath";
 import type { Cam } from "./Viewport";
-import { SheetHead, useEscapeToClose } from "./sheet";
+import { SheetClose, SheetHead, useEscapeToClose } from "./sheet";
 import { useLocale } from "./locale";
 import { blenderLook, lookOf, LOOKS, RENDER_DEFAULTS, type RenderSettings } from "./renderlooks";
 
@@ -486,6 +486,7 @@ export function RenderDialog({ camera, aspect, name, anim, onClose, onToast, sta
   return (
     <div className="sheet-backdrop" onClick={dismiss}>
       <div className={`sheet render-dlg${more ? " more" : ""}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t("render.title")}>
+        <SheetClose onClose={dismiss} />
         <SheetHead title={t("render.title")} note={t("render.note")} />
         {animOn && (
           <div className="seg render-mode" role="radiogroup" aria-label={t("render.title")} data-testid="render-mode">

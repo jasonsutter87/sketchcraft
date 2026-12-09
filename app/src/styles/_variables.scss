@@ -21,6 +21,8 @@ $phone-portrait-width: 639px;
 $phone-landscape-height: 500px;
 // the least a finger should be asked to hit
 $tap: 44px;
+// a button inside a panel row: a finger still lands on it, in a row that stays compact
+$tap-row: 40px;
 
 // the plugin library's tiers and its "nobody has read this" warning
 $reviewed-bg: #e8f0fd;
