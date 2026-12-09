@@ -1,0 +1,26 @@
+{
+  "name": "Room from a 360° photo",
+  "version": "1.0.0",
+  "requires": "0.3.18",
+  "author": "SketchCraft",
+  "description": "A room's walls, floor and height from one 360° photo, with no AI and nothing sent anywhere. The photo goes up round you on a sphere; click the corners where the walls meet the floor, then one point where a wall meets the ceiling, and the room is built to size from the camera's height. Room from a 360° photo: sample puts up a photo of a 5 × 4 m room to try it on.",
+  "commands": [
+    {
+      "id": "room-pano",
+      "label": "Room from a 360° photo…",
+      "hint": "Put a panorama up round you, then trace the room on it",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><ellipse cx=\"12\" cy=\"12\" rx=\"9\" ry=\"3.5\"/><path d=\"M7 15.5v-5l5-2 5 2v5\"/></svg>"
+    },
+    {
+      "id": "room-pano-trace",
+      "label": "Trace the room from the photo",
+      "hint": "Click the floor corners on the photo, then a point on the ceiling line",
+      "tool": true
+    },
+    {
+      "id": "room-pano-sample",
+      "label": "Room from a 360° photo: sample",
+      "hint": "A photo of a 5 × 4 m room to trace"
+    }
+  ]
+}
