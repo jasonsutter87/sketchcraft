@@ -30,7 +30,7 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { edgePens, PX_PER_MM } from "./viewport/linepens";
 import { hatchMaterial, shaderCan, type CapHatch } from "./viewport/hatchshader";
-import { cleanLabel } from "./pluginclean";
+import { cleanLabel, type PreviewLine } from "./pluginclean";
 import { spliceList } from "./scenedelta";
 import { expansions, instancedBounds, instancedIds, instancedTriangles, restView } from "./instanced";
 import { InstancedLayer } from "./viewport/instancing";
@@ -2467,13 +2467,18 @@ export default function Viewport(props: Props) {
     return { point: arr(sn.p) as [number, number, number], snap: sn.kind, face: sn.face?.id ?? null, normal: arr(sn.normal) as [number, number, number], shift: e.shiftKey, alt: e.altKey };
   }
 
-  /** Lines a plugin tool asked to show. */
-  function drawPluginPreview(segs: [number, number, number][][]) {
+  /** Lines a plugin tool asked to show, one draw per colour (the accent unless it named one). */
+  function drawPluginPreview(segs: PreviewLine[]) {
     const T = t.current;
     if (!T || !segs.length) return;
-    const seg: number[] = [];
-    for (const l of segs) if (Array.isArray(l) && l.length === 2) seg.push(...l[0], ...l[1]);
-    if (seg.length) T.preview.add(lines(seg, ACCENT, false));
+    const byColor = new Map<number, number[]>();
+    for (const l of segs) {
+      const c = l.color ?? ACCENT;
+      const seg = byColor.get(c) ?? [];
+      seg.push(...l.a, ...l.b);
+      byColor.set(c, seg);
+    }
+    for (const [c, seg] of byColor) T.preview.add(lines(seg, c, false));
   }
   const T0 = () => t.current!;
 
