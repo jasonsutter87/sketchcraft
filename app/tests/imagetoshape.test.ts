@@ -8,7 +8,7 @@ import { bin, defaults, loadPlugin, startEngine, type Engine, type Reply } from 
 const sample = { name: "sample-logo.png", bytes: fs.readFileSync(path.resolve(__dirname, "../../core/plugins/image-to-shape/sample-logo.png")) };
 // sample-logo.png (tools: the script that drew it is in the PR): 900 x 600, the traced shapes from x 60 to 840
 const K = 1 / 780; // metres a pixel, at the default width of 1 m
-const BLANK = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAAAAADhZOFXAAAAEUlEQVR4nGP8zwABTFCaTAYASUEBDwbdLSQAAAAASUVORK5CYII=", "base64");
+const BLANK = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAAAAADhZOFXAAAAEUlEQVR4nGP8zwABTFCaTAYASUEBDwbdLSQAAAAASUVORK5CYII="), (c) => c.charCodeAt(0));
 
 describe.skipIf(!bin)("Image to shape", () => {
   let engine: Engine;
@@ -35,7 +35,7 @@ describe.skipIf(!bin)("Image to shape", () => {
   // each face with its area worked out from its outline (the engine rounds `area` to 0.001 m², too coarse for the dot)
   const shoelace = (pts: number[][]) => Math.abs(pts.reduce((s, [x, y], i, a) => s + x * a[(i + 1) % a.length][1] - a[(i + 1) % a.length][0] * y, 0)) / 2;
   const faces = async () =>
-    ((await engine.run({ cmd: "faces", outlines: true })).faces as Reply[]).map((f) => ({ ...f, area: shoelace(f.outer) - (f.inner as number[][][]).reduce((s, h) => s + shoelace(h), 0) }));
+    ((await engine.run({ cmd: "faces", outlines: true })).faces as Reply[]).map((f): Reply => ({ ...f, area: shoelace(f.outer) - (f.inner as number[][][]).reduce((s, h) => s + shoelace(h), 0) }));
 
   it("traces the sample: three shapes, holes kept, an island in a hole its own shape, at the right size", async () => {
     const p = await trace({});
@@ -97,7 +97,7 @@ describe.skipIf(!bin)("Image to shape", () => {
     await tool.start!(p.ctx([(f: any) => ({ ...defaults(f), file: { name: "blank.png", bytes: BLANK } })])); // eslint-disable-line @typescript-eslint/no-explicit-any
     expect(p.toasts.at(-1)).toMatch(/^Nothing to trace: no dark parts at 50% grey/);
     expect(p.out.finished).toBe(true);
-    await tool.start!(p.ctx([(f: any) => ({ ...defaults(f), file: { name: "notes.png", bytes: Buffer.from("not a picture") } })])); // eslint-disable-line @typescript-eslint/no-explicit-any
+    await tool.start!(p.ctx([(f: any) => ({ ...defaults(f), file: { name: "notes.png", bytes: new TextEncoder().encode("not a picture") } })])); // eslint-disable-line @typescript-eslint/no-explicit-any
     expect(p.toasts.at(-1)).toBe("That file isn't a PNG or JPEG picture.");
     await tool.start!(p.ctx([null]));
     expect((await engine.run({ cmd: "info" })).counts?.faces ?? 0).toBe(0);

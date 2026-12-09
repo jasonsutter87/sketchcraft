@@ -3,6 +3,7 @@
 declare module "node:fs" {
   const fs: {
     readFileSync(p: string, enc: "utf8"): string;
+    readFileSync(p: string): Uint8Array;
     readdirSync(p: string, o: { withFileTypes: true }): { name: string; isDirectory(): boolean }[];
     existsSync(p: string): boolean;
     statSync(p: string): { size: number };
