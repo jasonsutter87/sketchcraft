@@ -152,6 +152,8 @@ export default {
   "settings.general": "Umum",
   "settings.unitsTip": "Satuan model yang terbuka",
   "settings.theme": "Tema",
+  "settings.uiSize": "Ukuran antarmuka",
+  "settings.uiSizeTip": "Lebih kecil memberi ruang lebih untuk model di layar ponsel",
   "settings.selection": "Pilihan",
   "settings.selectionNote": "Tampilan muka dan tepi yang dipilih, di setiap model.",
   "settings.selColor": "Warna",

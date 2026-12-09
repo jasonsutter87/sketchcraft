@@ -152,6 +152,8 @@ export default {
   "settings.general": "一般",
   "settings.unitsTip": "開いているモデルの単位",
   "settings.theme": "テーマ",
+  "settings.uiSize": "画面表示のサイズ",
+  "settings.uiSizeTip": "小さくするとスマホの画面でモデルを広く表示できます",
   "settings.selection": "選択",
   "settings.selectionNote": "すべてのモデルでの、選択した面とエッジの見え方。",
   "settings.selColor": "色",

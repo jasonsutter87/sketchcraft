@@ -152,6 +152,8 @@ export default {
   "settings.general": "Chung",
   "settings.unitsTip": "Đơn vị của mô hình đang mở",
   "settings.theme": "Giao diện",
+  "settings.uiSize": "Cỡ giao diện",
+  "settings.uiSizeTip": "Nhỏ hơn để có thêm chỗ cho mô hình trên màn hình điện thoại",
   "settings.selection": "Lựa chọn",
   "settings.selectionNote": "Cách mặt và cạnh được chọn hiển thị, trong mọi mô hình.",
   "settings.selColor": "Màu",

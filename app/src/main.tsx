@@ -10,6 +10,11 @@ import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
 import "@fontsource/ibm-plex-mono/600.css";
 import "./styles/main.scss";
+import { onMobileApp } from "./engine";
+import { applyUiSize, loadUiSize } from "./uiscale";
+
+// phones: the interface size the person chose, before the first layout (uiscale.ts)
+if (onMobileApp) applyUiSize(loadUiSize());
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -152,6 +152,8 @@ export default {
   "settings.general": "General",
   "settings.unitsTip": "Las unidades del modelo abierto",
   "settings.theme": "Tema",
+  "settings.uiSize": "Tamaño de la interfaz",
+  "settings.uiSizeTip": "Más pequeño deja más espacio al modelo en la pantalla del móvil",
   "settings.selection": "Selección",
   "settings.selectionNote": "Cómo se ven las caras y aristas seleccionadas, en todos los modelos.",
   "settings.selColor": "Color",

@@ -152,6 +152,8 @@ export default {
   "settings.general": "常规",
   "settings.unitsTip": "当前打开模型的单位",
   "settings.theme": "主题",
+  "settings.uiSize": "界面大小",
+  "settings.uiSizeTip": "调小后，手机屏幕上能显示更多模型",
   "settings.selection": "选择",
   "settings.selectionNote": "所有模型中所选面和边的外观。",
   "settings.selColor": "颜色",

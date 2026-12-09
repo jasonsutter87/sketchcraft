@@ -2,6 +2,7 @@ package com.jasonsutter.sketchcraft
 
 import android.os.Bundle
 import android.view.View
+import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -19,5 +20,13 @@ class MainActivity : TauriActivity() {
       view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
       WindowInsetsCompat.CONSUMED
     }
+  }
+
+  // Settings › Interface size (app/src/uiscale.ts) sets the page's viewport scale: the WebView only honours a viewport
+  // other than its own width with the wide viewport on. The page's own viewport is width=device-width at 1, so at the
+  // designed size nothing changes.
+  override fun onWebViewCreate(webView: WebView) {
+    webView.settings.useWideViewPort = true
+    webView.settings.loadWithOverviewMode = false
   }
 }
