@@ -104,6 +104,11 @@ to_sun = Vector(cfg["sun"]).normalized()  # pointing at the sun
 sun_data = bpy.data.lights.new("Sun", "SUN")
 sun_data.energy = float(cfg.get("sun_strength", 2.0))
 sun_data.angle = math.radians(0.6)  # soft-edged shadows, like a real sun
+# warmth: -1 a cool blue-hour light, 0 white daylight, 1 a warm golden-hour light
+warmth = max(-1.0, min(1.0, float(cfg.get("warmth", 0.0))))
+WARM, COOL = (1.0, 0.68, 0.42), (0.62, 0.78, 1.0)
+tint = WARM if warmth > 0 else COOL
+sun_data.color = tuple(1.0 + (c - 1.0) * abs(warmth) for c in tint)
 sun = bpy.data.objects.new("Sun", sun_data)
 scene.collection.objects.link(sun)
 sun.rotation_euler = (-to_sun).to_track_quat("-Z", "Y").to_euler()
@@ -142,6 +147,35 @@ if cfg.get("ground", True):
     mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (r, g, b, 1.0)
     mat.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.9
     ground.data.materials.append(mat)
+
+# ---- haze: a box of thin, slightly blue mist round the scene ------------------------------------------------------
+# `haze` is how much of what is three times the camera's distance away the mist hides: 0 none, 1 nearly all.
+# A box rather than the world's volume, so the sky above still shows through.
+HAZE_REACH = 3.0  # in camera distances: where `haze` is measured
+HAZE_BOX = 10.0  # and how far the mist reaches
+HAZE_MOST = 0.95
+HAZE_TALL = 0.08  # its height, of its reach: low, so the sky overhead stays clear
+haze = max(0.0, min(1.0, float(cfg.get("haze", 0.0))))
+if haze > 0.0:
+    d = max(1.0, (eye - target).length)
+    reach = max(50.0, d * HAZE_BOX)
+    density = -math.log(1.0 - haze * HAZE_MOST) / (d * HAZE_REACH)  # how much it thins the light per metre
+    floor = min(eye.z, target.z) - 1.0
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(target.x, target.y, floor + reach * HAZE_TALL / 2))
+    box = bpy.context.active_object
+    box.name = "Haze"
+    box.scale = (reach * 2.0, reach * 2.0, reach * HAZE_TALL)
+    mist = bpy.data.materials.new("Haze")
+    mist.use_nodes = True
+    mn, ml = mist.node_tree.nodes, mist.node_tree.links
+    mn.remove(mn["Principled BSDF"])
+    vol = mn.new("ShaderNodeVolumePrincipled")
+    vol.inputs["Color"].default_value = (0.95, 0.96, 1.0, 1.0)
+    vol.inputs["Density"].default_value = density
+    vol.inputs["Anisotropy"].default_value = 0.3  # a glow toward the sun
+    ml.new(vol.outputs["Volume"], mn["Material Output"].inputs["Volume"])
+    box.data.materials.append(mist)
+    box.visible_shadow = False  # the mist doesn't shade the model
 
 # ---- Cycles -------------------------------------------------------------------------------------------------------
 scene.render.engine = "CYCLES"

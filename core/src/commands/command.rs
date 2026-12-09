@@ -1451,6 +1451,12 @@ pub enum Command {
         sky_strength: f32,
         #[serde(default = "pt_exposure")]
         exposure: f32,
+        /// the sun's colour: -1 cool (blue hour) … 0 daylight … 1 warm (golden hour)
+        #[serde(default)]
+        warmth: f32,
+        /// mist in the air, 0 (none) … 1 (the far ground nearly gone): a volume around the scene
+        #[serde(default)]
+        haze: f32,
         #[serde(default = "yes")]
         denoise: bool,
         #[serde(default = "yes")]
