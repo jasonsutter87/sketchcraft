@@ -1,3 +1,4 @@
+@use "variables" as *;
 // Layout and surface patterns the stylesheet repeats. Each emits exactly the declarations it names.
 @mixin flex-center {
   display: flex;
@@ -164,5 +165,25 @@
       border-radius: 0;
       background: var(--bg);
     }
+  }
+}
+
+// Phones only (a touch screen), so a computer's window of any size keeps its layout. Upright and sideways
+// are separate: upright is narrow and tall, sideways is wide but short.
+@mixin phone-portrait {
+  @media (max-width: $phone-portrait-width) and (pointer: coarse) {
+    @content;
+  }
+}
+
+@mixin phone-landscape {
+  @media (max-height: $phone-landscape-height) and (pointer: coarse) {
+    @content;
+  }
+}
+
+@mixin phone {
+  @media (pointer: coarse) and ((max-width: $phone-portrait-width) or (max-height: $phone-landscape-height)) {
+    @content;
   }
 }

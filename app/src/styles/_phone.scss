@@ -1,0 +1,236 @@
+@use "variables" as *;
+@use "mixins" as *;
+
+/* ---------- Phones (touch screens, held either way) ----------
+   Last in the cascade, so these win over the sizes the other partials give a computer. Every rule is inside a phone
+   query: a computer's window, of any size, is drawn as it always was. The layouts that differ between upright and
+   sideways are in _workspaces.scss (the panels) and at the end of this file. */
+
+@include phone {
+  /* A dialog is the whole screen, a sheet to scroll, not a card floating on a dimmed page. Windows with their own
+     width and height (Plugins, Render, Settings) give those up here. */
+  .sheet-backdrop {
+    align-items: stretch;
+    justify-items: stretch;
+  }
+
+  .sheet-backdrop .sheet:not(.welcome) {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    padding: 14px;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .sheet-backdrop .sheet.welcome {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border-radius: 0;
+    box-shadow: none;
+    overflow-y: auto;
+  }
+
+  /* fields a finger can hit, and text big enough not to need zooming */
+  .sheet {
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
+    select,
+    .btn {
+      min-height: $tap - 4px;
+      font-size: 15px;
+    }
+
+    .field {
+      min-height: $tap - 4px;
+    }
+
+    input[type="checkbox"],
+    input[type="radio"] {
+      width: 22px;
+      height: 22px;
+      flex: none;
+    }
+
+    .seg button,
+    .tabs button {
+      min-height: $tap - 4px;
+    }
+
+    /* rows of buttons and choices wrap onto the next line instead of running off the side */
+    .row {
+      flex-wrap: wrap;
+    }
+
+    .seg {
+      flex-wrap: wrap;
+      max-width: 100%;
+    }
+  }
+
+  /* Themes: a layout card is a picture and its words, one card to a row */
+  .layout-pick {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* the windows that float over the model on a computer (Dope Sheet, Graph Editor, UV editor) sit where a thumb
+     reaches, or fill the screen. Their place and size are set inline from the box the person last dragged them to,
+     hence !important */
+  .float-win {
+    left: 0 !important;
+    top: auto !important;
+    bottom: 0;
+    width: 100% !important;
+    height: 55dvh !important;
+    border-radius: $radius-lg $radius-lg 0 0;
+
+    .fw-size {
+      display: none;
+    }
+
+    .fw-close {
+      @include size($tap - 4px);
+    }
+  }
+
+  /* a bar of buttons under a window wraps (Plugins: Get more, Install, Open folder, Done) */
+  .lib-foot {
+    flex-wrap: wrap;
+  }
+
+  .uv-panel {
+    z-index: 60;
+    inset: 0 !important;
+    width: auto !important;
+    height: auto !important;
+    max-width: none;
+    max-height: none;
+    border-radius: 0;
+    resize: none;
+  }
+
+  .loft-panel {
+    left: 12px;
+    width: auto;
+  }
+
+  .panel-toggles button {
+    min-height: $tap - 4px;
+  }
+
+  /* menus: one finger per row, no key hints (a phone has no keys), and never taller than the screen */
+  .menubar-menu {
+    .mi {
+      min-height: $tap;
+    }
+
+    kbd {
+      display: none;
+    }
+
+    &.top {
+      position: fixed;
+      left: 8px;
+      right: 8px;
+      top: calc(env(safe-area-inset-top, 0px) + 52px);
+      max-height: calc(100dvh - 110px);
+    }
+  }
+}
+
+/* ---------- the main screen ---------- */
+
+@include phone {
+  /* the top bar can wrap: the workspace tabs (Model, Arch ...) take a row of their own, and scroll if they are too many */
+  .topbar {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding: 4px 8px;
+
+    .ws-switch {
+      display: flex;
+      order: 5;
+      flex: 1 0 100%;
+      margin: 4px 0 2px;
+      overflow-x: auto;
+      scrollbar-width: none;
+
+      button {
+        flex: 1 0 auto;
+        min-height: $tap - 6px;
+      }
+    }
+
+    .top-actions {
+      .btn,
+      .icon-btn {
+        min-height: $tap - 4px;
+        min-width: $tap - 4px;
+      }
+    }
+  }
+
+  /* a panel's tabs under a finger; more tabs than fit (Outliner, Library, Views) scroll along */
+  .tabs {
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    button {
+      flex: none;
+      min-height: $tap - 4px;
+    }
+  }
+
+  /* a tool, a view or a switch under a finger */
+  .tool {
+    @include size($tap);
+  }
+
+  .app.dock-classic .views {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    button {
+      flex: none;
+      min-height: $tap - 6px;
+    }
+  }
+
+  .app.dock-classic .ws-strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  /* the tool hint is for a computer's keys: on a phone it keeps its words and gives the view back its room */
+  .coach {
+    max-width: calc(100% - 28px);
+
+    &-keys {
+      display: none;
+    }
+  }
+}
+
+/* ---------- sideways: a short screen ---------- */
+
+@include phone-landscape {
+  .topbar {
+    flex-wrap: nowrap;
+    padding: 2px 8px;
+
+    .ws-switch {
+      flex: 1 1 0;
+      min-width: 0;
+      order: 0;
+      margin: 0 8px;
+    }
+  }
+
+  /* the quick-action strip and the hint card would take a quarter of what is left of the height */
+  .app.dock-classic .ws-strip,
+  .coach {
+    display: none;
+  }
+}
