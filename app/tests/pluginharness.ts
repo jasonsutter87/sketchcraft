@@ -25,12 +25,19 @@ export function startEngine() {
   return { run, stop: () => p.kill() };
 }
 
-/** a plugin's main.js with a fake `sketchcraft`, and a context for each run: answers to its forms, and what is picked */
+/** a tool's handlers, as sketchcraft.tool gets them */
+export type Tool = Record<"start" | "move" | "click" | "stop", ((ctx: any, at?: { point: number[] }) => Promise<void> | void) | undefined>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+/**
+ * a plugin's main.js with a fake `sketchcraft`, and a context for each run: answers to its forms, and what is picked.
+ * A tool's context records its preview lines, hints and whether it finished in `out`.
+ */
 export function loadPlugin(folder: string, engine: Engine) {
   const commands: Record<string, (ctx: any) => Promise<void>> = {}; // eslint-disable-line @typescript-eslint/no-explicit-any
-  new Function("sketchcraft", fs.readFileSync(path.join(root, "core/plugins", folder, "main.js"), "utf8"))({ command: (id: string, fn: any) => (commands[id] = fn) }); // eslint-disable-line @typescript-eslint/no-explicit-any
+  const tools: Record<string, Tool> = {};
+  new Function("sketchcraft", fs.readFileSync(path.join(root, "core/plugins", folder, "main.js"), "utf8"))({ command: (id: string, fn: any) => (commands[id] = fn), tool: (id: string, h: Tool) => (tools[id] = h) }); // eslint-disable-line @typescript-eslint/no-explicit-any
   const toasts: string[] = [];
-  const out: { selected?: { groups?: number[] }; shown?: { title: string; text?: string; table?: { columns: string[]; rows: (string | number)[][] } }; commands: number } = { commands: 0 };
+  const out: { selected?: { groups?: number[] }; shown?: { title: string; text?: string; table?: { columns: string[]; rows: (string | number)[][] } }; commands: number; preview: number[][][]; hint?: string; finished: boolean } = { commands: 0, preview: [], finished: false };
   /** `answers`: one per form; a function gets the form (to check it) and returns the answers */
   const ctx = (answers: any[] = [], selection: Record<string, number[]> = {}) => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
     selection: { faces: [], edges: [], groups: [], instances: [], ...selection },
@@ -41,8 +48,13 @@ export function loadPlugin(folder: string, engine: Engine) {
     show: (x: any) => (out.shown = x), // eslint-disable-line @typescript-eslint/no-explicit-any
     select: (s: any) => (out.selected = s), // eslint-disable-line @typescript-eslint/no-explicit-any
     progress: () => {},
+    // a tool's
+    preview: (lines: number[][][]) => (out.preview = lines),
+    hint: (t: string) => (out.hint = t),
+    anchor: () => {},
+    finish: () => (out.finished = true),
   });
-  return { commands, toasts, out, ctx };
+  return { commands, tools, toasts, out, ctx };
 }
 
 /** a form's answers as it was shown: every field at its starting value */
