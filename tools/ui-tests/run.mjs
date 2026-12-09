@@ -57,6 +57,7 @@ const SUITES = [
   ['mesh-select', 'tools/ui-tests/mesh-select.mjs', 240],
   ['panel-resize', 'tools/ui-tests/panel-resize.mjs', 180],
   ['toolbar-rows', 'tools/ui-tests/toolbar-rows.mjs', 180],
+  ['phone-fit', 'tools/ui-tests/phone-fit.mjs', 240],
   ['small-tools', 'tools/ui-tests/small-tools.mjs', 420],
   ['cut-plan', 'tools/ui-tests/cut-plan.mjs', 300],
   ['quantities', 'tools/ui-tests/quantities.mjs', 300],

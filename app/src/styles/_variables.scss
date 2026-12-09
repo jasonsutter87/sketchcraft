@@ -16,6 +16,12 @@ $font-m: 12px;
 $font-l: 12.5px;
 $font-xl: 13px;
 
+// phones (touch screens): held upright the page is under 640 px wide; held sideways it is under 500 px tall
+$phone-portrait-width: 639px;
+$phone-landscape-height: 500px;
+// the least a finger should be asked to hit
+$tap: 44px;
+
 // the plugin library's tiers and its "nobody has read this" warning
 $reviewed-bg: #e8f0fd;
 $reviewed-ink: #1f57c4;

@@ -42,7 +42,7 @@
 
   &.panels-right {
     grid-template-columns: minmax(0, 1fr) var(--right-w, clamp(185px, 24vw, 288px));
-    grid-template-rows: 52px minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-rows: auto minmax(0, 3fr) minmax(0, 2fr);
 
     &.no-left.no-right {
       grid-template-columns: minmax(0, 1fr) 0;
@@ -349,19 +349,19 @@
 /* 248 + 272 px of panels beside the view leave a 412 px-wide phone nothing to draw in, so on a narrow
    touch screen the view takes the top three fifths and the panels share the rest (side by side, or one
    across the width). Touch only: a narrow desktop window keeps its columns. */
-@media (max-width: 639px) and (pointer: coarse) {
+@include phone-portrait {
   .app,
   .app.no-left,
   .app.no-right,
   .app.panels-right {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: 52px minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-rows: auto minmax(0, 3fr) minmax(0, 2fr);
   }
 
   .app.no-left.no-right,
   .app.panels-right.no-left.no-right {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 52px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
   }
 
   .app:not(.panels-right),
@@ -397,12 +397,12 @@
   }
 }
 
-/* the Objects / Properties switches at the bottom left of the view (phones held upright only) */
+/* the Objects / Properties switches at the bottom left of the view (phones only) */
 .panel-toggles {
   display: none;
 }
 
-@media (max-width: 639px) and (pointer: coarse) {
+@include phone {
   .panel-toggles {
     position: absolute;
     left: 10px;
@@ -439,5 +439,60 @@
   button {
     padding: 8px 8px 9px;
     white-space: nowrap;
+  }
+}
+
+/* ---------- A phone held sideways: the view on the left, the panels in a column on the right ---------- */
+
+/* The window is wide but 384 px tall, so the panels that sit beside the view on a computer (520 px of 784) would
+   take most of it. They become one narrow column, the two stacked, or the one that is left when the other is hidden. */
+@include phone-landscape {
+  .app,
+  .app.no-left,
+  .app.no-right,
+  .app.panels-right {
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 38%);
+    grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .app.no-left.no-right,
+  .app.panels-right.no-left.no-right {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .app:not(.panels-right),
+  .app.panels-right {
+    .stage {
+      grid-column: 1;
+      grid-row: 2 / -1;
+    }
+
+    .panel.left,
+    .panel.right {
+      grid-column: 2;
+      min-height: 0;
+      border-left: 1px solid var(--line);
+      border-right: 0;
+    }
+
+    .panel.left {
+      grid-row: 2;
+    }
+
+    .panel.right {
+      grid-row: 3;
+      border-top: 1px solid var(--line);
+    }
+
+    &.no-left .panel.right,
+    &.no-right .panel.left {
+      grid-row: 2 / -1;
+      border-top: 0;
+    }
+
+    &.no-left.no-right .stage {
+      grid-column: 1 / -1;
+    }
   }
 }

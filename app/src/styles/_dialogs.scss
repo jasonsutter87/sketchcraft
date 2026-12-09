@@ -84,7 +84,7 @@
 }
 
 .sheet {
-  width: min(920px, calc(100vw - 32px));
+  width: var(--sheet-width, min(920px, calc(100vw - 32px)));
   max-height: calc(100vh - 64px);
   overflow: auto;
   padding: 18px 20px 20px;
