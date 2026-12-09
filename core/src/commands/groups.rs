@@ -3,6 +3,10 @@
 
 use super::*;
 
+/// `triangles`: the most it answers, and the most groups and placements it takes
+const MAX_TRIANGLES: usize = 200_000;
+const MAX_TRIANGLE_IDS: usize = 1000;
+
 impl Engine {
     pub(super) fn run_groups(&mut self, cmd: Command) -> Result<Value> {
         let self_untrusted = self.untrusted;
@@ -51,6 +55,29 @@ impl Engine {
                     })
                     .collect();
                 json!({"faces": list})
+            }
+            Command::Triangles { ids } => {
+                if ids.len() > MAX_TRIANGLE_IDS {
+                    bail!("pick at most {MAX_TRIANGLE_IDS} groups and components");
+                }
+                let want: std::collections::HashSet<Id> = ids.into_iter().collect();
+                // a root face is picked through its group or one around it; a component's face, through its top-level
+                // placement (its owner)
+                let picked = |f: &crate::components::WFace| {
+                    want.contains(&f.owner) || f.face.and_then(|id| m.faces.get(&id)).is_some_and(|x| m.ancestors(x.group).iter().any(|g| want.contains(g)))
+                };
+                let mut tris: Vec<[f64; 9]> = Vec::new();
+                let mut truncated = false;
+                'faces: for f in m.world_faces().iter().filter(|f| f.normal.length_squared() >= 1e-18 && picked(f)) {
+                    for [a, b, c] in crate::geom::triangulate(&f.outer, &f.holes, f.normal) {
+                        if tris.len() == MAX_TRIANGLES {
+                            truncated = true;
+                            break 'faces;
+                        }
+                        tris.push([a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z]);
+                    }
+                }
+                json!({"triangles": tris, "total": tris.len(), "truncated": truncated})
             }
             Command::Pick { at, facing } => {
                 let p = v3(at);
