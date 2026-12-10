@@ -140,3 +140,50 @@ describe("the AI box when the build does not have it", () => {
     expect(commandMissing("the model took too long to answer")).toBe(false);
   });
 });
+
+// Hardening for 0.3.18: names a model chooses are data, and a page that only looks doesn't make the pick lists.
+describe("names from the model and what a looking page builds", () => {
+  const oneFace: Arr[] = [
+    { name: "faces:id", type: "u32", data: [7] },
+    { name: "faces:start", type: "u32", data: [0, 3] },
+    { name: "faces:outer", type: "f32", data: [0, 0, 0, 1, 0, 0, 0, 1, 0] },
+    { name: "faces:normal", type: "f32", data: [0, 0, 1] },
+    { name: "faces:group", type: "i32", data: [-1] },
+    { name: "faces:area", type: "f32", data: [0.5] },
+    { name: "faces:material", type: "i32", data: [-1] },
+    { name: "faces:hidden", type: "u32", data: [0] },
+  ];
+
+  it("a tag named like one of Object's own members is only a name", () => {
+    const s = decodeScene(sceneBytes({ tags: { constructor: true, __proto__: false }, tagColors: {}, tagStyles: {} }, []));
+    for (const name of ["constructor", "__proto__", "toString", "valueOf", "hasOwnProperty"]) {
+      expect(s.tagColors[name]).toBeUndefined();
+      expect(s.tagStyles?.[name]).toBeUndefined();
+    }
+    expect(s.tags.constructor).toBe(true);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it("the faces and lines lists are made for the app, and left empty for a page that only looks", () => {
+    expect(decodeScene(sceneBytes({}, oneFace)).faces).toHaveLength(1);
+    expect(decodeScene(sceneBytes({}, oneFace), undefined, { pickLists: false }).faces).toHaveLength(0);
+  });
+
+  it("a long group name is never taken for a Play marker, and doesn't hold the page up", async () => {
+    const { findMarkers } = await import("../src/play/markers");
+    const groups = (name: string) => ({ groups: [{ id: 1, name, parent: null }], faces: [] }) as unknown as Parameters<typeof findMarkers>[0];
+    const t = performance.now();
+    findMarkers(groups(`checkpoint${" ".repeat(60_000)}x`));
+    expect(performance.now() - t).toBeLessThan(200);
+    expect(findMarkers(groups("x".repeat(300) + "finish")).ids.size).toBe(0);
+  });
+
+  it("a plugin host is shown whole, and a colour named like Object's members is no colour", async () => {
+    const { cleanColor, hostList } = await import("../src/pluginclean");
+    const host = `${"a".repeat(200)}.evil.example`;
+    expect(hostList([host])[0].endsWith(".evil.example")).toBe(true);
+    expect(cleanColor("constructor")).toBeNull();
+    expect(cleanColor("__proto__")).toBeNull();
+    expect(cleanColor("red")).not.toBeNull();
+  });
+});

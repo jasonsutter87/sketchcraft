@@ -12,6 +12,7 @@ import { rewriteSource, revertSource } from "../../tools/tombstones/rust-rewrite
 import { buildReport, renderMarkdown, runReport } from "../../tools/tombstones/report.mjs";
 import { commentOut, deprecate, header } from "../../tools/tombstones/deprecate.mjs";
 import { mark } from "../../tools/tombstones/mark.mjs";
+import { findLeads } from "../../tools/tombstones/leads.mjs";
 
 const TS_SRC = `import { x } from "./x";
 export function used(a: number) {
@@ -261,5 +262,18 @@ describe("tombstones: commenting out", () => {
   it("MARK_RE only matches a whole mark line", () => {
     expect(MARK_RE.test("    // @debug tomb:0123abcd")).toBe(true);
     expect(MARK_RE.test("x(); // @debug tomb:0123abcd")).toBe(false);
+  });
+});
+
+describe("leads scan", () => {
+  it("lists exported names and pub fns that nothing else mentions", () => {
+    const files = new Map([
+      ["app/src/a.ts", "export function usedOne() {}\nexport const lonelyConst = 1;\nexport type LonelyType = string;\n"],
+      ["app/src/b.ts", "import { usedOne } from './a';\nusedOne();\n"],
+      ["core/src/x.rs", "pub fn used_fn() {}\n    pub(crate) fn lonely_fn() {}\n"],
+      ["core/src/y.rs", "fn caller() { used_fn(); }\n"],
+    ]);
+    const names = findLeads(files).map((l) => `${l.file}:${l.line} ${l.name}`);
+    expect(names).toEqual(["app/src/a.ts:2 lonelyConst", "app/src/a.ts:3 LonelyType", "core/src/x.rs:2 lonely_fn"]);
   });
 });

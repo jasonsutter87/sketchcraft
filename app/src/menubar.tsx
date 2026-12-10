@@ -205,7 +205,7 @@ export function MenuBar({ menus: all, actions, plugins, onOpenPlugins }: {
 }
 
 /** one menu's list of items (the drop-down of a name, or a submenu) */
-function MenuList({ label, items, actions, plugins, done, focusFirst, top, sub, id, trigger: triggerId }: {
+function MenuList({ label, items, actions, plugins, done, focusFirst, top, sub, id, trigger: triggerId, back }: {
   label: string;
   items: MenuItem[];
   actions: Record<string, MenuAction>;
@@ -217,6 +217,8 @@ function MenuList({ label, items, actions, plugins, done, focusFirst, top, sub, 
   /** a submenu: its own id, and the id of the item that opens it */
   id?: string;
   trigger?: string;
+  /** a submenu: closes it, back to the menu it came from (the Back row a phone shows; a computer's cascades beside it) */
+  back?: () => void;
 }) {
   const { t } = useLocale();
   const root = useRef<HTMLDivElement>(null);
@@ -256,9 +258,15 @@ function MenuList({ label, items, actions, plugins, done, focusFirst, top, sub, 
       aria-label={label}
       data-sub={sub ? "1" : undefined}
       data-trigger={sub ? triggerId : undefined}
-      className={`menubar-menu ${top ? "top" : "sub"}`}
+      className={`menubar-menu ${top ? "top" : "sub"}${openSub !== null ? " has-sub" : ""}`}
       style={sub ? { ...(place ?? { visibility: "hidden" }) } : undefined}
     >
+      {sub && back && (
+        <button type="button" className="mi mi-back" onClick={back}>
+          <span className="mi-caret" aria-hidden="true">‹</span>
+          <span className="mi-label">{t("menu.view.back")}</span>
+        </button>
+      )}
       {shown.map((it, n) => {
         if ("sep" in it) return <hr key={`s${n}`} role="separator" />;
         if ("slot" in it) {
@@ -300,7 +308,7 @@ function MenuList({ label, items, actions, plugins, done, focusFirst, top, sub, 
               <span className="mi-label">{name}</span>
               <span className="mi-caret" aria-hidden="true">▸</span>
             </button>,
-            isOpen && <MenuList key={`m${it.label}`} label={name} items={it.items} actions={actions} plugins={plugins} done={done} sub id={mid} trigger={bid} />,
+            isOpen && <MenuList key={`m${it.label}`} label={name} items={it.items} actions={actions} plugins={plugins} done={done} sub id={mid} trigger={bid} back={() => setOpenSub(null)} />,
           ];
         }
         const a = actions[it.id];

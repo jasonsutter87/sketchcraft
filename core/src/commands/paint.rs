@@ -8,6 +8,7 @@ impl Engine {
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
             Command::Paint { ids, color, material, scope, through } => {
+                m.check_unlocked(&ids)?;
                 let spreads = scope.as_deref().is_some_and(|s| s != "face");
                 if !spreads && !through {
                     return Ok(match (material, color) {

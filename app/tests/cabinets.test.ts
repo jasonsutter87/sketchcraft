@@ -1,54 +1,11 @@
 // The Cabinets download (#543) against the real engine: its plugin code runs here with the plugin API stood in (ctx.run
 // goes to `sketchcraft serve`, the engine's line-by-line mode), so the boards, the cut list, the solids and an edit
-// are the real thing. Needs a built engine: SKETCHCRAFT_BIN, or core's target/release or target/debug (skipped without).
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
-import readline from "node:readline";
+// are the real thing. Needs a built engine (see pluginharness.ts; skipped without).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-
-const root = path.resolve(__dirname, "../..");
-const targets = [process.env.CARGO_TARGET_DIR, path.join(root, "target")].filter(Boolean) as string[];
-const bin = [process.env.SKETCHCRAFT_BIN, ...targets.flatMap((t) => [path.join(t, "release/sketchcraft"), path.join(t, "debug/sketchcraft")])].find((p) => p && fs.existsSync(p));
-
-type Reply = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-
-function startEngine() {
-  const p: ChildProcessWithoutNullStreams = spawn(bin!, ["serve"], { stdio: ["pipe", "pipe", "inherit"] });
-  const waiting: ((r: Reply) => void)[] = [];
-  readline.createInterface({ input: p.stdout }).on("line", (l: string) => waiting.shift()!(JSON.parse(l)));
-  const run = (c: object) =>
-    new Promise<Reply>((res) => {
-      waiting.push(res);
-      p.stdin.write(JSON.stringify(c) + "\n");
-    });
-  return { run, stop: () => p.kill() };
-}
-
-/** a plugin's main.js with a fake `sketchcraft`, and a context for each run: answers to its forms, and what is picked */
-function loadPlugin(folder: string, engine: ReturnType<typeof startEngine>) {
-  const commands: Record<string, (ctx: any) => Promise<void>> = {}; // eslint-disable-line @typescript-eslint/no-explicit-any
-  new Function("sketchcraft", fs.readFileSync(path.join(root, "core/plugins", folder, "main.js"), "utf8"))({ command: (id: string, fn: any) => (commands[id] = fn) }); // eslint-disable-line @typescript-eslint/no-explicit-any
-  const toasts: string[] = [];
-  const out: { selected?: { groups?: number[] }; shown?: { title: string; table?: { rows: (string | number)[][] } }; commands: number } = { commands: 0 };
-  /** `answers`: one per form; a function gets the form (to check it) and returns the answers */
-  const ctx = (answers: any[] = [], selection: Record<string, number[]> = {}) => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
-    selection: { faces: [], edges: [], groups: [], instances: [], ...selection },
-    units: "m",
-    run: (c: object) => (out.commands++, engine.run(c)),
-    ask: async (f: any) => { const a = answers.shift(); return typeof a === "function" ? a(f) : (a ?? null); }, // eslint-disable-line @typescript-eslint/no-explicit-any
-    toast: (t: string) => toasts.push(t),
-    show: (x: any) => (out.shown = x), // eslint-disable-line @typescript-eslint/no-explicit-any
-    select: (s: any) => (out.selected = s), // eslint-disable-line @typescript-eslint/no-explicit-any
-    progress: () => {},
-  });
-  return { commands, toasts, out, ctx };
-}
-
-const defaults = (f: { fields: { id: string; value: unknown }[] }) => Object.fromEntries(f.fields.map((x) => [x.id, x.value]));
+import { bin, defaults, loadPlugin, startEngine, type Engine } from "./pluginharness";
 
 describe.skipIf(!bin)("Cabinets", () => {
-  let engine: ReturnType<typeof startEngine>;
+  let engine: Engine;
   beforeAll(() => {
     engine = startEngine();
   });
@@ -145,7 +102,7 @@ describe.skipIf(!bin)("Cabinets", () => {
     const run = (first: object, second: object = {}) => cab.ctx([(f: any) => ({ ...defaults(f), ...first }), (f: any) => ({ ...defaults(f), counter: false, ...second })]); // eslint-disable-line @typescript-eslint/no-explicit-any
     // 2.5 m with boxes no wider than 0.9 m: three boxes of 833 mm
     await cab.commands["cabinet-run"](run({ length: 2.5, max: 0.9 }));
-    expect(cab.toasts.at(-1)).toMatch(/^Built 3 boxes, 2\.5 m of base cabinets/);
+    expect(cab.toasts.at(-1)).toMatch(/^Built 3 boxes \(Kitchen: base\), 2\.5 m long/);
     expect((await engine.run({ cmd: "parts" })).parts.filter((p: { name: string }) => p.name === "Back")).toHaveLength(3);
     await cab.commands["cabinet-run"](run({ length: 30, max: 0.15 }));
     expect(cab.toasts.at(-1)).toMatch(/the most in one run is 24/);
@@ -157,5 +114,57 @@ describe.skipIf(!bin)("Cabinets", () => {
     expect(cab.toasts.at(-1)).toMatch(/"bogus" isn't a front I know/);
     await cab.commands["cabinet-run"](run({ widths: "600" }, { height: 0.2 }));
     expect(cab.toasts.at(-1)).toMatch(/isn't tall enough for its toe kick/);
+  });
+
+  it("builds every room's sample in one go, with named parts the cut list reads (#588)", async () => {
+    const want: Record<string, string[]> = {
+      bath: ["Countertop", "Door", "False front", "Shelf"],
+      garage: ["Workbench top", "Pegboard", "Drawer front", "Hanging rod"],
+      bedroom: ["Top", "Drawer front", "Drawer side", "Drawer bottom"],
+      closet: ["Hanging rod", "Divider", "Shelf", "Door"],
+      builtins: ["Back panel", "Coat hook", "Divider", "Drawer front", "Shelf"],
+    };
+    for (const [room, names] of Object.entries(want)) {
+      await engine.run({ cmd: "new" });
+      const cab = loadPlugin("cabinets", engine);
+      await cab.commands[`cabinet-sample-${room}`](cab.ctx());
+      expect(cab.toasts.at(-1), room).not.toMatch(/Couldn't/);
+      const parts: string[] = (await engine.run({ cmd: "parts" })).parts.map((p: { name: string }) => p.name);
+      for (const n of names) expect(parts, `${room}: ${n}`).toContain(n);
+    }
+  });
+
+  it("a kind's sizes and front come from its preset, and edit cabinet… reads the kind back (#588)", async () => {
+    await engine.run({ cmd: "new" });
+    const cab = loadPlugin("cabinets", engine);
+    let second: { title: string; fields: { id: string; value: unknown }[] } | undefined;
+    await cab.commands["cabinet-run"](
+      cab.ctx([
+        (f: any) => ({ ...defaults(f), kind: "Bedroom: dresser", widths: "800" }), // eslint-disable-line @typescript-eslint/no-explicit-any
+        (f: any) => ((second = f), defaults(f)), // eslint-disable-line @typescript-eslint/no-explicit-any
+      ]),
+    );
+    expect(second!.title).toMatch(/^Bedroom: dresser: 1 box/);
+    expect(defaults(second!)).toMatchObject({ height: 0.8, depth: 0.5, drawers: 4, top: "Top in the front colour", color: "Natural oak" });
+    expect(cab.toasts.at(-1)).toMatch(/^Built 1 box \(Bedroom: dresser\)/);
+    const parts = (await engine.run({ cmd: "parts" })).parts.map((p: { name: string }) => p.name);
+    expect(parts.filter((n: string) => n === "Drawer front")).toHaveLength(4);
+    expect(parts).toContain("Top");
+    const g = cab.out.selected!.groups!;
+    const dresser = (await engine.run({ cmd: "info" })).groups.find((x: { id: number; name: string }) => g.includes(x.id) && x.name.startsWith("Dresser"));
+    expect(dresser?.name).toBe("Dresser 800");
+    let edit: { title: string } | undefined;
+    await cab.commands["cabinet-edit"](cab.ctx([(f: any) => ((edit = f), null)], { groups: [dresser.id] })); // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(edit!.title).toMatch(/^Edit dresser, 0\.8 m wide/);
+  });
+
+  it("says plainly when a rod or cubbies won't fit", async () => {
+    await engine.run({ cmd: "new" });
+    const cab = loadPlugin("cabinets", engine);
+    const run = (first: object, second: object = {}) => cab.ctx([(f: any) => ({ ...defaults(f), ...first }), (f: any) => ({ ...defaults(f), ...second })]); // eslint-disable-line @typescript-eslint/no-explicit-any
+    await cab.commands["cabinet-run"](run({ kind: "Closet: wardrobe", widths: "900" }, { height: 0.9 }));
+    expect(cab.toasts.at(-1)).toMatch(/hanging rod needs a cabinet at least/);
+    await cab.commands["cabinet-run"](run({ kind: "Closet: shoe cubbies", widths: "400" }, { cols: 6 }));
+    expect(cab.toasts.at(-1)).toMatch(/6 cubby columns don't fit/);
   });
 });

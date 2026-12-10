@@ -104,6 +104,11 @@
     flex: 1;
   }
 
+  /* the Back row at the top of a submenu: only a phone shows it (_phone.scss) */
+  .mi-back {
+    display: none;
+  }
+
   .mi-caret {
     color: var(--faint);
     font-size: $font-xs;

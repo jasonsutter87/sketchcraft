@@ -4,7 +4,7 @@
 import { exec, modelRevision, type Reply } from "./engine";
 import { pluginSandboxHolds } from "./cspcheck";
 import { SANDBOX_PREFACE, startWorker, type SandboxWorker } from "./sandbox";
-import { cleanForm, cleanLabel, cleanSelection, displayAllowed, cleanPoint, cleanPreview, cleanResult, type PluginForm, type PluginResult } from "./pluginclean";
+import { cleanForm, cleanLabel, cleanSelection, displayAllowed, cleanPoint, cleanPreview, cleanResult, type PluginForm, type PreviewLine, type PluginResult } from "./pluginclean";
 import { translate } from "./locale";
 import type { Plugin } from "./plugins";
 
@@ -78,8 +78,8 @@ function __toolCtx(m) {
     ask: (form) => new Promise((res) => { const rid = ++__rid; __waiting.set(rid, res); postMessage({ type: "ask", rid, form: JSON.parse(JSON.stringify(form)) }); }),
     show: (r) => postMessage({ type: "show", result: JSON.parse(JSON.stringify(r)) }),
     toast: (t) => postMessage({ type: "toast", text: String(t) }),
-    /** lines to draw while the tool runs: [[from, to], ...] (meters) */
-    preview: (lines) => postMessage({ type: "preview", lines: JSON.parse(JSON.stringify(lines || [])) }),
+    /** lines to draw while the tool runs: [[from, to], ...] or { from, to, color } (meters); { color } for all of them */
+    preview: (lines, opts) => postMessage({ type: "preview", lines: JSON.parse(JSON.stringify(lines || [])), color: opts && typeof opts.color === "string" ? opts.color : null }),
     /** the hint in the corner while the tool runs */
     hint: (text) => postMessage({ type: "hint", text: String(text) }),
     /** a point the cursor's axis locks and rubber band start from (null: none) */
@@ -521,7 +521,7 @@ export async function startPluginTool(
     toast: (text: string, bad?: boolean, undo?: boolean) => void;
     ask: (form: PluginForm, plugin: Plugin, stop: () => void) => Promise<Record<string, unknown> | null>;
     t?: (id: string) => string;
-    preview: (lines: [number, number, number][][]) => void;
+    preview: (lines: PreviewLine[]) => void;
     hint: (text: string) => void;
     anchor: (p: [number, number, number] | null) => void;
     /** the tool ended (finished, failed or stopped) */
@@ -594,7 +594,7 @@ export async function startPluginTool(
       }
     } else if (m.type === "ask") await answerAsk(m, worker, plugin, full, { pause: () => clearTimeout(timer), resume: () => (over ? undefined : arm()) }, forms, end);
     else if (relayDisplay(m, plugin, full)) return;
-    else if (m.type === "preview") env.preview(cleanPreview(m.lines));
+    else if (m.type === "preview") env.preview(cleanPreview(m.lines, m.color));
     else if (m.type === "hint") env.hint(String(m.text).slice(0, 300));
     else if (m.type === "anchor") env.anchor(cleanPoint(m.point));
     else if (m.type === "finish") end();

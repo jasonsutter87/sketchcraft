@@ -1,0 +1,16 @@
+{
+  "name": "Image to shape",
+  "version": "1.0.0",
+  "requires": "0.3.18",
+  "author": "SketchCraft",
+  "description": "Trace a logo, a silhouette, a stencil or a scanned drawing (PNG or JPEG) into flat faces, ready to push/pull into a sign, a cutout or a CNC part. Set its width, trace the dark or the light parts at a threshold, smooth jagged scans and drop specks; holes stay holes and curves come out as smooth outlines, not pixel steps. The outline follows the cursor: click to put it down, flat or pushed up into solids. Comes with a sample emblem. One Undo.",
+  "commands": [
+    {
+      "id": "image-to-shape",
+      "label": "Image to shape",
+      "hint": "Pick a picture, then click where its traced outline goes",
+      "tool": true,
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"2.5\" y=\"3.5\" width=\"9\" height=\"9\" rx=\"1\"/><path d=\"m3.5 11 3-3.5 2 2 1.5-1.5 1.5 2\"/><path d=\"M14 8h2.5M15.5 6.5 17 8l-1.5 1.5\"/><path d=\"M18 14.5a3.5 3.5 0 1 1 0 7h-4.5a3.5 3.5 0 1 1 0-7z\"/><circle cx=\"15.75\" cy=\"18\" r=\"1.25\"/></svg>"
+    }
+  ]
+}

@@ -7,7 +7,8 @@
 
 import { WORKSPACES } from "./workspace";
 import { WHEEL_MODES } from "./viewport/wheel";
-import { LANGUAGE_IDS, LANGUAGE_TABLE } from "./languages";
+import { LANGUAGE_IDS } from "./languages";
+import { PLUGINS_UI } from "./pluginsui";
 
 /** one item of a menu */
 export type MenuItem =
@@ -73,6 +74,7 @@ export const MENUS: Menu[] = [
           act("file.exporttexture", "menu.exportTexture"),
           act("file.export.tour", "menu.tour"),
           act("file.export.flipbook", "menu.flipbook"),
+          act("file.export.web", "menu.webPage"),
           act("file.export.section.svg", "menu.svgSection"),
           act("file.export.section.dxf", "menu.dxfSection"),
         ],
@@ -154,10 +156,7 @@ export const MENUS: Menu[] = [
       { label: "menu.toolbarLayout", items: LAYOUTS.map((l) => act(`view.layout.${l}`, `menu.layout.${l}`, "radio")) },
       { label: "menu.scrollWheel", items: [...WHEEL_MODES.map((m) => act(`view.wheel.${m}`, `menu.wheel.${m}`, "radio")), SEP, act("view.mouse", "menu.mouseCustomize")] },
       act("view.customize", "menu.customizeWs"),
-      SEP,
-      act("win.settings", "menu.settings"),
-      act("win.themes", "menu.themes"),
-      { label: "language.label", items: LANGUAGES.map((l): MenuItem => (l === "system" ? act("lang.system", "language.system", "radio") : { id: `lang.${l}`, text: LANGUAGE_TABLE[l].name, kind: "radio" })) },
+      // Settings, Themes and the language are in Window › Settings, their one home (#599)
     ],
   },
   {
@@ -322,11 +321,24 @@ export const KEY_MENU: Menu = {
   ],
 };
 
-/** The menus to show in a workspace: the Key menu comes with Animate. */
-export function menusFor(workspace: string): Menu[] {
-  if (workspace !== "animate") return MENUS;
-  const at = MENUS.findIndex((m) => m.id === "window");
-  return [...MENUS.slice(0, at), KEY_MENU, ...MENUS.slice(at)];
+/** Where plugins are hidden (Android, see pluginsui.ts) there is no Plugins submenu and no Manage plugins: the built-ins' commands
+ *  come last in Tools instead. */
+export function withoutPluginScreens(menus: Menu[]): Menu[] {
+  const gone = (it: MenuItem) => ("label" in it && it.label === "menu.plugins" && "items" in it) || ("id" in it && (it.id === "win.plugins" || it.id === "file.getplugins"));
+  return menus.map((m) => {
+    const items = m.items.filter((it) => !gone(it));
+    // a separator left at the end of a menu goes too
+    while (items.length && "sep" in items[items.length - 1]) items.pop();
+    return m.id === "tools" ? { ...m, items: [...items, SEP, { slot: "plugins" }] } : { ...m, items };
+  });
+}
+
+/** The menus to show in a workspace: the Key menu comes with Animate. `pluginScreens`: false on Android. */
+export function menusFor(workspace: string, pluginScreens = PLUGINS_UI): Menu[] {
+  const base = pluginScreens ? MENUS : withoutPluginScreens(MENUS);
+  if (workspace !== "animate") return base;
+  const at = base.findIndex((m) => m.id === "window");
+  return [...base.slice(0, at), KEY_MENU, ...base.slice(at)];
 }
 
 /** every item that runs something, in menu order (submenus opened) */

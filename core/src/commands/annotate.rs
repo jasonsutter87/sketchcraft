@@ -144,33 +144,7 @@ impl Engine {
             }
             Command::ShowView { name } => {
                 let v = m.views.iter().find(|v| v.name == name).cloned().ok_or_else(|| anyhow::anyhow!("no view {name}"))?;
-                if let Some(tags) = &v.tags {
-                    for (t, on) in tags {
-                        m.tags.insert(t.clone(), *on);
-                    }
-                }
-                // a list from a file that names nothing left (empty, or every id gone) would hide the whole model:
-                // such a scene shows as an ordinary one
-                let only: Option<Vec<Id>> = v.only.as_ref().map(|o| o.iter().copied().filter(|id| m.faces.contains_key(id) || m.edges.contains_key(id) || m.groups.contains_key(id) || m.instances.contains_key(id)).collect()).filter(|o: &Vec<Id>| !o.is_empty());
-                if let Some(only) = &only {
-                    m.show_only(only);
-                } else if let Some(hidden) = &v.hidden {
-                    let h: std::collections::BTreeSet<Id> = hidden.iter().copied().collect();
-                    for (id, g) in m.groups.iter_mut() {
-                        g.hidden = h.contains(id);
-                    }
-                    for (id, i) in m.instances.iter_mut() {
-                        i.hidden = h.contains(id);
-                    }
-                    for (id, f) in m.faces.iter_mut() {
-                        f.hidden = h.contains(id);
-                    }
-                    // lines: a scene saved before lines were remembered lists none, so they all show again (a
-                    // "show only" scene shown before it may have hidden them)
-                    for (id, e) in m.edges.iter_mut() {
-                        e.hidden = h.contains(id);
-                    }
-                }
+                m.apply_view(&v);
                 serde_json::to_value(&v)?
             }
             Command::SaveView { name, eye, target, fov, photo, style, section, camera_only, only } => {

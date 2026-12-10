@@ -50,29 +50,55 @@ struct Node<'a> {
     tag: u16,
 }
 
-impl<'a> Node<'a> {
-    /// The records inside this one, or none if its body isn't records.
-    fn kids(&self) -> Vec<Node<'a>> {
-        let (d, mut p, mut out) = (self.d, 0usize, Vec::new());
+/// The records inside a record's body, one at a time (never all at once: a body of millions of empty records would
+/// otherwise make a list several times its own size, R0318-E03). None at all if the body isn't records.
+struct Kids<'a> {
+    d: &'a [u8],
+    p: usize,
+}
+
+impl<'a> Kids<'a> {
+    fn of(d: &'a [u8]) -> Self {
+        // the whole body has to be records, or it is none: checked first, without keeping anything
+        let mut p = 0usize;
         while p < d.len() {
             if p + 6 > d.len() {
-                return Vec::new();
+                return Kids { d, p: d.len() };
             }
-            let tag = u16::from_le_bytes([d[p], d[p + 1]]);
             let n = u32::from_le_bytes([d[p + 2], d[p + 3], d[p + 4], d[p + 5]]) as usize;
             if n > d.len() - p - 6 {
-                return Vec::new();
+                return Kids { d, p: d.len() };
             }
-            out.push(Node { d: &d[p + 6..p + 6 + n], tag });
             p += 6 + n;
         }
-        out
+        Kids { d, p: 0 }
+    }
+}
+
+impl<'a> Iterator for Kids<'a> {
+    type Item = Node<'a>;
+    fn next(&mut self) -> Option<Node<'a>> {
+        let (d, p) = (self.d, self.p);
+        if p >= d.len() {
+            return None;
+        }
+        let tag = u16::from_le_bytes([d[p], d[p + 1]]);
+        let n = u32::from_le_bytes([d[p + 2], d[p + 3], d[p + 4], d[p + 5]]) as usize;
+        self.p = p + 6 + n;
+        Some(Node { d: &d[p + 6..p + 6 + n], tag })
+    }
+}
+
+impl<'a> Node<'a> {
+    /// The records inside this one, or none if its body isn't records.
+    fn kids(&self) -> Kids<'a> {
+        Kids::of(self.d)
     }
     fn get(&self, tag: u16) -> Option<Node<'a>> {
-        self.kids().into_iter().find(|k| k.tag == tag)
+        self.kids().find(|k| k.tag == tag)
     }
     fn all(&self, tag: u16) -> Vec<Node<'a>> {
-        self.kids().into_iter().filter(|k| k.tag == tag).collect()
+        self.kids().filter(|k| k.tag == tag).collect()
     }
     fn at(&self, path: &[u16]) -> Option<Node<'a>> {
         path.iter().try_fold(*self, |n, t| n.get(*t))
@@ -89,18 +115,25 @@ impl<'a> Node<'a> {
     /// Every record with `tag` anywhere below this one, in document order. Iterative and held to `MAX_DEPTH` levels (the
     /// real tree is about 10 deep), so a file of records nested a million deep can't overflow the stack.
     fn find_all(&self, tag: u16, out: &mut Vec<Node<'a>>) {
-        let mut stack: Vec<(Node<'a>, usize)> = vec![(*self, 0)];
-        while let Some((n, depth)) = stack.pop() {
-            let mut below = Vec::new();
-            for k in n.kids() {
-                if k.tag == tag {
-                    out.push(k);
-                } else if k.d.len() >= 6 && depth < MAX_DEPTH {
-                    below.push((k, depth + 1));
+        // a record's own matches first, then each other child it can look into, first to last (one at a time: the stack
+        // holds a path down the tree, at most `MAX_DEPTH` deep, never a level's worth of records)
+        let mut stack: Vec<(Kids<'a>, usize)> = Vec::new();
+        let visit = |n: Node<'a>, depth: usize, stack: &mut Vec<(Kids<'a>, usize)>, out: &mut Vec<Node<'a>>| {
+            out.extend(n.kids().filter(|k| k.tag == tag));
+            stack.push((n.kids(), depth));
+        };
+        visit(*self, 0, &mut stack, out);
+        loop {
+            let Some((kids, depth)) = stack.last_mut() else { break };
+            let depth = *depth;
+            let next = kids.find(|k| k.tag != tag && k.d.len() >= 6);
+            match next {
+                Some(k) if depth < MAX_DEPTH => visit(k, depth + 1, &mut stack, out),
+                Some(_) => {}
+                None => {
+                    stack.pop();
                 }
             }
-            // the first child is looked into first
-            stack.extend(below.into_iter().rev());
         }
     }
 }
@@ -524,4 +557,43 @@ fn entities(e: &Node, keys: &Keys, tiles: &mut HashMap<u64, Vec<f64>>) -> Entiti
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `[tag u16][length u32][body]`
+    fn rec(tag: u16, body: &[u8]) -> Vec<u8> {
+        let mut v = tag.to_le_bytes().to_vec();
+        v.extend((body.len() as u32).to_le_bytes());
+        v.extend(body);
+        v
+    }
+
+    #[test]
+    fn records_are_walked_one_at_a_time_with_the_same_answers() {
+        // R0318-E03: a body of a million empty records, then the one asked for
+        let mut d: Vec<u8> = (0..1_000_000).flat_map(|_| rec(1, &[])).collect();
+        d.extend(rec(7, b"found"));
+        let root = Node { d: &d, tag: 0 };
+        assert_eq!(root.get(7).map(|n| n.text()), Some("found".to_string()));
+        assert_eq!(root.all(1).len(), 1_000_000);
+        // a body that isn't records all the way through is none
+        let mut bad = rec(7, b"x");
+        bad.extend([1, 0, 9]);
+        assert!(Node { d: &bad, tag: 0 }.get(7).is_none());
+    }
+
+    #[test]
+    fn find_all_gives_a_records_own_matches_then_each_child_s_in_order() {
+        // a: [ b: [ m1 ], m2, c: [ m3 ] ]: m2 is a's own, so it comes before what is inside b and c
+        let b = rec(2, &rec(9, b"m1"));
+        let c = rec(3, &rec(9, b"m3"));
+        let a = [b, rec(9, b"m2"), c].concat();
+        let root = Node { d: &a, tag: 0 };
+        let mut out = Vec::new();
+        root.find_all(9, &mut out);
+        assert_eq!(out.iter().map(|n| n.text()).collect::<Vec<_>>(), ["m2", "m1", "m3"]);
+    }
 }

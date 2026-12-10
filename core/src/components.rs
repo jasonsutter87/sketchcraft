@@ -52,6 +52,13 @@ pub enum Only<'a> {
     Except(&'a std::collections::HashSet<Id>),
 }
 
+/// Is this a pass over the whole model (not one chunk of it)? A chunk is one placement, or faces or edges that sit in no
+/// component, so there is nothing to spread over the cores, and working out what the whole model expands to (the check
+/// that goes with spreading it) would cost more than the chunk (#559: it was the whole of a tag turned off).
+fn whole_pass(only: Option<Only>) -> bool {
+    matches!(only, None | Some(Only::Except(_)))
+}
+
 /// Which edges (by their two vertices) a visible face uses: `world_edges` draws an edge when something visible uses it.
 pub type EdgeUse = HashMap<(Id, Id), bool>;
 
@@ -124,10 +131,11 @@ impl Model {
         out
     }
 
-    /// Part of `world_faces`: one chunk (see `Only`).
+    /// Part of `world_faces`: one chunk (see `Only`). A chunk of a scene delta is not checked against the corner budget
+    /// here (that walks every face, and a delta draws hundreds of chunks): the delta checks the model once.
     pub fn world_faces_of(&self, only: Only) -> Vec<WFace> {
         let mut out = Vec::new();
-        if self.over_corner_budget() {
+        if whole_pass(Some(only)) && self.over_corner_budget() {
             return out;
         }
         self.collect_faces(self, DMat4::IDENTITY, None, None, None, &Default::default(), &mut out, 0, Some(only));
@@ -152,7 +160,7 @@ impl Model {
     /// Part of `world_edges`: one chunk (see `Only`).
     pub fn world_edges_of(&self, only: Only) -> Vec<WEdge> {
         let mut out = Vec::new();
-        if self.over_corner_budget() {
+        if whole_pass(Some(only)) && self.over_corner_budget() {
             return out;
         }
         self.collect_edges(self, DMat4::IDENTITY, None, &Default::default(), &std::sync::Arc::from(Vec::new()), None, &mut out, 0, Some(only));
@@ -324,7 +332,7 @@ impl Model {
         };
         // At the top, when everything fits (so nothing is cut off at the limit), each copy of each component is expanded on
         // its own on every core, and the copies are joined in the order the placements are in (#31).
-        let fan_out = depth == 0 && crate::par::threads() > 1 && self.instances.len() >= 8 && self.expanded_count().is_ok_and(|n| n <= crate::nesting::MAX_EXPANDED);
+        let fan_out = depth == 0 && whole_pass(only) && crate::par::threads() > 1 && self.instances.len() >= 8 && self.expanded_count().is_ok_and(|n| n <= crate::nesting::MAX_EXPANDED);
         let mut jobs: Vec<(&Definition, crate::dynamic::Draw, Id, Option<[f32; 3]>, Option<(Id, std::sync::Arc<str>)>)> = Vec::new();
         for (&iid, inst) in insts {
             if inst.hidden || !self.tag_visible(&inst.tag) || !self.group_visible(inst.parent) {
@@ -458,7 +466,7 @@ impl Model {
             Some(Only::Inst(i)) => Box::new(self.instances.get_key_value(&i).into_iter()),
             Some(_) => Box::new(std::iter::empty()),
         };
-        let fan_out = depth == 0 && crate::par::threads() > 1 && self.instances.len() >= 8 && self.expanded_count().is_ok_and(|n| n <= crate::nesting::MAX_EXPANDED);
+        let fan_out = depth == 0 && whole_pass(only) && crate::par::threads() > 1 && self.instances.len() >= 8 && self.expanded_count().is_ok_and(|n| n <= crate::nesting::MAX_EXPANDED);
         let mut jobs: Vec<(&Definition, crate::dynamic::Draw, Id, std::sync::Arc<[Id]>)> = Vec::new();
         for (&iid, inst) in insts {
             if inst.hidden || !self.tag_visible(&inst.tag) || !self.group_visible(inst.parent) {
@@ -702,6 +710,38 @@ impl Model {
             }
         }
         Ok(())
+    }
+
+    /// Show a saved scene's tags and what it hides or shows alone (its camera, style and section are the caller's):
+    /// `show_view`, and the web page export's one picture per scene.
+    pub fn apply_view(&mut self, v: &crate::model::View) {
+        if let Some(tags) = &v.tags {
+            for (t, on) in tags {
+                self.tags.insert(t.clone(), *on);
+            }
+        }
+        // a list from a file that names nothing left (empty, or every id gone) would hide the whole model:
+        // such a scene shows as an ordinary one
+        let only: Option<Vec<Id>> = v.only.as_ref().map(|o| o.iter().copied().filter(|id| self.faces.contains_key(id) || self.edges.contains_key(id) || self.groups.contains_key(id) || self.instances.contains_key(id)).collect()).filter(|o: &Vec<Id>| !o.is_empty());
+        if let Some(only) = &only {
+            self.show_only(only);
+        } else if let Some(hidden) = &v.hidden {
+            let h: std::collections::BTreeSet<Id> = hidden.iter().copied().collect();
+            for (id, g) in self.groups.iter_mut() {
+                g.hidden = h.contains(id);
+            }
+            for (id, i) in self.instances.iter_mut() {
+                i.hidden = h.contains(id);
+            }
+            for (id, f) in self.faces.iter_mut() {
+                f.hidden = h.contains(id);
+            }
+            // lines: a scene saved before lines were remembered lists none, so they all show again (a
+            // "show only" scene shown before it may have hidden them)
+            for (id, e) in self.edges.iter_mut() {
+                e.hidden = h.contains(id);
+            }
+        }
     }
 
     /// Show what `only` names (with what it sits inside and what sits inside it, and the edges of the faces it

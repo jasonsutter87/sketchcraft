@@ -1,0 +1,20 @@
+{
+  "name": "Walkers",
+  "version": "1.0.0",
+  "requires": "0.3.17",
+  "author": "SketchCraft",
+  "description": "People (or anything) walking a path: pick the walkers and the path's edges; they walk it at a speed, facing the way they go and easing round corners, looping round a closed path or walking back along an open one. Animation keys, ready for Render video; one Undo.",
+  "commands": [
+    {
+      "id": "walkers-walk",
+      "label": "Walkers: walk a path…",
+      "hint": "Pick the walkers and the path's edges together",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"8\" cy=\"4.5\" r=\"1.6\"/><path d=\"M8 7v6l-2 5M8 13l2.5 5M5.5 10h5\"/><path d=\"M13 20c3 0 2-6 5-6s3-4 3-4\" stroke-dasharray=\"2 2\"/></svg>"
+    },
+    {
+      "id": "walkers-sample",
+      "label": "Walkers: sample",
+      "hint": "A plaza with three figures walking a loop"
+    }
+  ]
+}

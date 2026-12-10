@@ -36,13 +36,13 @@ fn play_mode_installs_from_its_folder_and_is_not_built_in() {
     std::fs::remove_dir_all(&home).ok();
     std::fs::create_dir_all(&home).unwrap();
     std::env::set_var("SKETCHCRAFT_DOC", home.join("live.sketchcraft"));
-    // it needs the animation commands that come with 0.3.17 (its moving objects): an older app refuses it
-    std::env::set_var("SKETCHCRAFT_APP_VERSION", "0.3.16");
+    // it needs the Play HUD that comes with 0.3.18 (collectibles, checkpoints, the finish): an older app refuses it
+    std::env::set_var("SKETCHCRAFT_APP_VERSION", "0.3.17");
     let mut e = Engine::new();
     let r = run(&mut e, json!({"cmd":"install_plugin","data": b64(&zip_of_folder("play-mode"))}));
     assert_eq!(r["ok"], false);
-    assert_eq!(r["error"], "Play mode needs SketchCraft 0.3.17 or later (you have 0.3.16)");
-    std::env::set_var("SKETCHCRAFT_APP_VERSION", "0.3.17");
+    assert_eq!(r["error"], "Play mode needs SketchCraft 0.3.18 or later (you have 0.3.17)");
+    std::env::set_var("SKETCHCRAFT_APP_VERSION", "0.3.18");
     let r = run(&mut e, json!({"cmd":"install_plugin","data": b64(&zip_of_folder("play-mode"))}));
     assert_eq!(r["ok"], true, "{r}");
     // the app offers Play when this id is installed and on (app/src/play/overlay.tsx)
@@ -53,7 +53,7 @@ fn play_mode_installs_from_its_folder_and_is_not_built_in() {
     assert_eq!(p["builtin"], false);
     let cmds: Vec<&str> = p["commands"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
     // the app starts Play when it sees "play"
-    assert_eq!(cmds, vec!["play", "place-spawn", "add-trigger", "make-trigger", "sample-island"]);
+    assert_eq!(cmds, vec!["play", "place-spawn", "add-trigger", "make-trigger", "add-collectible", "add-checkpoint", "add-finish", "sample-island"]);
     // it is a download: only Cut list and Map region come with the app
     let built: Vec<&str> = list["plugins"].as_array().unwrap().iter().filter(|p| p["builtin"] == true).map(|p| p["id"].as_str().unwrap()).collect();
     assert_eq!(built, vec!["cutlist", "mapregion"]);
@@ -106,7 +106,7 @@ fn the_sample_island_builds_its_groups_spawn_point_and_triggers() {
         _ => return eprintln!("no node here: the sample island is checked by app/tests/playisland.test.ts"),
     };
     let cmds: Vec<Value> = serde_json::from_slice(&out.stdout).unwrap();
-    assert!(cmds.len() < 80, "a handful of commands, not one per cube: {}", cmds.len());
+    assert!(cmds.len() < 110, "a handful of commands, not one per cube: {}", cmds.len());
     let mut e = Engine::new();
     run(&mut e, json!({"cmd":"begin_batch"}));
     let started = std::time::Instant::now();

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{title}}</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+<div id="stage"></div>
+<nav id="scenes" aria-label="{{scenes}}"></nav>
+<div class="tools" id="tools">
+<button type="button" id="menu" class="menu" aria-expanded="false" aria-controls="panel">{{view}}</button>
+<div id="panel">
+<div class="group" role="group" aria-label="{{views}}">
+<button type="button" data-control="iso">{{iso}}</button>
+<button type="button" data-control="top">{{top}}</button>
+<button type="button" data-control="front">{{front}}</button>
+<button type="button" data-control="right">{{right}}</button>
+</div>
+<div class="group" role="group" aria-label="{{plan}}" data-control="plan" hidden>
+<button type="button" id="plan" aria-pressed="false">{{plan}}</button>
+<span id="floors" class="floors" role="group" aria-label="{{floors}}" hidden data-floor-1="{{floor1}}" data-floor-2="{{floor2}}" data-floor-3="{{floor3}}" data-floor-4="{{floor4}}" data-floor-5="{{floor5}}" data-floor-n="{{floorN}}"></span>
+</div>
+<div class="group" role="group" aria-label="{{look}}">
+<button type="button" data-control="xray" aria-pressed="false">{{xray}}</button>
+<button type="button" data-control="parallel" aria-pressed="false">{{parallel}}</button>
+<button type="button" data-control="shadows" aria-pressed="false">{{shadows}}</button>
+<button type="button" data-control="edges" aria-pressed="false">{{edges}}</button>
+<button type="button" data-control="backEdges" aria-pressed="false">{{backEdges}}</button>
+</div>
+<div class="group" role="group" aria-label="{{sections}}" data-control="sections" hidden>
+<button type="button" id="section" aria-pressed="false">{{sections}}</button>
+<select id="section-pick" aria-label="{{sectionPick}}"></select>
+</div>
+<div class="group">
+<button type="button" id="fit">{{fit}}</button>
+<button type="button" id="spin" aria-pressed="false">{{spin}}</button>
+</div>
+</div>
+</div>
+<p id="notice" role="alert" hidden data-broken="{{broken}}" data-no-gl="{{noGl}}"></p>
+<a class="credit" href="https://trysketchcraft.com" target="_blank" rel="noopener">{{credit}}</a>
+<script src="model.js"></script>
+<script src="viewer.js"></script>
+</body>
+</html>

@@ -641,6 +641,10 @@
     font-size: 12px;
     white-space: nowrap;
   }
+  // the walking pad and the jump, run and fly buttons: for a finger (_phone.scss shows them on touch screens)
+  .play-touch {
+    display: none;
+  }
   .play-message {
     position: absolute;
     left: 50%;
@@ -653,6 +657,50 @@
     color: #fff;
     font-size: 16px;
     text-align: center;
+  }
+  // the game: the time, what's been picked up, and where R goes (bottom left, above the hint: the top is toolbars)
+  .play-game {
+    position: absolute;
+    bottom: 56px;
+    left: 14px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    background: $play-panel;
+    color: $play-ink;
+    &[data-done="1"] .play-time {
+      color: $play-gold;
+    }
+  }
+  .play-time {
+    font-size: 22px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .play-count {
+    font-size: 15px;
+    color: $play-gold;
+  }
+  .play-back {
+    margin-top: 2px;
+    font-size: 11px;
+    color: $play-ink-soft;
+  }
+  .play-notice {
+    position: absolute;
+    left: 50%;
+    top: 22%;
+    transform: translateX(-50%);
+    padding: 8px 18px;
+    border-radius: 12px;
+    background: $play-panel;
+    color: $play-ink;
+    font-size: 18px;
+    font-weight: 600;
+    white-space: nowrap;
+    &[data-kind="finish"] {
+      color: $play-gold;
+      font-size: 24px;
+    }
   }
   .play-leave {
     position: absolute;

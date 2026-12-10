@@ -346,8 +346,8 @@ fn faces_with_many_corners_and_no_edges_count_for_their_triangles_at_open_and_im
     // a smaller face placed fewer times is fine
     let small = many_corner_model(&dir, 100, 20, 20);
     ok(&mut e, json!({"cmd": "open", "path": small.to_str().unwrap()}));
-    // a 100,000-corner face placed 30 times is refused (3 million triangles)
-    let wide = many_corner_model(&dir, 100_000, 30, 1);
+    // a 100,000-corner face placed 50 times is refused (5 million triangles, past the 4 million)
+    let wide = many_corner_model(&dir, 100_000, 50, 1);
     let r = exec(&mut e, json!({"cmd": "open", "path": wide.to_str().unwrap()}));
     assert_eq!(r["ok"], false, "{r}");
     std::fs::remove_dir_all(&dir).ok();

@@ -1,0 +1,20 @@
+{
+  "name": "Cloth drape",
+  "version": "1.0.0",
+  "requires": "0.3.18",
+  "author": "SketchCraft",
+  "description": "Drape cloth over a model: pick a face (the cloth) and what it falls on. A tablecloth over a table, a sheet over a sofa, a curtain pinned along its top and gathered into folds. Stiffness, weight, friction, thickness and pins; watch it settle. A smooth mesh in its own group; what it falls on isn't changed. One Undo.",
+  "commands": [
+    {
+      "id": "cloth-drape",
+      "label": "Cloth drape…",
+      "hint": "Pick a face (the cloth) and the groups or components it falls on",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 9c3-2 15-2 18 0\"/><path d=\"M3 9c0 4-.5 7-1 10 2 .6 3-.4 4-1 1 1 2.5 1.2 3.5.2 1 1 3 1 4-.2 1 1 2.5 1 3.5 0 1 .8 2.5 1.2 4 1-.5-3-1-6-1-10\"/></svg>"
+    },
+    {
+      "id": "cloth-drape-sample",
+      "label": "Cloth drape: sample",
+      "hint": "A tablecloth falling on a round table, and a gathered curtain"
+    }
+  ]
+}

@@ -3,10 +3,11 @@
 // has a second implementation of anything. Pure (no React): the Vitest suite builds this with stand-ins.
 
 import type { Styles, Tool } from "./Viewport";
-import { BACKGROUNDS, EXPORT_FORMATS, FACE_STYLES, LANGUAGES, LAYOUTS } from "./menumodel";
+import { BACKGROUNDS, EXPORT_FORMATS, FACE_STYLES, LAYOUTS } from "./menumodel";
 import { WORKSPACES, type Layout } from "./workspace";
 import { WHEEL_MODES, type WheelMode } from "./viewport/wheel";
 import { liveAvailable } from "./viewport/live";
+import type { StandardView } from "./viewport/standardviews";
 
 export interface MenuAction {
   run: () => void;
@@ -34,11 +35,12 @@ export interface MenuCtx {
   workspace: string;
   styles: Styles;
   layout: Layout;
-  language: string;
   showLeft: boolean;
   showRight: boolean;
   leftTabs: string[];
   desktop: boolean;
+  /** Blender can render here (not on a phone or in the browser build); its menu item is hidden otherwise */
+  blender: boolean;
   /** TextureCraft is installed here (found by the desktop side); the Tools item is hidden otherwise */
   textureCraft: boolean;
   // files
@@ -54,6 +56,7 @@ export interface MenuCtx {
     exportTexture: () => void;
     tour: () => void;
     flipbook: () => void;
+    webPage: () => void;
     blueprint: () => void;
     report: () => void;
   };
@@ -79,7 +82,7 @@ export interface MenuCtx {
   };
   // the camera and the view
   tool: (t: Tool) => void;
-  view: (name: "iso" | "top" | "front" | "right" | "back" | "left") => void;
+  view: (name: StandardView) => void;
   fit: () => void;
   previousView: () => void;
   nextView: () => void;
@@ -96,7 +99,7 @@ export interface MenuCtx {
   /** View › Four Views: Top, Perspective, Front and Right side by side */
   fourViews: boolean;
   toggleFourViews: () => void;
-  // panels, layout, language
+  // panels, layout
   workspaceTo: (id: string) => void;
   showTab: (tab: "outliner" | "library" | "views") => void;
   showRightPanel: () => void;
@@ -109,7 +112,6 @@ export interface MenuCtx {
   mesh: (op: "merge" | "mergeDistance" | "collapse" | "dissolve") => void;
   /** Tools › Solid Tools: run `op` on the two solids picked, or start picking them */
   solid: (op: string) => void;
-  setLanguage: (l: string) => void;
   /** the Key menu (#412): keying what is picked at the playhead */
   anim: {
     /** the Animate workspace is up */
@@ -126,9 +128,9 @@ export interface MenuCtx {
     tangent: (i: "auto" | "linear" | "stepped" | "flat") => void;
   };
   // dialogs and links
-  open: Record<"graphEditor" | "dopeSheet" | "displaySettings" | "restore" | "render" | "renderBlender" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "liveLink" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "textureCraft" | "fixModel" | "checkModel" | "printCheck" | "loft" | "deform" | "cutPlan" | "roundCorner" | "simplify" | "dado" | "rabbet" | "tenon" | "makeFaces" | "railing" | "profileSweep" | "flatten" | "thicken" | "plugins" | "themes" | "settings" | "keys" | "keyEditor" | "spaceMouse" | "mouseSettings" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
+  open: Record<"graphEditor" | "dopeSheet" | "displaySettings" | "restore" | "render" | "renderBlender" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "liveLink" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "textureCraft" | "fixModel" | "checkModel" | "printCheck" | "loft" | "deform" | "cutPlan" | "roundCorner" | "simplify" | "dado" | "rabbet" | "tenon" | "makeFaces" | "railing" | "profileSweep" | "flatten" | "thicken" | "plugins" | "pluginLibrary" | "themes" | "settings" | "keys" | "keyEditor" | "spaceMouse" | "mouseSettings" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
   checkForUpdates: () => void;
-  openLink: (which: "issues" | "plugins") => void;
+  openLink: (which: "issues") => void;
 }
 
 /** every menu action by id */
@@ -155,10 +157,12 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("file.export.png", c.file.png);
   add("file.export.tour", c.file.tour);
   add("file.export.flipbook", c.file.flipbook);
+  add("file.export.web", c.file.webPage);
   add("file.export.section.svg", () => c.file.section("svg"), c.section);
   add("file.export.section.dxf", () => c.file.section("dxf"), c.section);
   add("file.render", c.open.render);
   add("file.renderblender", c.open.renderBlender);
+  out["file.renderblender"].hidden = !c.blender;
   add("file.blueprint", c.file.blueprint);
   add("file.layout", c.open.layout);
   add("file.sheets", c.open.sheets);
@@ -169,7 +173,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   out["file.livelink"].hidden = !c.desktop;
   add("file.report", c.file.report);
   add("win.plugins", c.open.plugins);
-  add("file.getplugins", () => c.openLink("plugins"));
+  add("file.getplugins", c.open.pluginLibrary);
 
   // Edit
   add("edit.undo", c.edit.undo);
@@ -221,7 +225,6 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("view.customize", c.open.customize);
   add("win.themes", c.open.themes);
   add("win.settings", c.open.settings);
-  for (const l of LANGUAGES) add(`lang.${l}`, () => c.setLanguage(l), true, c.language === l);
 
   // Camera
   for (const v of ["iso", "top", "front", "right", "back", "left"] as const) add(`view.${v}`, () => c.view(v), model);

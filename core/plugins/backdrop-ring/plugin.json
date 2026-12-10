@@ -1,0 +1,20 @@
+{
+  "name": "Backdrop ring",
+  "version": "1.0.0",
+  "requires": "0.3.18",
+  "author": "SketchCraft",
+  "description": "Ring the model with a skyline for renders: a city, mountains, rolling hills or a forest edge, in layers that get further out, taller and paler, like distance. Seeded, sized to the model. One group, one Undo.",
+  "commands": [
+    {
+      "id": "backdrop-ring",
+      "label": "Backdrop ring…",
+      "hint": "A skyline round the picked things (or the whole model)",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 19h20\"/><path d=\"M3 19v-6h3v-3h3v9M9 19v-7h3V7h3v12M15 19v-5h3v-2h3v7\"/></svg>"
+    },
+    {
+      "id": "backdrop-ring-sample",
+      "label": "Backdrop ring: sample",
+      "hint": "A little house on a green, ringed by a city"
+    }
+  ]
+}

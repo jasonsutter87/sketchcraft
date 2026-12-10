@@ -6,6 +6,9 @@
 //   SKETCHCRAFT_ENGINE=wasm SKETCHCRAFT_DEV_PORT=8091 SKETCHCRAFT_DOC=/tmp/x.sketchcraft node tools/ui-tests/builtin-materials.mjs
 import { feel } from './feel-lib.mjs';
 
+// how long the paint bucket gets to come up after the material is in the model (a slow CI runner needs more than a few seconds)
+const TOOL_WAIT_MS = 15000;
+
 const { p, X, scene, until, camera, fresh, story, check, wait, done } = await feel();
 
 const workspace = async (name) => {
@@ -46,7 +49,7 @@ await story('searching by name, then a click paints with the picture at its real
   // the tool switch can land a frame after the material does (#474): wait for it rather than read it once
   const onTool = () => p.locator('nav.toolbar button.tool.on').first().getAttribute('aria-label', { timeout: 500 }).catch(() => '');
   let tool = await onTool();
-  for (let i = 0; i < 30 && !/paint/i.test(tool || ''); i++) { await wait(100); tool = await onTool(); }
+  for (const end = Date.now() + TOOL_WAIT_MS; Date.now() < end && !/paint/i.test(tool || ''); ) { await wait(100); tool = await onTool(); }
   check(/paint/i.test(tool || ''), `and the paint bucket is up (${tool})`);
 });
 

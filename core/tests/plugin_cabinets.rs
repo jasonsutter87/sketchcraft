@@ -51,7 +51,7 @@ fn cabinets_installs_from_its_folder_and_is_not_built_in() {
     let p = list["plugins"].as_array().unwrap().iter().find(|p| p["id"] == "cabinets").expect("listed");
     assert_eq!(p["builtin"], false);
     let cmds: Vec<&str> = p["commands"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
-    assert_eq!(cmds, vec!["cabinet-run", "cabinet-edit", "cabinet-sample"]);
+    assert_eq!(cmds, vec!["cabinet-run", "cabinet-edit", "cabinet-sample", "cabinet-sample-bath", "cabinet-sample-garage", "cabinet-sample-bedroom", "cabinet-sample-closet", "cabinet-sample-builtins"]);
     // it is a download: only Cut list and Map region come with the app
     let built: Vec<&str> = list["plugins"].as_array().unwrap().iter().filter(|p| p["builtin"] == true).map(|p| p["id"].as_str().unwrap()).collect();
     assert_eq!(built, vec!["cutlist", "mapregion"]);

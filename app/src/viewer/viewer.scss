@@ -1,0 +1,237 @@
+@use "../styles/variables" as *;
+
+// The exported web page: the model fills the window; scene buttons along the bottom, the view controls top-right (on a phone
+// folded into one View menu so they do not cover the model).
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  font: #{$font-xl}/1.4 $viewer-font;
+  color: $viewer-ink;
+  // a page that only looks: nothing selects, and the browser never takes a drag for its own scroll or zoom
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    outline: none;
+  }
+}
+
+@mixin glass {
+  background: $viewer-glass;
+  border: 1px solid $viewer-edge;
+  border-radius: $radius-md;
+  backdrop-filter: blur(6px);
+}
+
+@mixin floating {
+  position: fixed;
+  z-index: 1;
+  @include glass;
+}
+
+// where the controls fold into the View menu: a phone held upright, or sideways
+@mixin compact {
+  @media (max-width: $phone-portrait-width) {
+    @content;
+  }
+
+  @media (max-height: $phone-landscape-height) and (pointer: coarse) {
+    @content;
+  }
+}
+
+@mixin pill {
+  min-height: $tap;
+  padding: 0 14px;
+  border: 0;
+  border-radius: $radius-sm;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba($viewer-accent, 0.1);
+  }
+
+  &:focus-visible {
+    outline: 2px solid $viewer-accent;
+    outline-offset: -2px;
+  }
+
+  &[aria-pressed="true"] {
+    background: $viewer-accent;
+    color: $white;
+  }
+}
+
+#scenes {
+  @include floating;
+  left: 50%;
+  bottom: calc(#{$viewer-gap} + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  max-width: calc(100vw - #{$viewer-gap * 2});
+  overflow-x: auto;
+
+  &[hidden] {
+    display: none;
+  }
+
+  button {
+    @include pill;
+    white-space: nowrap;
+  }
+}
+
+.tools {
+  position: fixed;
+  z-index: 1;
+  top: calc(#{$viewer-gap} + env(safe-area-inset-top));
+  right: $viewer-gap;
+  max-width: calc(100vw - #{$viewer-gap * 2});
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: $viewer-gap;
+
+  // the View button is only there where the controls fold into it
+  .menu {
+    @include pill;
+    @include glass;
+    display: none;
+  }
+
+  &.open .menu {
+    background: $viewer-accent;
+    color: $white;
+  }
+
+  #panel {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: $viewer-gap;
+  }
+
+  .group {
+    @include glass;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
+  // a plan's floors, beside the Plan button while a plan shows
+  .floors {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    margin-left: 2px;
+    padding-left: 3px;
+    border-left: 1px solid $viewer-edge;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
+  button {
+    @include pill;
+  }
+
+  select {
+    min-height: $tap;
+    max-width: 40vw;
+    padding: 0 8px;
+    border: 1px solid $viewer-edge;
+    border-radius: $radius-sm;
+    background: $white;
+    color: inherit;
+    font: inherit;
+
+    &:focus-visible {
+      outline: 2px solid $viewer-accent;
+      outline-offset: -2px;
+    }
+  }
+
+  @include compact {
+    .menu {
+      display: block;
+    }
+
+    #panel {
+      display: none;
+      flex-direction: column;
+      flex-wrap: nowrap;
+      align-items: stretch;
+      width: min(300px, calc(100vw - #{$viewer-gap * 2}));
+      max-height: calc(100vh - #{$tap + $viewer-gap * 3});
+      overflow-y: auto;
+    }
+
+    &.open #panel {
+      display: flex;
+    }
+
+    .group {
+      flex-wrap: wrap;
+    }
+  }
+}
+
+.credit {
+  position: fixed;
+  z-index: 1;
+  right: $viewer-gap;
+  bottom: calc(#{$viewer-gap} + env(safe-area-inset-bottom));
+  font-size: $font-xs;
+  color: $viewer-muted;
+  text-decoration: none;
+
+  &:hover {
+    color: $viewer-accent;
+    text-decoration: underline;
+  }
+}
+
+// with scene buttons along the bottom the credit moves up out of their way on a narrow screen
+@media (max-width: $phone-portrait-width) {
+  .credit {
+    bottom: calc(#{$tap + $viewer-gap * 3} + env(safe-area-inset-bottom));
+  }
+}
+
+#notice {
+  @include floating;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-width: min(420px, calc(100vw - #{$viewer-gap * 4}));
+  margin: 0;
+  padding: 16px 20px;
+  text-align: center;
+
+  &[hidden] {
+    display: none;
+  }
+}

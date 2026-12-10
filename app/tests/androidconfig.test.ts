@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import filePaths from "../src-tauri/gen/android/app/src/main/res/xml/file_paths.xml?raw";
+import activity from "../src-tauri/gen/android/app/src/main/java/com/jasonsutter/sketchcraft/MainActivity.kt?raw";
 import manifest from "../src-tauri/gen/android/app/src/main/AndroidManifest.xml?raw";
 
 const read = (p: string) => (p.endsWith("file_paths.xml") ? filePaths : manifest);
@@ -21,5 +22,14 @@ describe("Android file sharing", () => {
     const provider = m.slice(m.indexOf("<provider"), m.indexOf("</provider>"));
     expect(provider).toContain('android:exported="false"');
     expect(m).toContain('android:usesCleartextTraffic="${usesCleartextTraffic}"');
+  });
+});
+
+describe("Android on-screen keyboard", () => {
+  // drawn edge to edge, the window is not resized for the keyboard unless the app pads itself by it
+  it("the window resizes for the keyboard, and the app pads itself by its height", () => {
+    expect(manifest).toContain('android:windowSoftInputMode="adjustResize"');
+    expect(activity).toMatch(/Type\.ime\(\)/);
+    expect(activity).toMatch(/maxOf\(bars\.bottom, keyboard\.bottom\)/);
   });
 });

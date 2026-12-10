@@ -103,7 +103,11 @@ try {
   await X({ cmd: 'new' });
   await reload();
   await openPlugin(/^Quantities: sample room/);
-  await until(async () => ((await X({ cmd: 'info' })).groups ?? []).length >= 6, 30000);
+  // the sample makes its groups, then puts in its windows: wait for both
+  await until(async () => {
+    const i = await X({ cmd: 'info' });
+    return (i.groups ?? []).length >= 6 && (i.instances ?? []).length >= 3;
+  }, 30000);
   const info = await X({ cmd: 'info' });
   check(info.groups.length === 6 && info.instances.length === 3, `a slab, four walls and a rug as groups, and three windows (${info.groups.length} groups, ${info.instances.length} windows)`);
   await fit();

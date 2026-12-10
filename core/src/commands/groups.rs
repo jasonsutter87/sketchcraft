@@ -3,6 +3,13 @@
 
 use super::*;
 
+/// `triangles`: the most it answers (a reply of about 9 MB; Cloth drape takes 60,000), and the most groups and
+/// placements it takes
+const MAX_TRIANGLES: usize = 100_000;
+const MAX_TRIANGLE_IDS: usize = 1000;
+/// `triangles` answers points to a micrometre: far under what a plugin can use, and a third of the reply's size
+const TRIANGLE_STEP: f64 = 1e6;
+
 impl Engine {
     pub(super) fn run_groups(&mut self, cmd: Command) -> Result<Value> {
         let self_untrusted = self.untrusted;
@@ -18,6 +25,7 @@ impl Engine {
                 json!({})
             }
             Command::Group { ids, name } => {
+                m.check_unlocked(&ids)?;
                 let n = name.unwrap_or_else(|| format!("Group {}", m.groups.len() + 1));
                 json!({"group": m.group(&ids, n)?})
             }
@@ -51,6 +59,29 @@ impl Engine {
                     })
                     .collect();
                 json!({"faces": list})
+            }
+            Command::Triangles { ids } => {
+                if ids.len() > MAX_TRIANGLE_IDS {
+                    bail!("pick at most {MAX_TRIANGLE_IDS} groups and components");
+                }
+                let want: std::collections::HashSet<Id> = ids.into_iter().collect();
+                // a root face is picked through its group or one around it; a component's face, through its top-level
+                // placement (its owner)
+                let picked = |f: &crate::components::WFace| {
+                    want.contains(&f.owner) || f.face.and_then(|id| m.faces.get(&id)).is_some_and(|x| m.ancestors(x.group).iter().any(|g| want.contains(g)))
+                };
+                let mut tris: Vec<[f64; 9]> = Vec::new();
+                let mut truncated = false;
+                'faces: for f in m.world_faces().iter().filter(|f| f.normal.length_squared() >= 1e-18 && picked(f)) {
+                    for [a, b, c] in crate::geom::triangulate(&f.outer, &f.holes, f.normal) {
+                        if tris.len() == MAX_TRIANGLES {
+                            truncated = true;
+                            break 'faces;
+                        }
+                        tris.push([a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z].map(|v| (v * TRIANGLE_STEP).round() / TRIANGLE_STEP));
+                    }
+                }
+                json!({"triangles": tris, "total": tris.len(), "truncated": truncated})
             }
             Command::Pick { at, facing } => {
                 let p = v3(at);
@@ -130,6 +161,8 @@ impl Engine {
                 json!({"component": def, "cuts": cuts})
             }
             Command::Edit { id } => {
+                // going inside a locked group or component to draw there is editing it
+                m.check_unlocked(&[id])?;
                 if m.groups.contains_key(&id) {
                     m.active_group = Some(id); // new geometry and lines go inside the group
                     return Ok(json!({"editing_group": id}));
@@ -147,7 +180,10 @@ impl Engine {
                 }
                 json!({})
             }
-            Command::Explode { id } => json!({"group": m.with_deadline(self_untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.explode(id))?}),
+            Command::Explode { id } => {
+                m.check_unlocked(&[id])?;
+                json!({"group": m.with_deadline(self_untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.explode(id))?})
+            }
             Command::Components => json!({"components": m.definitions.iter().map(|(id, d)| json!({
                 "id": id, "name": d.name, "faces": d.model.faces.len(),
                 "placed": m.instances.values().filter(|i| i.def == *id).count(),
@@ -157,7 +193,10 @@ impl Engine {
                 m.ungroup(id)?;
                 json!({})
             }
-            Command::MakeUnique { id } => json!({"component": m.make_unique(id)?}),
+            Command::MakeUnique { id } => {
+                m.check_unlocked(&[id])?;
+                json!({"component": m.make_unique(id)?})
+            }
             Command::Connected { id, all } => {
                 let (faces, edges) = m.connected(id, all)?;
                 json!({"faces": faces, "edges": edges})
@@ -232,6 +271,10 @@ impl Engine {
                 Value::Object(out)
             }
             Command::Resize { factor } => {
+                // the whole model scales: a locked thing in it would change too
+                if let Some(name) = m.any_locked() {
+                    bail!("{name} is locked: unlock it before resizing the model");
+                }
                 m.resize(factor)?;
                 json!({"factor": factor})
             }

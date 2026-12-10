@@ -451,18 +451,29 @@ const isMac = process.platform === 'darwin';
   await ctx.close();
 }
 
-// ---- Italian ----------------------------------------------------------------------------------------------------------------
+// ---- submenus ---------------------------------------------------------------------------------------------------------------
 {
   const { p, ctx } = await open();
   await openMenu(p, 'View');
-  await p.getByRole('menuitem', { name: 'Language' }).click();
-  check((await item(p, 'lang.system').getAttribute('aria-checked')) === 'true', 'the language radio starts on System language');
+  await p.getByRole('menuitem', { name: 'Toolbar layout' }).click();
   // WebKit (the desktop app, Safari) doesn't paint a fixed box inside a scrolled one: a submenu inside View, which scrolls
   // in a laptop-height window, was invisible in 0.3.12. Submenus live outside the menu they open from.
-  check(await menu(p, 'Language').evaluate((m) => !m.closest('.menubar-menu.top') && m.parentElement === document.body), 'a submenu is not drawn inside the (scrolling) menu it opens from');
-  check(await p.getByRole('menuitem', { name: 'Language' }).evaluate((b) => document.getElementById(b.getAttribute('aria-controls'))?.getAttribute('aria-label') === 'Language'), 'the Language item points at its submenu (aria-controls)');
-  await item(p, 'lang.it').click();
+  check(await menu(p, 'Toolbar layout').evaluate((m) => !m.closest('.menubar-menu.top') && m.parentElement === document.body), 'a submenu is not drawn inside the (scrolling) menu it opens from');
+  check(await p.getByRole('menuitem', { name: 'Toolbar layout' }).evaluate((b) => document.getElementById(b.getAttribute('aria-controls'))?.getAttribute('aria-label') === 'Toolbar layout'), 'the Toolbar layout item points at its submenu (aria-controls)');
+  await ctx.close();
+}
+
+// ---- Italian ----------------------------------------------------------------------------------------------------------------
+{
+  const { p, ctx } = await open();
+  // the language is chosen in Window › Settings (#599), not in a View submenu any more
+  await openMenu(p, 'Window');
+  await item(p, 'win.settings').click();
+  const lang = p.getByTestId('settings-language');
+  check((await lang.inputValue()) === 'system', 'the language starts on System language');
+  await lang.selectOption('it');
   await p.waitForSelector('html[lang="it"]');
+  await p.keyboard.press('Escape');
   const names = await p.locator('[role=menubar] > .menubar-item > button').allInnerTexts();
   check(JSON.stringify(names) === JSON.stringify(['File', 'Modifica', 'Vista', 'Camera', 'Disegna', 'Strumenti', 'Finestra', 'Aiuto']), `the menus are in Italian (${names.join(', ')})`);
   await top(p, 'Draw').click();

@@ -19,16 +19,18 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { setupAO, skipAO, syncAO } from "./viewport/ao";
 import { openingSpot } from "./viewport/openingspot";
+import { cornerNear } from "./viewport/corner";
+import { pickAmongTies } from "./viewport/picktie";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { edgePens, PX_PER_MM } from "./viewport/linepens";
-import { hatchMaterial, shaderCan, type CapHatch } from "./viewport/hatchshader";
-import { cleanLabel } from "./pluginclean";
+import { edgePens } from "./viewport/linepens";
+import { isAxisView, VIEW_DIRECTIONS, type StandardView } from "./viewport/standardviews";
+import { sectionCap, type CutAnswer } from "./viewport/sectioncap";
+import { cleanLabel, type PreviewLine } from "./pluginclean";
 import { spliceList } from "./scenedelta";
 import { expansions, instancedBounds, instancedIds, instancedTriangles, restView } from "./instanced";
 import { InstancedLayer } from "./viewport/instancing";
@@ -43,16 +45,20 @@ import { pickDimension, pickedDimension, subscribeDimension } from "./dimsel";
 import { AXES, AXIS_COLORS, closestOnLine, infer, pruneRecent, rayFrom, setDrawingAxes, V, type Axis, type InferEnv, type Pick, type Snap } from "./inference";
 import { combine, EMPTY, selIds, selMode, toggle, type Sel } from "./selection";
 import { formatLength, parseLengths } from "./units";
-import { autoTagColor, ACCENT, BACKGROUNDS, hasSky, skyDome, tintSky } from "./viewport/colors";
+import { autoTagColor, ACCENT, WARN_RED, BACKGROUNDS, hasSky, skyDome, tintSky } from "./viewport/colors";
 import { hexNumber, loadSelectionStyle, onSelectionStyle } from "./selectionstyle";
+import { splitLocked } from "./viewport/lockedsel";
+import { closedPartOf, FACE_TOOLS } from "./viewport/closedpart";
 import { FrameWatch } from "./viewport/framewatch";
 import { FrameGovernor, LIVE_BASE_EXPOSURE, LIVE_PRESETS, effectiveQuality, exposureOf, liveFill, liveStyles, qualityOf, type LiveStats } from "./viewport/live";
 import { LiveRig, LiveSky } from "./viewport/liverig";
 import { PANES, PANE_DIRS, isFlatView, paneAt, paneBox, paneLabel, type PaneName } from "./viewport/quad";
 import { FACE_OFFSET, FACE_OFFSET_UNDER_PICTURES, PICTURE_OFFSET } from "./viewport/depth";
 import { FIT_RADIUS_FLOOR, MAX_PERSPECTIVE_NEAR, MIN_ZOOM_DISTANCE, fitDistance, fitRadius, perspectiveNear } from "./viewport/fit";
-import { styledEdges, averagedNormals, smoothNormals, cornerColors } from "./viewport/edges";
-import { adoptPainted, checkerTexture, forgetPainted, profileMaterial, setGpuMaxTexture, textureFor, beginTextures, trimTextures } from "./viewport/materials";
+import { makeLights, shadowCatcher, aimShadowCamera, groundGrid, studioEnvironment } from "./viewport/lightrig";
+import { makeFigure, turnToCamera } from "./viewport/figures";
+import { backEdgeLines, styledEdges, averagedNormals, smoothNormals, cornerColors } from "./viewport/edges";
+import { adoptPainted, checkerTexture, forgetPainted, profileMaterial, pbrMaterial, setGpuMaxTexture, textureFor, beginTextures, trimTextures } from "./viewport/materials";
 import { DEFAULT_TPAINT, decodePixels, Painter, sampleRgba, stroke3DCommand, trisOf, uvAt } from "./texturepaint";
 import { UP, r4, r6, MIN_LEN, arr, circleThrough, bulgeThrough, basis, arcPoints, offsetOutline } from "./viewport/geometry";
 import { DEFAULT_SPLINE_SEGMENTS, segmentCount, splinePoints } from "./curvemath";
@@ -72,6 +78,8 @@ import { areaText, dragLabel, fillRects, gridStep, centreCorners, groundCorners,
 const MAX_ARRAY_COPIES = 360;
 /** The longest text a label in the view shows (more is in its tip) */
 const MAX_LABEL_CHARS = 160;
+/** How far (in screen pixels) Select's press must travel to be a drag box rather than a click */
+const BOX_DRAG_PX = 4;
 export { autoTagColor };
 export type { Tool, BuildSettings, FaceStyle, Backdrop, Styles, Cam, ViewportApi, PluginPoint };
 
@@ -473,23 +481,12 @@ export default function Viewport(props: Props) {
     renderer.domElement.addEventListener("wheel", () => backdropOn.current && showBackdrop(null));
 
     const world = new THREE.Scene();
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xe2e4ec, 2.7);
+    const { hemi, sun } = makeLights();
     rig.current.hemi = hemi;
-    world.add(hemi);
-    const sun = new THREE.DirectionalLight(0xffffff, 1.3);
-    sun.position.set(30, -50, 80);
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.02; // no speckles on gently sloped ground
-    world.add(sun, sun.target);
+    world.add(hemi, sun, sun.target);
 
     const ground = new THREE.Group();
-    const grid = new THREE.GridHelper(600, 600, 0xd5d8e2, 0xe4e6ee);
-    grid.rotation.x = Math.PI / 2;
-    (grid.material as THREE.Material).depthWrite = false;
-    // drawn before the model, so a face on the floor always covers it (#253: a
-    // box's bottom face fought with the grid when looked at inside the box)
-    grid.renderOrder = -10;
+    const grid = groundGrid();
     ground.add(grid);
     // the drawing axes (moved and turned by the Axes tool)
     axesGroup.current.matrixAutoUpdate = false;
@@ -498,12 +495,7 @@ export default function Viewport(props: Props) {
       axesGroup.current.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: c, transparent: true, opacity: 0.55 })));
     }
     world.add(axesGroup.current);
-    // pushed further back than model faces are (they take polygonOffset 1/1), so
-    // a face lying on the floor wins even at grazing angles, where the offset
-    // scales with the slope and outgrows the 1 cm the ground sits below
-    const catcher = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.ShadowMaterial({ opacity: 0.22, polygonOffset: true, polygonOffsetFactor: 6, polygonOffsetUnits: 12 }));
-    catcher.receiveShadow = true;
-    catcher.visible = false;
+    const catcher = shadowCatcher();
     ground.add(catcher);
     world.add(ground);
     const sky = skyDome();
@@ -1063,22 +1055,7 @@ export default function Viewport(props: Props) {
   function addFigures(T: NonNullable<typeof t.current>, s: Scene, clip: THREE.Plane[]) {
     T.figures = [];
     for (const f of s.figures ?? []) {
-      const obj = new THREE.Group();
-      obj.position.set(f.pivot[0], f.pivot[1], f.pivot[2]);
-      const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.Float32BufferAttribute(f.positions, 3));
-      const col: number[] = [];
-      // the colors are sRGB; the renderer works in linear light
-      const lin = (c: number) => Math.pow(c, 2.2);
-      for (let i = 0; i < f.colors.length; i += 3) for (let k = 0; k < 3; k++) col.push(lin(f.colors[i]), lin(f.colors[i + 1]), lin(f.colors[i + 2]));
-      g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-      g.computeVertexNormals();
-      const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, clippingPlanes: clip, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
-      mesh.userData.owner = f.id;
-      const lg = new THREE.BufferGeometry();
-      lg.setAttribute("position", new THREE.Float32BufferAttribute(f.edges, 3));
-      const lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x1d1e24, clippingPlanes: clip }));
-      obj.add(mesh, lines);
+      const { obj, mesh, lines } = makeFigure(f, clip);
       T.model.add(obj);
       T.figures.push({ id: f.id, obj, mesh, lines, facing: f.facing });
     }
@@ -1119,12 +1096,7 @@ export default function Viewport(props: Props) {
       rig.current.r = r;
       placeSun();
       T.sun.target.position.copy(c);
-      const sc = T.sun.shadow.camera;
-      sc.left = sc.bottom = -r;
-      sc.right = sc.top = r;
-      sc.near = 0.1;
-      sc.far = r * 5;
-      sc.updateProjectionMatrix();
+      aimShadowCamera(T.sun, r);
     }
   }
 
@@ -1242,7 +1214,7 @@ export default function Viewport(props: Props) {
     const common = { side: THREE.FrontSide as THREE.Side, polygonOffset: true, polygonOffsetFactor: baseOffset.factor, polygonOffsetUnits: baseOffset.units, transparent: xray, opacity: xray ? 0.42 : 1, depthWrite: !xray, clippingPlanes: clip };
     // physically based: a soft studio around the model to reflect, made once
     const physical = faceStyle === "physical";
-    if (physical && !envMap.current) envMap.current = new THREE.PMREMGenerator(T.renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+    if (physical && !envMap.current) envMap.current = studioEnvironment(T.renderer);
     T.world.environment = physical ? envMap.current : null;
     liveRef.current.tris = s.triFace.length;
     placeSun();
@@ -1271,20 +1243,7 @@ export default function Viewport(props: Props) {
       }
     }
     const mat = (side: THREE.Side): THREE.Material => {
-      if (physical) {
-        const m = new THREE.MeshStandardMaterial({ ...common, side, vertexColors: true, envMapIntensity: 1 });
-        const glows = !!geo.getAttribute("emit");
-        m.onBeforeCompile = (sh) => {
-          sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 pbr;\nvarying vec2 vPbr;" + (glows ? "\nattribute float emit;\nvarying float vEmit;" : "")).replace("#include <begin_vertex>", "#include <begin_vertex>\nvPbr = pbr;" + (glows ? "\nvEmit = emit;" : ""));
-          sh.fragmentShader = sh.fragmentShader
-            .replace("#include <common>", "#include <common>\nvarying vec2 vPbr;" + (glows ? "\nvarying float vEmit;" : ""))
-            .replace("#include <roughnessmap_fragment>", "float roughnessFactor = max(vPbr.x, 0.04);")
-            .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vPbr.y;");
-          if (glows) sh.fragmentShader = sh.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vEmit;");
-        };
-        m.customProgramCacheKey = () => (glows ? "glow" : "plain");
-        return m;
-      }
+      if (physical) return pbrMaterial({ ...common, side }, !!geo.getAttribute("emit"));
       if (faceStyle === "hiddenline" || faceStyle === "wireframe") {
         // flat background-colored faces hide what's behind (wireframe: invisible, still clickable)
         const m = new THREE.MeshBasicMaterial({ ...common, side, color: bg.face });
@@ -1494,93 +1453,12 @@ export default function Viewport(props: Props) {
       void exec({ cmd: "section", origin: [o.x, o.y, o.z], normal: [plane.normal.x, plane.normal.y, plane.normal.z] }).then((r) => {
         const T2 = t.current;
         if (!r.ok || !T2 || ticket !== sectionTicket.current) return;
-        const fill = r.fill as number[];
-        const lines = r.lines as number[];
-        // nudge toward the viewer side so the cap isn't clipped away
-        const lift = plane.normal.clone().multiplyScalar(0.002);
-        const shift = (a: number[]) => a.map((v, i) => v + [lift.x, lift.y, lift.z][i % 3]);
-        // the cap's fills sit a little behind in depth, so its hatch lines and outlines (in the same plane) draw over
-        // them from whichever side the cut is seen
-        const capBehind = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 };
-        if (fill.length) {
-          const g = new THREE.BufferGeometry();
-          g.setAttribute("position", new THREE.Float32BufferAttribute(shift(fill), 3));
-          const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x3a3d4a, side: THREE.DoubleSide, ...capBehind }));
-          m.userData.sectionFill = true;
-          T2.model.add(m);
-        }
-        // a tag's hatch, drawn by the hatch shader: paper white with the pattern's lines at the hatch's weight
-        for (const h of (r.hatches as CapHatch[] | undefined) ?? []) {
-          if (!h.fill.length || !shaderCan(h.families)) continue;
-          const g = new THREE.BufferGeometry();
-          g.setAttribute("position", new THREE.Float32BufferAttribute(shift(h.fill), 3));
-          const m = new THREE.Mesh(g, hatchMaterial(h, null));
-          m.userData.sectionFill = true;
-          m.userData.sectionHatchFill = true;
-          m.userData.sectionHatch = h.tag;
-          m.userData.hatchShader = true;
-          T2.model.add(m);
-        }
-        // (a pattern the shader can't take comes as lines: its cut walls on paper-white, the lines in the hatch colour)
-        const paper = (r.hatchFill as number[] | undefined) ?? [];
-        if (paper.length) {
-          const g = new THREE.BufferGeometry();
-          g.setAttribute("position", new THREE.Float32BufferAttribute(shift(paper), 3));
-          const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xf6f5f0, side: THREE.DoubleSide, ...capBehind }));
-          m.userData.sectionFill = true;
-          m.userData.sectionHatchFill = true;
-          T2.model.add(m);
-        }
-        // a tag's own solid colour (a tag whose cut fill is none sends nothing: the cut stays open, outlined)
-        for (const sf of (r.solid as { tag: string; color: string; fill: number[] }[] | undefined) ?? []) {
-          if (!sf.fill.length) continue;
-          const g = new THREE.BufferGeometry();
-          g.setAttribute("position", new THREE.Float32BufferAttribute(shift(sf.fill), 3));
-          const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color(sf.color), side: THREE.DoubleSide, ...capBehind }));
-          m.userData.sectionFill = true;
-          m.userData.sectionSolid = sf.tag;
-          T2.model.add(m);
-        }
-        // a tag's own cut outline: its weight as a thick line (paper mm to px, as the edges' pens)
         const el = T2.renderer.domElement;
-        for (const ol of (r.outlines as { tag: string; weight_mm: number; color: string; lines: number[] }[] | undefined) ?? []) {
-          if (!ol.lines.length) continue;
-          const lift3 = plane.normal.clone().multiplyScalar(0.002);
-          const lg = new LineSegmentsGeometry();
-          lg.setPositions(ol.lines.map((v, i) => v + [lift3.x, lift3.y, lift3.z][i % 3]));
-          const lm = new LineMaterial({ color: new THREE.Color(ol.color), linewidth: Math.max(1, ol.weight_mm * PX_PER_MM), worldUnits: false });
-          lm.resolution.set(el.clientWidth, el.clientHeight);
-          const ls = new LineSegments2(lg, lm);
-          ls.userData.sectionOutline = ol.tag;
-          ls.userData.pen = true;
-          // a wide line is a mesh of quads: AO's depth pass would draw its bare quad at the origin, a black square (#514)
-          skipAO(ls);
-          T2.model.add(ls);
-        }
-        const lift2 = plane.normal.clone().multiplyScalar(0.002);
-        for (const h of (r.hatch as { tag: string; color: string; lines: number[] }[] | undefined) ?? []) {
-          if (!h.lines.length) continue;
-          const g = new THREE.BufferGeometry();
-          g.setAttribute("position", new THREE.Float32BufferAttribute(h.lines.map((v, i) => v + [lift2.x, lift2.y, lift2.z][i % 3]), 3));
-          const ls = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: new THREE.Color(h.color || "#1a1a1f") }));
-          ls.userData.sectionHatch = h.tag;
-          T2.model.add(ls);
-        }
-        if (lines.length) {
-          const g = new THREE.BufferGeometry();
-          g.setAttribute("position", new THREE.Float32BufferAttribute(shift(lines), 3));
-          T2.model.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x0b0c10 })));
-        }
+        for (const o of sectionCap(r as CutAnswer, plane, { width: el.clientWidth, height: el.clientHeight })) T2.model.add(o);
       });
     }
     if (live.current.styles.backEdges && !xray && edgeSegs.length) {
-      // the same edges again, dashed and drawn through faces
-      const bg = new THREE.BufferGeometry();
-      bg.setAttribute("position", new THREE.Float32BufferAttribute(edgeSegs, 3));
-      const back = new THREE.LineSegments(bg, new THREE.LineDashedMaterial({ color: 0x7a7f94, dashSize: 0.12, gapSize: 0.09, depthTest: false, depthWrite: false, transparent: true, opacity: 0.55, clippingPlanes: clip }));
-      back.computeLineDistances();
-      back.renderOrder = 5; // after the faces, so they show through
-      T.model.add(back);
+      T.model.add(backEdgeLines(edgeSegs, clip));
     }
     if (xray && s.softEdges.length) {
       const sg = new THREE.BufferGeometry();
@@ -2008,8 +1886,7 @@ export default function Viewport(props: Props) {
     if (!T?.figures?.length) return;
     const sel = live.current.sel;
     for (const f of T.figures) {
-      const d = T.camera.position.clone().sub(f.obj.position);
-      if (Math.hypot(d.x, d.y) > 1e-6) f.obj.rotation.z = Math.atan2(d.y, d.x) - f.facing;
+      turnToCamera(f.obj, f.facing, T.camera.position);
       const on = !!sel?.instances.includes(f.id);
       (f.lines.material as THREE.LineBasicMaterial).color.setHex(on ? 0x6b5cff : 0x1d1e24);
     }
@@ -2034,11 +1911,22 @@ export default function Viewport(props: Props) {
     // ignore what the section plane cut away
     if (st.current.section) hits = hits.filter((h) => st.current.section!.distanceToPoint(h.point) >= -1e-4);
     else if (st.current.cutaway) hits = hits.filter((h) => st.current.cutaway!.distanceToPoint(h.point) >= -1e-4);
-    const hit = hits[0];
-    if (!hit || hit.faceIndex == null) return null;
+    hits = hits.filter((h) => h.faceIndex != null);
+    if (!hits.length) return null;
     // (the pick mesh's triangles are the scene's lists less the instanced copies, or all of them when those are expanded)
     const lists = T.inst ? s.rest ?? s : s;
-    const owner = hit.object.userData.instIds ? (hit.object.userData.instIds as Uint32Array)[hit.instanceId ?? 0] : hit.object.userData.owner != null ? (hit.object.userData.owner as number) : hit.object === T.editMesh ? s.editTriFace[hit.faceIndex] : lists.triFace[hit.faceIndex];
+    const ownerOf = (h: THREE.Intersection) => (h.object.userData.instIds ? (h.object.userData.instIds as Uint32Array)[h.instanceId ?? 0] : h.object.userData.owner != null ? (h.object.userData.owner as number) : h.object === T.editMesh ? s.editTriFace[h.faceIndex!] : lists.triFace[h.faceIndex!]);
+    // faces at the same depth (a shape drawn flat on a grouped one) go the same way every time (#598)
+    const open = s.activeGroup ?? null;
+    const owners = hits.map(ownerOf);
+    const at = pickAmongTies(
+      hits.map((h, i) => {
+        const f = faceById(owners[i]);
+        return { distance: h.distance, inOpen: !!f && (f.group ?? null) === open, area: f?.area ?? Infinity };
+      })
+    );
+    const hit = hits[at];
+    const owner = owners[at];
     const face = faceById(owner);
     // a see-through picture here, or just behind in the same plane (under what was traced on it)
     let sheet: Pick["sheet"];
@@ -2055,7 +1943,22 @@ export default function Viewport(props: Props) {
         break;
       }
     }
-    return { face, owner, point: hit.point.clone(), distance: hit.distance, tri: hit.object === T.pickMesh ? hit.faceIndex : undefined, sheet };
+    return { face, owner, point: hit.point.clone(), distance: hit.distance, tri: hit.object === T.pickMesh ? hit.faceIndex! : undefined, sheet };
+  }
+
+  /** The words for a face tool that landed on a closed component (#562), or null when the pick is no such thing. */
+  function closedPartNote(h: Pick | null): string | null {
+    const s = h && live.current.scene;
+    const part = s && closedPartOf(s, h);
+    if (!part) return null;
+    return part.name ? tl("vp.closedPart").replace("{name}", () => part.name) : tl("vp.closedPartUnnamed");
+  }
+
+  /** A face tool's click that found no face: a closed component gets the way in, anything else the tool's own words (or silence). */
+  function explainClosed(h: Pick | null, L: Live, otherwise?: string) {
+    const note = closedPartNote(h);
+    if (note) L.onToast(note, true);
+    else if (otherwise) L.onToast(tl(otherwise), true);
   }
 
   /** A corner of loose geometry (or of the open group) under the cursor, for
@@ -2080,20 +1983,9 @@ export default function Viewport(props: Props) {
     if (s.editing != null) return null;
     const sn = infer(env(), e, {});
     if (sn.kind !== "endpoint") return null;
-    const open = s.activeGroup ?? null;
-    let id: number | null = null;
-    const far: THREE.Vector3[] = [];
-    for (const ed of s.edgeList) {
-      if ((ed.group ?? null) !== open || ed.va == null || ed.vb == null) continue;
-      if (V(ed.a).distanceTo(sn.p) < 1e-6) {
-        id = ed.va;
-        far.push(V(ed.b));
-      } else if (V(ed.b).distanceTo(sn.p) < 1e-6) {
-        id = ed.vb;
-        far.push(V(ed.a));
-      }
-    }
-    return id == null ? null : { id, p: sn.p.clone(), far };
+    // the nearest corner of the open group, not an exact match (#596: a freehand corner is micrometres off the snap)
+    const c = cornerNear(s.edgeList, s.activeGroup ?? null, [sn.p.x, sn.p.y, sn.p.z]);
+    return c && { id: c.id, p: V(c.at), far: c.far.map(V) };
   }
 
   /** The whole curve an edge belongs to (an arc, a circle, a welded run). */
@@ -2321,29 +2213,33 @@ export default function Viewport(props: Props) {
     // the person's selection look (#513): a stronger tint, and edges drawn wide over the model's own line work
     // (a 1 px line in the accent was lost under Profiles and Line weights)
     const look = selLook.current;
-    const selColor = hexNumber(look.color);
-    if (owners.size) T.overlay.add(overlayMesh(trianglesOf(owners), look.tint, selColor));
-    const sl = selectionLines(sel);
-    if (sl.length) T.overlay.add(look.width > 1 ? wideLines(sl, selColor, look.width) : lines(sl, selColor, false));
-    // a box around whole groups / components
-    for (const id of [...sel.groups, ...sel.instances]) {
-      const pos = trianglesOf(sel.groups.includes(id) ? groupFaces(id) : new Set([id]));
-      if (!pos.length) continue;
-      const b = new THREE.Box3().setFromBufferAttribute(new THREE.Float32BufferAttribute(pos, 3));
-      T.overlay.add(new THREE.Box3Helper(b, new THREE.Color(selColor)));
+    // what is on a locked tag is red (#558)
+    const { free, locked } = splitLocked(sel, s);
+    for (const [part, color] of [[free, hexNumber(look.color)], [locked, WARN_RED]] as const) {
+      const partOwners = ownersOf(part);
+      if (partOwners.size) T.overlay.add(overlayMesh(trianglesOf(partOwners), look.tint, color));
+      const sl = selectionLines(part);
+      if (sl.length) T.overlay.add(look.width > 1 ? wideLines(sl, color, look.width) : lines(sl, color, false));
+      // a box around whole groups / components
+      for (const id of [...part.groups, ...part.instances]) {
+        const pos = trianglesOf(part.groups.includes(id) ? groupFaces(id) : new Set([id]));
+        if (!pos.length) continue;
+        const b = new THREE.Box3().setFromBufferAttribute(new THREE.Float32BufferAttribute(pos, 3));
+        T.overlay.add(new THREE.Box3Helper(b, new THREE.Color(color)));
+      }
     }
     // what a click would do, shown on what it would do it to
     const tool = live.current.tool;
-    const RED = 0xe5484d;
     const h = st.current.hover;
     if (h != null && (!owners.has(h) || tool !== "select")) {
       const hp = trianglesOf(tool === "push" || tool === "offset" || tool === "inset" ? new Set([h]) : hoverOwners(h));
       if (hp.length) {
-        if (tool === "erase") T.overlay.add(overlayMesh(hp, 0.35, RED));
+        if (tool === "erase") T.overlay.add(overlayMesh(hp, 0.35, WARN_RED));
         else if (tool === "paint") {
           const c = live.current.color;
           T.overlay.add(overlayMesh(hp, 0.7, new THREE.Color(c[0], c[1], c[2]).getHex()));
         } else if (tool === "push" || tool === "offset" || tool === "inset") T.overlay.add(overlayMesh(hp, 0.22));
+        else if (tool === "select") T.overlay.add(hoverOutline(hoverOwners(h), hp));
         else T.overlay.add(overlayMesh(hp, 0.1));
       }
     }
@@ -2362,7 +2258,7 @@ export default function Viewport(props: Props) {
         const e = s.edgeList.find((x) => x.id === id);
         if (e) seg.push(...e.a, ...e.b);
       }
-      if (seg.length) T.overlay.add(lines(seg, tool === "erase" ? RED : ACCENT, false));
+      if (seg.length) T.overlay.add(lines(seg, tool === "erase" ? WARN_RED : ACCENT, false));
     }
   }
 
@@ -2419,6 +2315,19 @@ export default function Viewport(props: Props) {
     });
   }
 
+  /** Select's hover: a thin outline round what a click would take, the faces' edges (or a box round a component),
+   *  never a fill, which read as already selected (#598). */
+  function hoverOutline(owners: Set<number>, tris: number[]): THREE.Object3D {
+    const seg: number[] = [];
+    for (const id of owners) {
+      const o = faceById(id)?.outer;
+      if (!o) continue;
+      o.forEach((a, i) => seg.push(...a, ...o[(i + 1) % o.length]));
+    }
+    if (seg.length) return lines(seg, ACCENT, false);
+    return new THREE.Box3Helper(new THREE.Box3().setFromBufferAttribute(new THREE.Float32BufferAttribute(tris, 3)), new THREE.Color(ACCENT));
+  }
+
   /** What hovering this owner would select (a whole group, unless it's open). */
   function hoverOwners(owner: number): Set<number> {
     const inst = sceneNow().instances.find((i) => i.id === owner);
@@ -2449,13 +2358,18 @@ export default function Viewport(props: Props) {
     return { point: arr(sn.p) as [number, number, number], snap: sn.kind, face: sn.face?.id ?? null, normal: arr(sn.normal) as [number, number, number], shift: e.shiftKey, alt: e.altKey };
   }
 
-  /** Lines a plugin tool asked to show. */
-  function drawPluginPreview(segs: [number, number, number][][]) {
+  /** Lines a plugin tool asked to show, one draw per colour (the accent unless it named one). */
+  function drawPluginPreview(segs: PreviewLine[]) {
     const T = t.current;
     if (!T || !segs.length) return;
-    const seg: number[] = [];
-    for (const l of segs) if (Array.isArray(l) && l.length === 2) seg.push(...l[0], ...l[1]);
-    if (seg.length) T.preview.add(lines(seg, ACCENT, false));
+    const byColor = new Map<number, number[]>();
+    for (const l of segs) {
+      const c = l.color ?? ACCENT;
+      const seg = byColor.get(c) ?? [];
+      seg.push(...l.a, ...l.b);
+      byColor.set(c, seg);
+    }
+    for (const [c, seg] of byColor) T.preview.add(lines(seg, c, false));
   }
   const T0 = () => t.current!;
 
@@ -2698,14 +2612,13 @@ export default function Viewport(props: Props) {
     if (T.camera === T.ortho) syncOrtho(true);
   }
 
-  function view(name: "iso" | "top" | "front" | "right" | "back" | "left") {
+  function view(name: StandardView) {
     const T = t.current!;
     setFov(40);
     // Top, Front, Right...: straight along an axis, in parallel projection (zooming in perspective slides the eye
     // sideways, and tall parts lean as if the model turned, #232); orbiting away goes back to perspective
-    const flat = name !== "iso";
-    const dirs: Record<string, Vec3> = { iso: [1, -1.35, 0.95], top: [0, -0.001, 1], front: [0, -1, 0], back: [0, 1, 0], right: [1, 0, 0], left: [-1, 0, 0] };
-    const d = V(dirs[name]).normalize();
+    const flat = isAxisView(name);
+    const d = V(VIEW_DIRECTIONS[name]).normalize();
     const dist = T.camera.position.distanceTo(T.controls.target);
     // leave parallel first (if it was switched on for an earlier view), so the camera below is the one shown
     if (!flat && (autoParallel.current || (quad.current.on && T.camera === T.ortho))) {
@@ -3887,9 +3800,15 @@ export default function Viewport(props: Props) {
     const gestures = new TouchGestures();
     const gestureEvents = new WeakSet<Event>();
 
-    const moveBox = ({ e, E, op }: MoveArgs<"box">) => {
+    const moveBox = ({ e, L, E, op }: MoveArgs<"box">) => {
       op.x1 = e.clientX;
       op.y1 = e.clientY;
+      if (op.before && !boxDragged(op)) return;
+      // the press became a drag: what the press selected goes back, the box decides
+      if (op.before && !op.dragging) {
+        op.dragging = true;
+        L.setSel(op.before);
+      }
       setBox({ x0: op.x0 - E.rect.left, y0: op.y0 - E.rect.top, x1: op.x1 - E.rect.left, y1: op.y1 - E.rect.top });
       return;
     };
@@ -4571,6 +4490,10 @@ export default function Viewport(props: Props) {
         if (L.tool === "insertloop") hoverLoop(he);
         const h = he == null ? pick(e) : null;
         const id = h ? h.owner : null;
+        // a face tool over a closed component: say why a click does nothing, on the highlighted component
+        const note = FACE_TOOLS.has(L.tool) ? closedPartNote(h) : null;
+        if (note) setHint({ ...toScreen2(h!.point), label: note, kind: "face" });
+        else if (FACE_TOOLS.has(L.tool) && !st.current.op) setHint(null);
         if (L.tool === "wallpull" || L.tool === "room") lookAtWall(h?.face ? h.owner : null, h?.point);
         if (L.tool === "room") {
           const p = roomPoint(e);
@@ -4625,12 +4548,18 @@ export default function Viewport(props: Props) {
         if (r.ok) L.setSel(combine(sel, { ...EMPTY, edges: r.edges as number[] }, "add"));
         return;
       }
-      if (he != null) return L.setSel(combine(sel, { ...EMPTY, edges: curveOf(he) }, selMode(e)));
-      if (h) {
-        const ent = entityOf(h);
-        return L.setSel(toggle(sel, ent.kind, ent.id, selMode(e)));
+      // a press on something selects it at once; dragging on from there is still a box (SketchUp's select), which
+      // replaces that click (#597: over a reference image, everything is on something)
+      let before: Sel | undefined;
+      if (he != null || h) {
+        before = sel;
+        if (he != null) L.setSel(combine(sel, { ...EMPTY, edges: curveOf(he) }, selMode(e)));
+        else {
+          const ent = entityOf(h!);
+          L.setSel(toggle(sel, ent.kind, ent.id, selMode(e)));
+        }
       }
-      st.current.op = { t: "box", x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, mode: selMode(e) };
+      st.current.op = { t: "box", x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, mode: selMode(e), before };
       el.setPointerCapture(e.pointerId);
       return;
     };
@@ -4741,7 +4670,7 @@ export default function Viewport(props: Props) {
       st.current.op = { t: "arc", a: sn.p, b: null, n: drawNormal(sn), bulge: 0, cur: sn.p };
       return;
     };
-    const downPush = async ({ e, op, sel }: DownArgs) => {
+    const downPush = async ({ e, L, op, sel }: DownArgs) => {
       const again = st.current.last?.t === "push" ? st.current.last : null;
       // double-click: same distance as last time. The first press of it has already started a push (click-move-click),
       // so that one, still untouched, is dropped for the repeat.
@@ -4755,7 +4684,7 @@ export default function Viewport(props: Props) {
       }
       if (op?.t === "push") return void (await commitPush()); // click-move-click
       const h = pick(e);
-      if (!h?.face) return;
+      if (!h?.face) return explainClosed(h, L);
       // a face among several picked ones: they all go (#315); as one block, with Shift each along its own normal, with Option
       // joined along shared normals (#28)
       const several = sel.faces.length > 1 && sel.faces.includes(h.face.id);
@@ -4766,7 +4695,7 @@ export default function Viewport(props: Props) {
     const downWallPull = async ({ e, L, op }: DownArgs) => {
       if (op?.t === "wallpull") return void (await commitWallPull()); // click-move-click
       const h = pick(e);
-      if (!h?.face) return;
+      if (!h?.face) return explainClosed(h, L);
       const r = await exec({ cmd: "wall_info", face: h.face.id, at: arr(h.point) });
       if (!r.ok) return L.onToast(r.error ?? tl("vp.cantPullWall"), true);
       const plan = r as unknown as WallPlan;
@@ -4799,16 +4728,17 @@ export default function Viewport(props: Props) {
     const downInset = async ({ e, L, op, sel }: DownArgs) => {
       if (op?.t === "inset") return void (await commitInset());
       const h = pick(e);
-      if (!h?.face) return L.onToast(tl("vp.clickInsetFace"), true);
+      if (!h?.face) return explainClosed(h, L, "vp.clickInsetFace");
       // the picked faces when the clicked one is among them, else just that face; Option/Alt: each face on its own
       const faces = sel.faces.includes(h.face.id) ? sel.faces : [h.face.id];
       st.current.op = { t: "inset", face: h.face, faces, start: h.point.clone(), d: 0, individual: e.altKey };
       return;
     };
-    const downOffset = async ({ e, op }: DownArgs) => {
+    const downOffset = async ({ e, L, op }: DownArgs) => {
       if (op?.t === "offset") return void (await commitOffset());
       const h = pick(e);
       if (h?.face) st.current.op = { t: "offset", face: h.face, start: h.point.clone(), d: 0 };
+      else explainClosed(h, L);
       return;
     };
     const downFollowme = async ({ e, L, sel, op }: DownArgs) => {
@@ -4828,7 +4758,7 @@ export default function Viewport(props: Props) {
         return;
       }
       const h = pick(e);
-      if (!h?.face) return;
+      if (!h?.face) return explainClosed(h, L);
       if (sel.edges.length) await run({ cmd: "follow_me", face: h.face.id, edges: sel.edges });
       else if (sel.faces.length === 1 && sel.faces[0] !== h.face.id) await run({ cmd: "follow_me", face: h.face.id, around: sel.faces[0] });
       else {
@@ -4997,7 +4927,7 @@ export default function Viewport(props: Props) {
     };
     const downRoof = async ({ e, L }: DownArgs) => {
       const h = pick(e);
-      if (!h?.face) return L.onToast(tl("vp.clickFlatTop"), true);
+      if (!h?.face) return explainClosed(h, L, "vp.clickFlatTop");
       const b = L.build;
       await run({ cmd: "roof", face: h.face.id, kind: b.roofKind, pitch: b.roofPitch, overhang: b.roofOverhang });
       return;
@@ -5480,13 +5410,19 @@ export default function Viewport(props: Props) {
         el.releasePointerCapture(e.pointerId);
         st.current.op = null;
         setBox(null);
-        if (Math.hypot(op.x1 - op.x0, op.y1 - op.y0) < 4) {
-          if (op.mode === "replace") L.setSel(EMPTY);
+        if (!boxDragged(op)) {
+          // a click: on something it has already selected it; on nothing it clears
+          if (!op.before && op.mode === "replace") L.setSel(EMPTY);
           return;
         }
-        L.setSel(combine(selNow(), boxSelect(op), op.mode));
+        L.setSel(combine(op.before ?? selNow(), boxSelect(op), op.mode));
       }
     };
+
+    /** Whether the pointer went far enough for a box rather than a click */
+    function boxDragged(op: Extract<Op, { t: "box" }>): boolean {
+      return Math.hypot(op.x1 - op.x0, op.y1 - op.y0) >= BOX_DRAG_PX;
+    }
 
     /** Left-to-right drag: things fully inside. Right-to-left: anything it touches. */
     function boxSelect(op: Extract<Op, { t: "box" }>): Sel {

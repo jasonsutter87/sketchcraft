@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_SELECTED, cleanForm, cleanPoint, cleanPreview, cleanResult, cleanSelection } from "../src/pluginclean";
+import { MAX_SELECTED, cleanColor, cleanForm, cleanPoint, cleanPreview, PREVIEW_COLORS, cleanResult, cleanSelection } from "../src/pluginclean";
 
 describe("cleanResult (what a plugin shows)", () => {
   it("keeps a title, text and a table", () => {
@@ -95,13 +95,24 @@ describe("cleanPoint and cleanPreview (a plugin tool's preview)", () => {
     for (const p of [[1, 2], [1, 2, 3, 4], [1, 2, NaN], [1, 2, Infinity], ["1", 2, 3], [null, 1, 2], null, "xyz", {}, 5]) expect(cleanPoint(p), JSON.stringify(p)).toBeNull();
   });
   it("keeps only lines of exactly two good points, up to a limit", () => {
-    const out = cleanPreview([[[0, 0, 0], [1, 0, 0]], [[0, 0, 0]], [[0, 0, 0], [NaN, 0, 0]], "x", [[0, 0, 0], [0, 1, 0]]]);
-    expect(out).toEqual([[[0, 0, 0], [1, 0, 0]], [[0, 0, 0], [0, 1, 0]]]);
+    const out = cleanPreview([[[0, 0, 0], [1, 0, 0]], [[0, 0, 0]], [[0, 0, 0], [NaN, 0, 0]], "x", [[0, 0, 0], [0, 1, 0]], { from: [0, 0, 0] }]);
+    expect(out).toEqual([{ a: [0, 0, 0], b: [1, 0, 0], color: null }, { a: [0, 0, 0], b: [0, 1, 0], color: null }]);
     const many = Array.from({ length: 20 }, () => [[0, 0, 0], [1, 1, 1]]);
-    expect(cleanPreview(many, 5)).toHaveLength(5);
+    expect(cleanPreview(many, null, 5)).toHaveLength(5);
   });
   it("gives nothing for what is not a list", () => {
     for (const v of [null, undefined, 5, "s", {}]) expect(cleanPreview(v)).toEqual([]);
+  });
+  it("colours every line, or each line its own; the accent (null) otherwise", () => {
+    const line = [[0, 0, 0], [1, 0, 0]];
+    expect(cleanPreview([line], "red")[0].color).toBe(PREVIEW_COLORS.red);
+    expect(cleanPreview([line], "#E0393E")[0].color).toBe(0xe0393e);
+    expect(cleanPreview([line], "#0f0")[0].color).toBe(0x00ff00);
+    const mixed = cleanPreview([line, { from: [0, 0, 0], to: [0, 1, 0], color: "green" }, { from: [0, 0, 0], to: [0, 0, 1] }, { from: [0, 0, 0], to: [1, 1, 1], color: "accent" }], "red");
+    expect(mixed.map((l) => l.color)).toEqual([PREVIEW_COLORS.red, PREVIEW_COLORS.green, PREVIEW_COLORS.red, null]);
+  });
+  it("takes no colour it doesn't understand", () => {
+    for (const c of ["accent", "rgb(1,2,3)", "#12345", "#ggg", "red; x", "url(x)", 5, {}, ""]) expect(cleanColor(c), JSON.stringify(c)).toBeNull();
   });
 });
 

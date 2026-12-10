@@ -5,9 +5,6 @@ import { useLocale } from "./locale";
 import { Sheet, SheetHead } from "./sheet";
 import { type Run } from "./panelkit";
 
-/** The hint every entry point repeats: how a SubD object is shaped, and left. */
-export const SUBD_HOW = "Tab to shape, Enter when done";
-
 /** A cube cage, 2 m on a side with its base on the ground: eight points, six quads. */
 export const SUBD_BOX = {
   points: [[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0], [-1, -1, 2], [1, -1, 2], [1, 1, 2], [-1, 1, 2]],

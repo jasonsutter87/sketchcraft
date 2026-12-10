@@ -28,3 +28,6 @@ security-reports/
 tomb-hits.log
 target-wasm/
 app/dist-web/
+
+# the exported web page's viewer, built by vite (app/vite.config.ts) from app/src/viewer
+app/public/export-viewer/

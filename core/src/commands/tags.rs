@@ -368,6 +368,14 @@ impl Engine {
                 m.tags.insert(tag, visible);
                 json!({})
             }
+            Command::TagLock { tag, locked } => {
+                if locked {
+                    m.locked_tags.insert(tag);
+                } else {
+                    m.locked_tags.remove(&tag);
+                }
+                json!({})
+            }
             Command::TagColor { tag, color } => {
                 match color {
                     Some(c) => m.tag_colors.insert(tag, c),
@@ -385,6 +393,9 @@ impl Engine {
                 }
                 if let Some(c) = m.tag_colors.remove(&tag) {
                     m.tag_colors.insert(to.clone(), c);
+                }
+                if m.locked_tags.remove(&tag) {
+                    m.locked_tags.insert(to.clone());
                 }
                 if let Some(s) = m.drafting.tag_styles.remove(&tag) {
                     m.drafting.tag_styles.insert(to.clone(), s);
@@ -411,10 +422,14 @@ impl Engine {
                 json!({})
             }
             Command::Soften { ids, soft, coplanar } => {
+                m.check_unlocked(&ids)?;
                 let n = if coplanar { m.soften_coplanar() } else { m.soften(&ids, soft)? };
                 json!({"edges": n})
             }
             Command::Rename { id, name } => {
+                if !m.definitions.contains_key(&id) {
+                    m.check_unlocked(&[id])?;
+                }
                 if let Some(g) = m.groups.get_mut(&id) {
                     g.name = name;
                 } else if let Some(i) = m.instances.get_mut(&id) {

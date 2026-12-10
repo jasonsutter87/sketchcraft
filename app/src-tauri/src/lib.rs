@@ -28,6 +28,10 @@ mod export_uri;
 mod handoff;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod spacemouse;
+// Linux without a GPU: WebKit's software paths (#619); its tests run everywhere
+#[cfg(any(target_os = "linux", test))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod nogpu;
 
 struct App(Mutex<Live>);
 
@@ -487,7 +491,11 @@ fn doc_for(app: &tauri::App) -> std::path::PathBuf {
     if std::env::var_os("SKETCHCRAFT_DOC").is_none() {
         if let Ok(dir) = app.path().app_data_dir() {
             let _ = std::fs::create_dir_all(&dir);
-            return dir.join("live.sketchcraft");
+            let doc = dir.join("live.sketchcraft");
+            // the Plugins, Library and Backups folders go beside it (they had been looked for in a Documents folder a phone
+            // can't write to, so a plugin could not be installed)
+            sketchcraft::live::set_phone_doc(doc.clone());
+            return doc;
         }
     }
     let _ = app;
@@ -496,6 +504,9 @@ fn doc_for(app: &tauri::App) -> std::path::PathBuf {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // before any thread or the webview: no GPU, no DMA-BUF renderer (nogpu.rs)
+    #[cfg(target_os = "linux")]
+    nogpu::apply();
     // a second launch (double-clicking another file while SketchCraft is open) hands its file to the running one and
     // exits, instead of starting a second engine on the same live file; if that fails it starts normally (handoff.rs)
     #[cfg(desktop)]
@@ -597,6 +608,10 @@ pub fn run() {
                 #[cfg(desktop)]
                 if let Some(g) = app.try_state::<HandoffGuard>() {
                     g.0.close();
+                }
+                // the last event: write anything changed since the first quit event's flush (#580)
+                if let Some(state) = app.try_state::<App>() {
+                    flush_when_free(&state.0, std::time::Duration::from_secs(1), |live| live.flush_on_exit());
                 }
                 sketchcraft::helper::kill_all();
             }

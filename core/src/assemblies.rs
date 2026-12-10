@@ -210,14 +210,14 @@ impl Model {
             // built straight, not drawn and pulled: drawing looks every point and edge up over the whole model, which made a
             // railing of many parts cost the square of their number. All eight points are new, so is every edge.
             let group = m.active_group;
-            let mut corner = |m: &mut Model, p: DVec3| {
+            let corner = |m: &mut Model, p: DVec3| {
                 let id = m.new_id();
                 m.vertices.insert(id, crate::model::Vertex { p, group });
                 id
             };
             let base: Vec<Id> = [(-h, -h), (h, -h), (h, h), (-h, h)].iter().map(|(x, y)| corner(m, at_z(*x, *y, z0))).collect();
             let top: Vec<Id> = [(-h, -h), (h, -h), (h, h), (-h, h)].iter().map(|(x, y)| corner(m, at_z(*x, *y, z1))).collect();
-            let mut edge = |m: &mut Model, a: Id, b: Id| {
+            let edge = |m: &mut Model, a: Id, b: Id| {
                 let id = m.new_id();
                 m.edges.insert(id, crate::model::Edge { a, b, group, ..Default::default() });
             };
@@ -227,7 +227,7 @@ impl Model {
                 edge(m, top[i], top[j]);
                 edge(m, base[i], top[i]);
             }
-            let mut face = |m: &mut Model, outer: Vec<Id>| {
+            let face = |m: &mut Model, outer: Vec<Id>| {
                 let id = m.new_id();
                 m.faces.insert(id, crate::model::Face { outer, group, ..Default::default() });
             };

@@ -4,9 +4,10 @@
 // held here for App to draw.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "./locale";
+import { PLUGINS_UI } from "./pluginsui";
 import { execPlugin, type Reply, type Scene } from "./engine";
 import { modelForRuby, runRuby } from "./ruby";
-import { cleanLabel, displayAllowed } from "./pluginclean";
+import { cleanLabel, displayAllowed, type PreviewLine } from "./pluginclean";
 import { RUBY_REPLAY_MS, announceChange, batcher, cleanForm, cleanResult, loadPlugins, MAX_COMMANDS, runPlugin, startPluginTool, type Plugin, type PluginCommand, type PluginForm, type PluginList, type PluginResult, type RunHandle, type ToolSession } from "./plugins";
 import type { Sel } from "./selection";
 import type { Tool } from "./Viewport";
@@ -38,7 +39,7 @@ export function usePlugins({ sel, setSel, scene, tool, setTool, say, sayAs, runF
   const [pluginRuns, setPluginRuns] = useState(0);
   // a plugin's tool in use: its session, and what it shows
   const toolSession = useRef<ToolSession | null>(null);
-  const [pluginTool, setPluginTool] = useState<{ name: string; hint: string; preview: [number, number, number][][]; anchor: [number, number, number] | null } | null>(null);
+  const [pluginTool, setPluginTool] = useState<{ name: string; hint: string; preview: PreviewLine[]; anchor: [number, number, number] | null } | null>(null);
   const { t: tr } = useLocale();
   const [pluginForm, setPluginForm] = useState<{ form: PluginForm; plugin: Plugin; done: (a: Record<string, unknown> | null) => void; stop?: () => void } | null>(null);
   // plugin runs in progress, each with a way to stop it (the window shows them)
@@ -63,7 +64,7 @@ export function usePlugins({ sel, setSel, scene, tool, setTool, say, sayAs, runF
   }, [plugins]);
   // plugins that are on (Ruby ones with the commands they registered)
   const livePlugins: Plugin[] = plugins.plugins
-    .filter((p) => p.enabled !== false)
+    .filter((p) => p.enabled !== false && (PLUGINS_UI || p.builtin))
     .map((p) => {
       if (!p.ruby) return p;
       const m = rubyMenus[p.id];

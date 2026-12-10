@@ -925,9 +925,11 @@ pub struct SkpCamera {
 const MAX_SCENES: usize = 200;
 
 /// The file's scenes as saved views (name, camera and, where the scene remembers them, the tags it shows). A scene
-/// with no camera is left out; a name already taken gets a number. Returns how many came in.
-fn add_scenes(m: &mut Model, file: &SkpFile, at: DVec3) -> usize {
+/// with no camera is left out; a name already taken gets a number. Returns how many came in, and how many of those
+/// remembered tag visibility in the file but came without it (past the size budget).
+fn add_scenes(m: &mut Model, file: &SkpFile, at: DVec3) -> (usize, usize) {
     let mut n = 0;
+    let mut untagged = 0;
     // what one scene's copy of the tag table weighs, worked out before any copy is made; scenes share a budget, so many
     // scenes of many tags (or very long tag names) can't grow without bound: a scene past it keeps its camera and its tags
     // are left as they are
@@ -958,12 +960,16 @@ fn add_scenes(m: &mut Model, file: &SkpFile, at: DVec3) -> usize {
                 let hidden: HashSet<u32> = hidden.iter().copied().filter(|id| file.layers.contains_key(id)).collect();
                 Some(file.layers.iter().map(|(id, (tag, _))| (tag.clone(), !hidden.contains(id))).collect::<BTreeMap<String, bool>>())
             }
-            _ => None,
+            Some(_) => {
+                untagged += 1;
+                None
+            }
+            None => None,
         };
         m.views.push(crate::model::View { name, eye: (at + c.eye * INCH).to_array(), target: (at + c.target * INCH).to_array(), fov: c.fov, photo: None, style: None, tags, hidden: None, section: None, only: None });
         n += 1;
     }
-    n
+    (n, untagged)
 }
 
 /// All the scenes' copies of the tag table together may weigh this much (bytes of names and bookkeeping).
@@ -1519,15 +1525,30 @@ pub(crate) fn person_file() -> bool {
 
 /// `import` for a file the person picked themselves: the larger limits a big SketchUp model needs (#549).
 pub fn import_person_file(m: &mut Model, d: &[u8], at: DVec3, name: &str) -> Result<ImportSummary> {
+    with_person_file(true, || import(m, d, at, name))
+}
+
+/// `import` (or `import_person_file`, by `person`) for a file whose bytes the caller hands over: they are let go once
+/// the file is read, so the model is built without the whole file still held beside it (a big one is hundreds of MB; #580).
+pub fn import_owned(m: &mut Model, d: Vec<u8>, at: DVec3, name: &str, person: bool) -> Result<ImportSummary> {
+    with_person_file(person, || {
+        let file = parse(&d)?;
+        drop(d);
+        import_parsed(m, file, at, name)
+    })
+}
+
+/// Runs `f` with the person's limits on or off, and off again after, however `f` ends.
+fn with_person_file<T>(person: bool, f: impl FnOnce() -> T) -> T {
     struct Reset;
     impl Drop for Reset {
         fn drop(&mut self) {
             PERSON_FILE.with(|p| p.set(false));
         }
     }
-    PERSON_FILE.with(|p| p.set(true));
+    PERSON_FILE.with(|p| p.set(person));
     let _reset = Reset;
-    import(m, d, at, name)
+    f()
 }
 
 pub(crate) fn out_of_time() -> bool {
@@ -1938,7 +1959,11 @@ pub fn parse(d: &[u8]) -> Result<SkpFile> {
 /// Build a SketchCraft model fragment: every definition becomes a component,
 /// the model's own entities go into a group, instances keep their transforms.
 pub fn import(m: &mut Model, d: &[u8], at: DVec3, name: &str) -> Result<ImportSummary> {
-    let file = parse(d)?;
+    import_parsed(m, parse(d)?, at, name)
+}
+
+/// What `import` does once the file is read.
+fn import_parsed(m: &mut Model, file: SkpFile, at: DVec3, name: &str) -> Result<ImportSummary> {
     let mut summary = ImportSummary { version: file.version.clone(), ..Default::default() };
     let mut dims_skipped = 0usize;
     let mut texts = 0usize;
@@ -2069,7 +2094,7 @@ pub fn import(m: &mut Model, d: &[u8], at: DVec3, name: &str) -> Result<ImportSu
     }
     summary.openings_cut = cut_glued_openings(m);
     summary.camera = file.camera.map(|c| ((at + c.eye * INCH).to_array(), (at + c.target * INCH).to_array(), c.fov));
-    summary.scenes = add_scenes(m, &file, at);
+    (summary.scenes, summary.scenes_without_tags) = add_scenes(m, &file, at);
     summary.report = build_report(&file, &summary, dims_skipped, texts);
     // drop definitions nothing uses (SketchUp keeps unused ones in the file)
     summary.components = m.definitions.len();
@@ -2370,6 +2395,8 @@ pub struct ImportSummary {
     pub camera: Option<([f64; 3], [f64; 3], f64)>,
     /// the file's scenes that came across as saved views
     pub scenes: usize,
+    /// of those, the ones whose tag visibility was left out (the file's scenes share a size budget for it; #580)
+    pub scenes_without_tags: usize,
     /// the words of the text labels left out (the first `MAX_LISTED_LABELS`), so they can be added by hand
     pub skipped_labels: Vec<String>,
     /// what came across and what did not, for the person to read (the app's report after an import)
@@ -2430,6 +2457,9 @@ fn build_report(file: &SkpFile, s: &ImportSummary, dims_skipped: usize, texts: u
     }
     if dims_skipped > 0 {
         skip("dimensions", Some(dims_skipped), "an end sits on geometry that wasn't read, so they can't be placed", Vec::new());
+    }
+    if s.scenes_without_tags > 0 {
+        skip("scene tag visibility", Some(s.scenes_without_tags), "the file has so many tags and scenes that these scenes came in with their cameras but not which tags they show; showing them leaves your tags as they are", Vec::new());
     }
     if s.parts_left_out > 0 {
         skip("placed parts", Some(s.parts_left_out), "the file places more parts than one import brings in; the first ones came across", Vec::new());
@@ -2833,14 +2863,18 @@ mod tests {
         let f = scenes_file(1000, 8000, 200, 0);
         let mut m = Model::default();
         let t = std::time::Instant::now();
-        assert_eq!(add_scenes(&mut m, &f, DVec3::ZERO), 200);
+        let (came, untagged) = add_scenes(&mut m, &f, DVec3::ZERO);
+        assert_eq!(came, 200);
+        // the scenes past the budget are counted, so the import can say so (#580)
+        assert_eq!(untagged, m.views.iter().filter(|v| v.tags.is_none()).count());
+        assert!(untagged > 0);
         assert!(t.elapsed().as_secs() < 5);
         let held: usize = m.views.iter().filter_map(|v| v.tags.as_ref()).map(|t| t.keys().map(|k| k.len()).sum::<usize>()).sum();
         assert!(held <= MAX_SCENE_TAG_BYTES, "{held}");
         // a normal file keeps every scene's tags
         let f = scenes_file(40, 12, 50, 3);
         let mut m = Model::default();
-        add_scenes(&mut m, &f, DVec3::ZERO);
+        assert_eq!(add_scenes(&mut m, &f, DVec3::ZERO), (50, 0));
         assert!(m.views.iter().all(|v| v.tags.as_ref().is_some_and(|t| t.len() == 40)));
     }
 

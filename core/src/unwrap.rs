@@ -1546,14 +1546,6 @@ impl Model {
         let seams: Vec<Id> = self.edges.iter().filter(|(_, e)| e.seam).map(|(&id, _)| id).collect();
         Ok(serde_json::json!({"faces": out, "without": without, "islands": islands.len(), "seams": seams}))
     }
-
-    /// Edges of `faces` that are marked seams.
-    pub fn seam_edges_of(&self, faces: &[Id]) -> Vec<Id> {
-        let verts: HashSet<(Id, Id)> = faces.iter().filter_map(|f| self.faces.get(f)).flat_map(|f| f.loops().flat_map(|l| (0..l.len()).map(move |k| (l[k].min(l[(k + 1) % l.len()]), l[k].max(l[(k + 1) % l.len()]))))).collect();
-        let mut v: Vec<Id> = self.edges.iter().filter(|(_, e)| e.seam && verts.contains(&(e.a.min(e.b), e.a.max(e.b)))).map(|(&id, _)| id).collect();
-        v.sort_unstable();
-        v
-    }
 }
 
 fn bbox(faces: &[(usize, Corners)]) -> Rect {

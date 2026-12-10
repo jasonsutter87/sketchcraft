@@ -15,7 +15,7 @@ impl Engine {
                     None => json!({"found": false, "error": crate::blender::not_found_message(blender.as_deref()), "get": "https://www.blender.org/download/"}),
                 });
             }
-            Command::RenderBlender { blender, samples, mut sun_azimuth, mut sun_altitude, date, time, utc_offset, sun_strength, sky_strength, exposure, denoise, ground, ground_color, background, video, start, end, fps, opts } => {
+            Command::RenderBlender { blender, samples, mut sun_azimuth, mut sun_altitude, date, time, utc_offset, sun_strength, sky_strength, exposure, warmth, haze, denoise, ground, ground_color, background, video, start, end, fps, opts } => {
                 let Some(path) = crate::blender::find(blender.as_deref()) else {
                     bail!("{}", crate::blender::not_found_message(blender.as_deref()));
                 };
@@ -39,6 +39,9 @@ impl Engine {
                 let mut extra = json!({
                     "sun_strength": sun_strength.clamp(0.0, 100.0), "sky_strength": sky_strength.clamp(0.0, 10.0),
                     "exposure": exposure.clamp(0.01, 64.0), "denoise": denoise, "ground": ground,
+                    // NaN (from a bad number) falls to the default rather than through the clamp
+                    "warmth": if warmth.is_finite() { warmth.clamp(-1.0, 1.0) } else { 0.0 },
+                    "haze": if haze.is_finite() { haze.clamp(0.0, 1.0) } else { 0.0 },
                 });
                 if let Some(c) = ground_color.as_deref() {
                     extra["ground_color"] = json!(hex_rgb(c)?);

@@ -27,7 +27,7 @@ pub const KNOWN_NEEDS: &[&str] = &["sheets", "face_uv", "face_vcol", "face_tex",
 /// `known_keys_match_the_model_struct`, which reads model.rs) and the two the guard adds.
 pub const KNOWN_KEYS: &[&str] = &[
     "format", "needs",
-    "next_id", "vertices", "edges", "faces", "groups", "materials", "active_group", "tags", "environment", "tag_colors", "definitions",
+    "next_id", "vertices", "edges", "faces", "groups", "materials", "active_group", "tags", "environment", "tag_colors", "locked_tags", "definitions",
     "instances", "guides", "photo_points", "cages", "photo_edges", "photo_guides", "views", "timeline", "anim", "annotations", "units", "classes",
     "location", "clouds", "sections", "active_section", "axes",
     "drafting", "cut_stock", "plugin_data", "sheets", "sheet_items", "title_blocks",

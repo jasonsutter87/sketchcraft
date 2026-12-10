@@ -238,9 +238,79 @@ fn what_a_delta_cannot_carry_is_sent_whole() {
     run(&mut live, json!({"cmd": "move", "ids": [inst], "by": [0.0, 1.0, 0.0]}));
     assert!(step(&mut h2, &live), "a scene that can be followed is followed");
     same(&h2, &live, "after the move");
-    // a tag changes the colours of everything it touches: whole
+    // a placement given a tag draws as it did (the tag is shown): a delta
     run(&mut live, json!({"cmd": "tag", "ids": [inst], "tag": "Furniture"}));
-    assert!(!step(&mut h2, &live), "a tag is sent whole");
+    assert!(step(&mut h2, &live), "a tag on a placement is a delta");
     same(&h2, &live, "after a tag");
     let _ = &mut h;
+}
+
+/// rooms (groups) with a loose face each, a tag on two of them, and a placed component in a room: what a tag turned off or a
+/// group taken apart redraws
+fn rooms() -> (Live, Vec<u64>) {
+    let mut live = model();
+    let mut groups = vec![];
+    for k in 0..4 {
+        let g = run(&mut live, json!({"cmd": "begin_group", "name": format!("Room {k}")}))["group"].as_u64().unwrap();
+        let x = 40.0 + 10.0 * k as f64;
+        run(&mut live, json!({"cmd": "rect", "from": [x, 0, 0], "to": [x + 4.0, 3, 0]}));
+        run(&mut live, json!({"cmd": "rect", "from": [x, 0, 0], "to": [x, 3, 2]}));
+        run(&mut live, json!({"cmd": "end_group"}));
+        groups.push(g);
+    }
+    run(&mut live, json!({"cmd": "close"}));
+    run(&mut live, json!({"cmd": "tag", "ids": [groups[1], groups[3]], "tag": "Walls"}));
+    let inst = *live.engine.model.instances.keys().next().unwrap();
+    run(&mut live, json!({"cmd": "tag", "ids": [inst], "tag": "Walls"}));
+    (live, groups)
+}
+
+#[test]
+fn a_tag_turned_off_or_on_is_a_delta_that_ends_at_the_whole_scene() {
+    let (mut live, _) = rooms();
+    let mut h = whole(&read(&live.scene_binary_since(None)));
+    let all = h.lists["triFace"].len();
+    run(&mut live, json!({"cmd": "tag_visible", "tag": "Walls", "visible": false}));
+    assert!(step(&mut h, &live), "a tag turned off is sent as a delta");
+    assert!(h.lists["triFace"].len() < all, "what is on the tag is gone from the lists");
+    same(&h, &live, "after the tag went off");
+    run(&mut live, json!({"cmd": "tag_visible", "tag": "Walls", "visible": true}));
+    assert!(step(&mut h, &live), "a tag turned on is sent as a delta");
+    assert_eq!(h.lists["triFace"].len(), all);
+    same(&h, &live, "after the tag came back");
+    // and Undo of a change made while it was off
+    run(&mut live, json!({"cmd": "tag_visible", "tag": "Walls", "visible": false}));
+    assert!(step(&mut h, &live));
+    run(&mut live, json!({"cmd": "rect", "from": [90, 0, 0], "to": [92, 2, 0]}));
+    assert!(step(&mut h, &live));
+    run(&mut live, json!({"cmd": "undo"}));
+    assert!(step(&mut h, &live));
+    run(&mut live, json!({"cmd": "undo"}));
+    assert!(step(&mut h, &live), "undo of a tag turned off is a delta");
+    assert_eq!(h.lists["triFace"].len(), all);
+    same(&h, &live, "after undo of the tag");
+}
+
+#[test]
+fn a_group_hidden_moved_or_taken_apart_is_a_delta_that_ends_at_the_whole_scene() {
+    let (mut live, groups) = rooms();
+    let mut h = whole(&read(&live.scene_binary_since(None)));
+    // a group taken apart (Explode on a group): its faces are the model's own now
+    run(&mut live, json!({"cmd": "ungroup", "id": groups[0]}));
+    assert!(step(&mut h, &live), "a group taken apart is sent as a delta");
+    same(&h, &live, "after ungroup");
+    run(&mut live, json!({"cmd": "undo"}));
+    assert!(step(&mut h, &live), "undo of it is a delta");
+    same(&h, &live, "after undo of the ungroup");
+    // a component taken apart
+    let inst = *live.engine.model.instances.keys().nth(2).unwrap();
+    run(&mut live, json!({"cmd": "explode", "id": inst}));
+    assert!(step(&mut h, &live), "a component taken apart is sent as a delta");
+    same(&h, &live, "after explode");
+    // a tagged group moved into an untagged one, and out again: shown or hidden with the one around it
+    run(&mut live, json!({"cmd": "tag_visible", "tag": "Walls", "visible": false}));
+    assert!(step(&mut h, &live));
+    run(&mut live, json!({"cmd": "set_parent", "ids": [groups[1]], "parent": groups[2]}));
+    assert!(step(&mut h, &live), "a group put into another is a delta");
+    same(&h, &live, "after set_parent");
 }

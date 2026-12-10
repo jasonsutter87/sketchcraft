@@ -135,7 +135,10 @@ impl Engine {
                 v
             }
             // not under the net: an outward offset on a solid makes a ledge around the face, open at its rim by design
-            Command::Offset { face, distance } => json!({"face": m.offset(face, distance)?}),
+            Command::Offset { face, distance } => {
+                m.check_unlocked(&[face])?;
+                json!({"face": m.offset(face, distance)?})
+            }
             Command::FollowMe { face, align, points, edges, around } => {
                 let (path, closed) = if let Some(p) = points {
                     let pts: Vec<DVec3> = p.into_iter().map(v3).collect();
@@ -158,6 +161,7 @@ impl Engine {
             }
             Command::Loft(req) => m.loft_command(req)?,
             Command::Pushpull { face, distance, toward } => {
+                m.check_unlocked(&[face])?;
                 let distance = match toward {
                     Some(t) if m.normal(face).dot(v3(t)) < 0.0 => -distance,
                     _ => distance,
@@ -165,7 +169,13 @@ impl Engine {
                 let ids = m.keep_closed(|m| m.pushpull(face, distance))?;
                 json!({"face": ids[0], "created": &ids[1..]})
             }
-            Command::Move { ids, by } => json!({"moved": m.translate(&ids, v3(by))?}),
+            // a door or window that cuts takes its hole with it: its wall (if the Wall tool made it) is cut again (#608)
+            Command::Move { ids, by } => m.keep_closed(|m| {
+                let walls = m.walls_cut_by(&ids);
+                let moved = m.translate(&ids, v3(by))?;
+                m.recut_walls(&walls)?;
+                Ok(json!({"moved": moved}))
+            })?,
             Command::Rotate { ids, center, axis, angle, copies: 0 } => json!({"moved": m.rotate(&ids, v3(center), v3(axis), angle)?}),
             Command::Rotate { ids, center, axis, angle, copies } => json!({"ids": m.with_deadline(untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.rotate_array(&ids, v3(center), v3(axis), angle, copies))?}),
             Command::Scale { ids, center, factor } => {
@@ -179,10 +189,14 @@ impl Engine {
             Command::Duplicate { ids, by } => json!({"ids": m.with_deadline(untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.duplicate(&ids, v3(by)))?}),
             Command::Array { ids, by, count } => json!({"ids": m.with_deadline(untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.array(&ids, v3(by), count))?}),
             Command::Delete { ids } => {
+                let walls = m.walls_cut_by(&ids);
                 m.with_deadline(untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.delete(&ids))?;
+                // the hole a deleted door or window cut is filled again
+                m.keep_closed(|m| m.recut_walls(&walls))?;
                 json!({})
             }
             Command::Reverse { ids } => {
+                m.check_unlocked(&ids)?;
                 let faces = m.faces_of(&ids)?;
                 for f in &faces {
                     m.faces.get_mut(f).unwrap().reverse();

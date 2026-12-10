@@ -120,8 +120,3 @@ export function pluginSandboxHolds(): Promise<{ ok: boolean; why?: string }> {
     }
   }));
 }
-
-/** Test hook: forget the verdict. */
-export function resetPluginSandboxCheck() {
-  verdict = null;
-}
