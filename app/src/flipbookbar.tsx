@@ -57,8 +57,12 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
     if (!key || busy || opened.current === key) return;
     opened.current = key;
     queue.current = queue.current.then(async () => {
-      const now = activeRef.current == null ? null : await loadScene().catch(() => null);
-      if (activeRef.current == null || (now && now.activeGroup == null)) await openTrace(latest.current.cur);
+      // the model the engine has now, which may not be this one any more: something else (an agent, a test) can have started
+      // a new model while this waited, and a "Frame N" group made in that one would be a stray
+      const now = await loadScene().catch(() => null);
+      const cur = latest.current.cur;
+      if (now && !findFrames(now.groups).some((f) => f.n === cur)) return;
+      if (activeRef.current == null || (now && now.activeGroup == null)) await openTrace(cur);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, busy]);

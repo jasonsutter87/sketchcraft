@@ -50,6 +50,16 @@ const open = async (ctx) => {
 };
 const menu = async (p, top, item) => {
   await p.locator('.topbar button', { hasText: /^Menu$/ }).click();
+  // the menu can open where it was left, with a submenu sliding in over the top list: go back to the top list unless
+  // it is already the one wanted
+  await wait(350);
+  const sub = p.locator('.menubar-menu.sub');
+  if ((await sub.count()) && (await sub.first().getAttribute('aria-label')) === top) {
+    await p.locator('.menubar-menu:not(.top) button', { hasText: new RegExp(`^${item}`) }).first().click();
+    await wait(400);
+    return;
+  }
+  if (await sub.count()) await sub.first().locator('button', { hasText: /Back/ }).click();
   await p.locator('.menubar-menu.top button', { hasText: new RegExp(`^${top}`) }).click();
   await p.locator('.menubar-menu:not(.top) button', { hasText: new RegExp(`^${item}`) }).first().click();
   await wait(400);
