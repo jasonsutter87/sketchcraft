@@ -1,6 +1,7 @@
 @use "../styles/variables" as *;
 
-// The exported web page: the model fills the window; scene buttons along the bottom, Fit and Auto-rotate top-right.
+// The exported web page: the model fills the window; scene buttons along the bottom, the view controls top-right (on a phone
+// folded into one View menu so they do not cover the model).
 html,
 body {
   margin: 0;
@@ -27,13 +28,28 @@ body {
   }
 }
 
-@mixin floating {
-  position: fixed;
-  z-index: 1;
+@mixin glass {
   background: $viewer-glass;
   border: 1px solid $viewer-edge;
   border-radius: $radius-md;
   backdrop-filter: blur(6px);
+}
+
+@mixin floating {
+  position: fixed;
+  z-index: 1;
+  @include glass;
+}
+
+// where the controls fold into the View menu: a phone held upright, or sideways
+@mixin compact {
+  @media (max-width: $phone-portrait-width) {
+    @content;
+  }
+
+  @media (max-height: $phone-landscape-height) and (pointer: coarse) {
+    @content;
+  }
 }
 
 @mixin pill {
@@ -83,15 +99,89 @@ body {
 }
 
 .tools {
-  @include floating;
+  position: fixed;
+  z-index: 1;
   top: calc(#{$viewer-gap} + env(safe-area-inset-top));
   right: $viewer-gap;
+  max-width: calc(100vw - #{$viewer-gap * 2});
   display: flex;
-  gap: 2px;
-  padding: 3px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: $viewer-gap;
+
+  // the View button is only there where the controls fold into it
+  .menu {
+    @include pill;
+    @include glass;
+    display: none;
+  }
+
+  &.open .menu {
+    background: $viewer-accent;
+    color: $white;
+  }
+
+  #panel {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: $viewer-gap;
+  }
+
+  .group {
+    @include glass;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+
+    &[hidden] {
+      display: none;
+    }
+  }
 
   button {
     @include pill;
+  }
+
+  select {
+    min-height: $tap;
+    max-width: 40vw;
+    padding: 0 8px;
+    border: 1px solid $viewer-edge;
+    border-radius: $radius-sm;
+    background: $white;
+    color: inherit;
+    font: inherit;
+
+    &:focus-visible {
+      outline: 2px solid $viewer-accent;
+      outline-offset: -2px;
+    }
+  }
+
+  @include compact {
+    .menu {
+      display: block;
+    }
+
+    #panel {
+      display: none;
+      flex-direction: column;
+      flex-wrap: nowrap;
+      align-items: stretch;
+      width: min(300px, calc(100vw - #{$viewer-gap * 2}));
+      max-height: calc(100vh - #{$tap + $viewer-gap * 3});
+      overflow-y: auto;
+    }
+
+    &.open #panel {
+      display: flex;
+    }
+
+    .group {
+      flex-wrap: wrap;
+    }
   }
 }
 

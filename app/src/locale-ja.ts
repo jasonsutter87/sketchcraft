@@ -3322,4 +3322,10 @@ export default {
   "web.page.broken": "このページはモデルを読み込めませんでした。",
   "web.page.noGl": "このページには WebGL が必要ですが、このブラウザまたは端末では使えません。",
   "web.page.credit": "SketchCraft で作成",
+  "web.controls": "ページに表示する操作",
+  "web.page.view": "表示",
+  "web.page.views": "標準ビュー",
+  "web.page.look": "表示設定",
+  "web.page.section": "断面",
+  "web.page.sectionPick": "断面平面",
 };

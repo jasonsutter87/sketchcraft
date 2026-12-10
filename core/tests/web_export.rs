@@ -85,7 +85,7 @@ fn writes_a_folder_of_four_files_with_a_picture_for_each_different_scene() {
     assert_eq!(std::fs::read_to_string(dir.join("index.html")).unwrap(), "<title>My room</title>");
 
     let page = page_data(&dir);
-    assert_eq!(page["format"], 1);
+    assert_eq!(page["format"], 2);
     assert_eq!(page["autoRotate"], true);
     assert_eq!(page["start"], 1, "it opens on the scene asked for");
     // the camera-only scene shows what the model shows now (the first picture); "Right only" has one of its own
@@ -178,6 +178,7 @@ fn it_refuses_what_it_should() {
     };
     assert!(with(json!({"background": "javascript:alert(1)"}), assets()).contains("no background"));
     assert!(with(json!({"start": "Nowhere"}), assets()).contains("no scene named"));
+    assert!(with(json!({"controls": ["iso", "<script>"]}), assets()).contains("no control"));
     assert!(with(json!({}), files(&[("index.html", "x"), ("viewer.js", "y")])).contains("viewer.css is missing"));
     assert!(with(json!({}), files(&[("index.html", "x"), ("viewer.js", "y"), ("viewer.css", "z"), ("../evil.js", "w")])).contains("not a file of the web page"));
     assert!(with(json!({}), files(&[("index.html", "x"), ("index.html", "y"), ("viewer.js", "y"), ("viewer.css", "z")])).contains("given twice"));
@@ -198,6 +199,69 @@ fn the_page_it_writes_is_clean_of_what_a_hostile_request_asks() {
     assert_eq!(page["style"], json!({"face": "wireframe"}));
     assert!(page["camera"].is_null(), "a camera that is not three numbers is dropped");
     assert_eq!(page["background"], "night");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The two boxes with two planes through them: a wall cut (x = 1), then a plan cut (z = 1), which is the active one.
+fn model_with_sections() -> Engine {
+    let mut e = model_with_scenes();
+    run(&mut e, json!({"cmd": "section_plane", "name": "Wall cut", "origin": [1, 0, 0], "normal": [1, 0, 0]}));
+    run(&mut e, json!({"cmd": "section_plane", "name": "Floor plan", "origin": [0, 0, 1], "normal": [0, 0, -1]}));
+    // the plane made last is the one cutting, so it comes first on the page whatever the saved order
+    e
+}
+
+#[test]
+fn the_models_sections_come_with_their_cuts_the_active_one_first() {
+    let mut e = model_with_sections();
+    let dir = scratch("sections");
+    run(&mut e, json!({"cmd": "export_web", "path": dir.to_str().unwrap(), "title": "t", "assets": assets()}));
+    let page = page_data(&dir);
+    let list = page["sections"].as_array().unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0]["name"], "Floor plan", "the section cutting when saved is first");
+    assert_eq!(list[1]["name"], "Wall cut");
+    assert_eq!(page["sectionsOn"], true);
+    for s in list {
+        assert!(s["cut"]["fill"].as_array().unwrap().len() >= 9, "a cut through a box has a filled face: {s}");
+        assert!(s["cut"].get("fillOwners").is_none() && s["cut"].get("path").is_none());
+        assert_eq!(s["origin"].as_array().unwrap().len(), 3);
+    }
+    // numbers are rounded to a hundredth of a millimetre
+    for v in list[0]["cut"]["fill"].as_array().unwrap() {
+        let f = v.as_f64().unwrap();
+        assert_eq!((f * 1e5).round() / 1e5, f);
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_model_without_sections_says_so_and_a_section_off_is_off() {
+    let mut e = model_with_scenes();
+    let dir = scratch("nosections");
+    run(&mut e, json!({"cmd": "export_web", "path": dir.to_str().unwrap(), "title": "t", "assets": assets()}));
+    let page = page_data(&dir);
+    assert_eq!(page["sections"], json!([]));
+    assert_eq!(page["sectionsOn"], false);
+    let mut e = model_with_sections();
+    run(&mut e, json!({"cmd": "section_off"}));
+    run(&mut e, json!({"cmd": "export_web", "path": dir.to_str().unwrap(), "title": "t", "assets": assets()}));
+    let page = page_data(&dir);
+    assert_eq!(page["sections"].as_array().unwrap().len(), 2, "the planes are still offered");
+    assert_eq!(page["sectionsOn"], false, "but the page opens uncut, as the model was");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn the_author_picks_the_controls_and_gets_them_in_the_pages_order() {
+    let mut e = model_with_scenes();
+    let dir = scratch("controls");
+    run(&mut e, json!({"cmd": "export_web", "path": dir.to_str().unwrap(), "title": "t", "assets": assets()}));
+    assert_eq!(page_data(&dir)["controls"], json!(["iso", "top", "front", "right", "xray", "parallel", "shadows", "edges", "sections"]), "the default set");
+    run(&mut e, json!({"cmd": "export_web", "path": dir.to_str().unwrap(), "title": "t", "assets": assets(), "controls": ["xray", "top", "xray", "backEdges"]}));
+    assert_eq!(page_data(&dir)["controls"], json!(["top", "xray", "backEdges"]));
+    run(&mut e, json!({"cmd": "export_web", "path": dir.to_str().unwrap(), "title": "t", "assets": assets(), "controls": []}));
+    assert_eq!(page_data(&dir)["controls"], json!([]), "none at all is a choice too");
     std::fs::remove_dir_all(&dir).ok();
 }
 

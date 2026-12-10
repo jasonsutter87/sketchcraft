@@ -1,5 +1,20 @@
 import * as THREE from "three";
 
+/** The colour, dash and see-through of the edges behind faces (Back edges) */
+const BACK_EDGE = { color: 0x7a7f94, dashSize: 0.12, gapSize: 0.09, opacity: 0.55 };
+/** Back edges draw after the faces, so they show through */
+const BACK_EDGE_ORDER = 5;
+
+/** The same edges again, dashed and drawn through faces (the Back edges switch). */
+export function backEdgeLines(segs: ArrayLike<number>, clip: THREE.Plane[]): THREE.LineSegments {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(segs, 3));
+  const lines = new THREE.LineSegments(g, new THREE.LineDashedMaterial({ color: BACK_EDGE.color, dashSize: BACK_EDGE.dashSize, gapSize: BACK_EDGE.gapSize, depthTest: false, depthWrite: false, transparent: true, opacity: BACK_EDGE.opacity, clippingPlanes: clip }));
+  lines.computeLineDistances();
+  lines.renderOrder = BACK_EDGE_ORDER;
+  return lines;
+}
+
 /** Little deterministic noise for sketchy lines. */
 function jitter(i: number): number {
   const x = Math.sin(i * 12.9898 + 78.233) * 43758.5453;

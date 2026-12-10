@@ -3322,4 +3322,10 @@ export default {
   "web.page.broken": "หน้านี้อ่านโมเดลของตัวเองไม่ได้",
   "web.page.noGl": "หน้านี้ต้องใช้ WebGL ซึ่งเบราว์เซอร์หรืออุปกรณ์นี้ไม่มี",
   "web.page.credit": "สร้างด้วย SketchCraft",
+  "web.controls": "ปุ่มควบคุมบนหน้า",
+  "web.page.view": "มุมมอง",
+  "web.page.views": "มุมมองมาตรฐาน",
+  "web.page.look": "การแสดงผล",
+  "web.page.section": "ภาคตัด",
+  "web.page.sectionPick": "ระนาบภาคตัด",
 };

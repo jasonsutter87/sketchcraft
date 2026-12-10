@@ -5,7 +5,7 @@ import * as THREE from "three";
 import type { Scene } from "../engine";
 import { BACKGROUNDS } from "../viewport/colors";
 import { FACE_OFFSET, FACE_OFFSET_UNDER_PICTURES, PICTURE_OFFSET } from "../viewport/depth";
-import { averagedNormals, cornerColors, smoothNormals, styledEdges } from "../viewport/edges";
+import { averagedNormals, backEdgeLines, cornerColors, smoothNormals, styledEdges } from "../viewport/edges";
 import { makeFigure } from "../viewport/figures";
 import { beginTextures, pbrMaterial, profileMaterial, textureFor, trimTextures } from "../viewport/materials";
 import type { PageStyle } from "./page";
@@ -137,13 +137,18 @@ export function buildScene(s: Scene, style: PageStyle, clip: THREE.Plane[]): Bui
   trimTextures();
 
   const box = new THREE.Box3().setFromBufferAttribute(geo.getAttribute("position") as THREE.BufferAttribute);
-  if (style.edges || face === "wireframe" || face === "hiddenline") {
+  const drawEdges = style.edges || face === "wireframe" || face === "hiddenline";
+  const backEdges = style.backEdges && !xray && s.edges.length > 0;
+  if (drawEdges || backEdges) {
     const size = box.isEmpty() ? 1 : box.getSize(new THREE.Vector3()).length();
     const lines = style.sketchy || style.extensions ? styledEdges(s.edges, size, !!style.extensions || !!style.sketchy, !!style.sketchy) : s.edges;
-    const eg = new THREE.BufferGeometry();
-    eg.setAttribute("position", new THREE.Float32BufferAttribute(lines, 3));
-    group.add(new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: bg.line, clippingPlanes: clip, transparent: !!style.sketchy, opacity: style.sketchy ? 0.8 : 1 })));
-    for (let i = 0; i + 2 < s.edges.length; i += 3) box.expandByPoint(new THREE.Vector3(s.edges[i], s.edges[i + 1], s.edges[i + 2]));
+    if (drawEdges) {
+      const eg = new THREE.BufferGeometry();
+      eg.setAttribute("position", new THREE.Float32BufferAttribute(lines, 3));
+      group.add(new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: bg.line, clippingPlanes: clip, transparent: !!style.sketchy, opacity: style.sketchy ? 0.8 : 1 })));
+      for (let i = 0; i + 2 < s.edges.length; i += 3) box.expandByPoint(new THREE.Vector3(s.edges[i], s.edges[i + 1], s.edges[i + 2]));
+    }
+    if (backEdges) group.add(backEdgeLines(lines, clip));
   }
 
   const figures: Built["figures"] = [];

@@ -2,7 +2,8 @@
 // File > Export > Web page… (#641), as a person does it and then as the person they share it with sees it: export a model
 // with materials and saved scenes, serve the folder the way a static host does, and open it in a desktop browser, a phone
 // (touch) and straight from disk (file://). The page must show the model, move with the mouse and with fingers, offer the
-// saved scenes, and never be editable, load anything from elsewhere, or fail under its own content security policy.
+// saved scenes, the author's choice of view controls (standard views, X-ray, Parallel, Shadows, Edges, Back edges, section cuts) and
+// a compact View menu on a phone, and never be editable, load anything from elsewhere, or fail under its own content security policy.
 //   node tools/ui-tests/run.mjs web-page
 // Needs the bridge (the desktop engine writes files), so run it through run.mjs on a scratch model. SHOT_DIR keeps the pictures.
 import crypto from 'node:crypto';
@@ -82,6 +83,10 @@ check(/Folder size: [\d.]+ [KM]B/.test(sizeText), `the dialog shows the folder s
 check((await p.getByTestId('web-background').locator('option').count()) === 8, 'the background list: as in the model, and the seven backgrounds');
 check((await p.getByTestId('web-start').locator('option').allTextContents()).join('|') === 'The current view|Overview|Tower only|Close on block', 'the start list: the current view and each saved scene');
 check(/never uploads/.test((await dialog.textContent()) ?? ''), 'the dialog says SketchCraft never uploads anything');
+const DEFAULT_ON = ['iso', 'top', 'front', 'right', 'xray', 'parallel', 'shadows', 'edges'];
+const checked = async () => (await Promise.all(['iso', 'top', 'front', 'right', 'xray', 'parallel', 'shadows', 'edges', 'backEdges'].map(async (c) => ((await p.getByTestId(`web-control-${c}`).isChecked()) ? c : null)))).filter(Boolean);
+check((await checked()).join() === DEFAULT_ON.join(), `the dialog offers the controls, the views and the usual switches on (${await checked()})`);
+check((await p.getByTestId('web-control-sections').count()) === 0, 'a model with no section planes is not offered section cuts');
 await p.getByTestId('web-background').selectOption('night');
 await p.getByTestId('web-start').selectOption('Tower only');
 await p.screenshot({ path: path.join(shots, 'web-page-dialog.png') });
@@ -112,20 +117,54 @@ check(await p.getByTestId('web-go').isDisabled(), 'an empty model says there is 
 await p.keyboard.press('Escape');
 await dialog.waitFor({ state: 'detached', timeout: 5000 });
 
+// ---- a model with section planes, exported with every control: the page offers its cuts
+await X({ cmd: 'new' });
+await solid('Island', [-6, -6, 0], [6, 6, 0], 0.5, [0.85, 0.82, 0.7]);
+await solid('Tower', [-2, -2, 0.5], [0, 0, 0.5], 5, [0.85, 0.2, 0.2]);
+await solid('Block', [2, 1, 0.5], [5, 4, 0.5], 1.5, [0.2, 0.4, 0.85]);
+await X({ cmd: 'section_plane', name: 'Wall cut', origin: [-1, 0, 0], normal: [1, 0, 0] });
+await X({ cmd: 'section_plane', name: 'Floor plan', origin: [0, 0, 1.2], normal: [0, 0, -1] });
+await p.reload();
+await p.waitForSelector('[role=menubar]');
+await wait(600);
+await openDialog();
+await dialog.waitFor({ timeout: 8000 });
+check((await p.getByTestId('web-control-sections').isChecked()) && !(await p.getByTestId('web-control-backEdges').isChecked()), 'a model with section planes is offered section cuts, on; back edges are off until asked for');
+await p.getByTestId('web-control-backEdges').check();
+await p.getByTestId('web-go').click();
+await p.locator('.sheet.ask input').waitFor({ timeout: 8000 });
+const out2 = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-webpage-sections-'));
+await p.locator('.sheet.ask input').fill(out2);
+await p.locator('.sheet.ask input').press('Enter');
+await dialog.waitFor({ state: 'detached', timeout: 20000 });
+const folder2 = path.join(out2, `${MODEL} web page`);
+const page2 = fs.existsSync(path.join(folder2, 'model.js')) ? fs.readFileSync(path.join(folder2, 'model.js'), 'utf8') : '';
+check(/"controls":\["iso","top","front","right","xray","parallel","shadows","edges","backEdges","sections"\]/.test(page2) && /"name":"Floor plan"[^]*"name":"Wall cut"/.test(page2), 'the page lists the chosen controls, and the active section before the other');
+
 // ---- the folder, served the way a static host serves it
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 const asked = [];
+let served = folder;
 const server = http.createServer((req, res) => {
   const name = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/+/, '') || 'index.html';
   asked.push(name);
-  const file = path.join(folder, name);
-  if (path.dirname(file) !== folder || !fs.existsSync(file)) return res.writeHead(404).end();
+  const file = path.join(served, name);
+  if (path.dirname(file) !== served || !fs.existsSync(file)) return res.writeHead(404).end();
   res.writeHead(200, { 'Content-Type': types[path.extname(file)] ?? 'application/octet-stream' }).end(fs.readFileSync(file));
 });
 await new Promise((r) => server.listen(SERVE_PORT, '127.0.0.1', r));
 const URL_PAGE = `http://127.0.0.1:${SERVE_PORT}/`;
 
-const hash = async (page) => crypto.createHash('sha1').update(await page.screenshot()).digest('hex');
+/** the picture of the page, the pointer out of the way (a button under it would be drawn hovered) */
+const hash = async (page) => {
+  await page.mouse.move(2, 2);
+  return crypto.createHash('sha1').update(await page.screenshot()).digest('hex');
+};
+/** just the model: the band between the buttons along the top and the bottom (a button under a pointer or in focus is drawn differently) */
+const modelHash = async (page) => {
+  const { width, height } = page.viewportSize();
+  return crypto.createHash('sha1').update(await page.screenshot({ clip: { x: 0, y: 70, width, height: height - 140 } })).digest('hex');
+};
 const settle = (page) => page.waitForFunction(() => document.querySelector('#stage canvas'), null, { timeout: 15000 }).then(() => wait(700));
 /** the page's own problems: scripts that threw, console errors (a content security policy refusal is one) */
 const watch = (page, label) => {
@@ -149,12 +188,13 @@ const centre = async (page) => {
   await d.goto(URL_PAGE);
   await settle(d);
   check((await d.title()) === MODEL, `the tab is titled with the model's name (${await d.title()})`);
-  const labels = await d.locator('button').allTextContents();
-  check(labels.join('|') === 'Overview|Tower only|Close on block|Fit|Auto-rotate', `the buttons are the saved scenes, Fit and Auto-rotate (${labels.join('|')})`);
+  const labels = await d.locator('button:visible').allTextContents();
+  check(labels.join('|') === 'Overview|Tower only|Close on block|Iso|Top|Front|Right|X-Ray|Parallel|Shadows|Edges|Fit|Auto-rotate', `the buttons are the saved scenes, the views and switches chosen, Fit and Auto-rotate (${labels.join('|')})`);
+  check((await d.locator('#menu').isHidden()) && (await d.locator('#section, #section-pick').count()) === 2 && (await d.locator('#section:visible, #section-pick:visible').count()) === 0, 'on a desktop there is no View menu, and a model with no sections has no section controls');
   check((await d.locator('#scenes button[aria-pressed=true]').textContent()) === 'Tower only', 'it opens on the scene chosen in the dialog');
   const credit = d.locator('a.credit');
   check((await credit.textContent()) === 'Made with SketchCraft' && (await credit.getAttribute('href')) === 'https://trysketchcraft.com' && /noopener/.test((await credit.getAttribute('rel')) ?? ''), 'a small "Made with SketchCraft" link goes to trysketchcraft.com');
-  check((await d.locator('[role=menubar], .toolbar, .panel, .viewport, input, select, textarea, [contenteditable]').count()) === 0, 'no menus, toolbars, panels or fields: nothing to edit with');
+  check((await d.locator('[role=menubar], .toolbar, .panel, .viewport, input:visible, select:visible, textarea, [contenteditable]').count()) === 0, 'no menus, toolbars, panels or fields: nothing to edit with');
   check((await d.locator('#stage canvas').count()) === 1, 'one 3D view');
   await d.screenshot({ path: path.join(shots, 'web-page-desktop.png') });
   const first = await hash(d);
@@ -232,6 +272,110 @@ const centre = async (page) => {
   await dctx.close();
 }
 
+// ---- the standard views and the switches
+{
+  const dctx = await b.newContext({ locale: 'en-US', viewport: { width: 1280, height: 800 } });
+  const d = await dctx.newPage();
+  const bad = watch(d, 'views');
+  await d.goto(URL_PAGE);
+  await settle(d);
+  const btn = (name) => d.getByRole('button', { name, exact: true });
+  const pressed = async (name) => (await btn(name).getAttribute('aria-pressed')) === 'true';
+  const start = await modelHash(d);
+  await btn('Top').click();
+  await wait(120);
+  const midway = await modelHash(d);
+  await wait(900);
+  const top = await modelHash(d);
+  check(midway !== start && top !== midway, 'a standard view moves the camera smoothly: the picture changes on the way, then settles');
+  check(await pressed('Parallel'), 'looking straight along an axis switches to parallel');
+  await d.screenshot({ path: path.join(shots, 'web-page-plan.png') });
+  await btn('Front').click();
+  await wait(1000);
+  const front = await modelHash(d);
+  await btn('Right').click();
+  await wait(1000);
+  const right = await modelHash(d);
+  check(new Set([top, front, right]).size === 3, 'Top, Front and Right are three different views');
+  await btn('Iso').click();
+  await wait(1000);
+  check(!(await pressed('Parallel')) && (await modelHash(d)) !== right, 'Iso goes back to perspective');
+  // each switch changes the picture, and switching it back restores it
+  const still = await modelHash(d);
+  for (const name of ['X-Ray', 'Parallel', 'Shadows', 'Edges']) {
+    const was = await pressed(name);
+    await btn(name).click();
+    await wait(500);
+    check((await pressed(name)) === !was && (await modelHash(d)) !== still, `${name} changes the picture and the button shows it`);
+    if (name === 'X-Ray') await d.screenshot({ path: path.join(shots, 'web-page-xray.png') });
+    await btn(name).click();
+    await wait(500);
+    check((await modelHash(d)) === still, `${name} off again gives the picture back`);
+  }
+  check((await d.locator('#stage canvas').count()) === 1 && (await d.locator('input:visible, [contenteditable]').count()) === 0, 'still one 3D view and nothing to type into');
+  check(bad.length === 0, 'no errors using the views and switches', bad.join(' | '));
+  await dctx.close();
+}
+
+// ---- section cuts
+{
+  served = folder2;
+  const sctx = await b.newContext({ locale: 'en-US', viewport: { width: 1280, height: 800 } });
+  const d = await sctx.newPage();
+  const bad = watch(d, 'sections');
+  await d.goto(URL_PAGE);
+  await settle(d);
+  const cutBtn = d.locator('#section');
+  const pick = d.locator('#section-pick');
+  check((await cutBtn.isVisible()) && (await pick.isVisible()), 'the page offers the section cut and a choice of plane');
+  check((await pick.locator('option').allTextContents()).join('|') === 'Floor plan|Wall cut', 'the planes are listed with the active one first');
+  check((await cutBtn.getAttribute('aria-pressed')) === 'true' && (await pick.inputValue()) === '0', 'it opens cut by the plane the model was saved with');
+  await d.screenshot({ path: path.join(shots, 'web-page-section.png') });
+  const cut = await modelHash(d);
+  await cutBtn.click();
+  await wait(500);
+  const whole = await modelHash(d);
+  check((await cutBtn.getAttribute('aria-pressed')) === 'false' && whole !== cut, 'the section cut turns off, and the whole model shows');
+  await cutBtn.click();
+  await wait(500);
+  check((await modelHash(d)) !== whole && (await cutBtn.getAttribute('aria-pressed')) === 'true', 'and on again, the cut is back');
+  await pick.selectOption({ label: 'Wall cut' });
+  await wait(500);
+  const wall = await modelHash(d);
+  check(wall !== cut && wall !== whole && (await cutBtn.getAttribute('aria-pressed')) === 'true', 'choosing the other plane cuts there');
+  await d.screenshot({ path: path.join(shots, 'web-page-section-wall.png') });
+  // the cut is the model's, seen: pressing on the canvas or its keys neither moves nor adds a plane
+  const c = await centre(d);
+  await d.mouse.click(c.x, c.y);
+  for (const k of ['m', 'p', 'Delete']) await d.keyboard.press(k);
+  await wait(300);
+  check((await modelHash(d)) === wall && (await pick.locator('option').count()) === 2, 'a click and keys neither move nor add a plane');
+  const back = d.getByRole('button', { name: 'Back edges', exact: true });
+  const before = await modelHash(d);
+  await back.click();
+  await wait(500);
+  check((await back.getAttribute('aria-pressed')) === 'true' && (await modelHash(d)) !== before, 'Back edges, chosen in the dialog, is on the page and works');
+  check(bad.length === 0, 'no errors with section cuts', bad.join(' | '));
+  await sctx.close();
+}
+
+// ---- the author leaves controls out
+{
+  const lean = path.join(out, 'lean');
+  const assetsOf = Object.fromEntries(['index.html', 'viewer.js', 'viewer.css'].map((n) => [n, fs.readFileSync(path.join(folder, n), 'utf8')]));
+  const r = await X({ cmd: 'export_web', path: lean, title: 'Lean', controls: ['top', 'sections'], assets: Object.entries(assetsOf).map(([name, data]) => ({ name, data })) });
+  check(r.ok, 'a page with only some controls is written');
+  served = lean;
+  const lctx = await b.newContext({ locale: 'en-US', viewport: { width: 1280, height: 800 } });
+  const d = await lctx.newPage();
+  await d.goto(URL_PAGE);
+  await settle(d);
+  const labels = await d.locator('button:visible').allTextContents();
+  check(labels.join('|') === 'Top|Section cut|Fit|Auto-rotate', `only the chosen controls are on the page (${labels.join('|')})`);
+  await lctx.close();
+  served = folder;
+}
+
 // ---- a phone, with fingers
 {
   const pctx = await b.newContext({ locale: 'en-US', viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -260,6 +404,25 @@ const centre = async (page) => {
   await drag([[c.x - 40, c.y + 80], [c.x + 40, c.y + 80]], [[c.x + 20, c.y + 20], [c.x + 100, c.y + 20]]);
   const moved = await hash(ph);
   check(moved !== pinched, 'two fingers moving together move the model');
+  const inside = (r, w, h) => r.x >= 0 && r.y >= 0 && r.x + r.width <= w + 1 && r.y + r.height <= h + 1;
+  const menu = ph.locator('#menu');
+  const panel = ph.locator('#panel');
+  const small = await menu.boundingBox();
+  check((await menu.isVisible()) && !(await panel.isVisible()) && small.width < 140 && small.height < 60, 'on a phone the controls fold into one small View button, closed');
+  check((await ph.locator('button:visible').allTextContents()).join('|') === 'Overview|Tower only|Close on block|View', 'and nothing else covers the model');
+  await menu.tap();
+  await wait(200);
+  const open = await panel.boundingBox();
+  check((await panel.isVisible()) && inside(open, 390, 844) && (await menu.getAttribute('aria-expanded')) === 'true', 'the View menu opens with every control, inside the screen');
+  await ph.screenshot({ path: path.join(shots, 'web-page-phone-menu.png') });
+  const flat = await hash(ph);
+  await ph.getByRole('button', { name: 'Top', exact: true }).tap();
+  await wait(1000);
+  check(!(await panel.isVisible()) && (await hash(ph)) !== flat, 'choosing a view closes the menu and moves the camera');
+  await menu.tap();
+  await ph.mouse.click(c.x, c.y);
+  await wait(200);
+  check(!(await panel.isVisible()), 'touching the model closes the menu');
   const bar = await ph.locator('#scenes').boundingBox();
   check(bar.x >= 0 && bar.x + bar.width <= 391, 'the scene buttons fit a phone, scrolling when they have to');
   await ph.getByRole('button', { name: 'Overview', exact: true }).tap();
@@ -268,6 +431,17 @@ const centre = async (page) => {
   await ph.screenshot({ path: path.join(shots, 'web-page-phone-scene.png') });
   check(bad.length === 0, 'no errors on the phone', bad.join(' | '));
   await pctx.close();
+  const lctx = await b.newContext({ locale: 'en-US', viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const lp = await lctx.newPage();
+  await lp.goto(URL_PAGE);
+  await settle(lp);
+  check((await lp.locator('#menu').isVisible()) && !(await lp.locator('#panel').isVisible()), 'held sideways the controls fold into the View button too');
+  await lp.locator('#menu').tap();
+  await wait(200);
+  const sideways = await lp.locator('#panel').boundingBox();
+  check(inside(sideways, 844, 390), 'and its menu fits the short screen');
+  await lp.screenshot({ path: path.join(shots, 'web-page-phone-landscape-menu.png') });
+  await lctx.close();
 }
 
 // ---- straight from disk: no server, a file:// page

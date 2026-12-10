@@ -3322,4 +3322,10 @@ export default {
   "web.page.broken": "此页面无法读取它的模型。",
   "web.page.noGl": "此页面需要 WebGL,而此浏览器或设备不支持。",
   "web.page.credit": "由 SketchCraft 制作",
+  "web.controls": "页面上显示的控件",
+  "web.page.view": "视图",
+  "web.page.views": "标准视图",
+  "web.page.look": "显示",
+  "web.page.section": "剖切",
+  "web.page.sectionPick": "剖切面",
 };

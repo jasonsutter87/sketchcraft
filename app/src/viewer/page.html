@@ -11,9 +11,31 @@
 <body>
 <div id="stage"></div>
 <nav id="scenes" aria-label="{{scenes}}"></nav>
-<div class="tools">
+<div class="tools" id="tools">
+<button type="button" id="menu" class="menu" aria-expanded="false" aria-controls="panel">{{view}}</button>
+<div id="panel">
+<div class="group" role="group" aria-label="{{views}}">
+<button type="button" data-control="iso">{{iso}}</button>
+<button type="button" data-control="top">{{top}}</button>
+<button type="button" data-control="front">{{front}}</button>
+<button type="button" data-control="right">{{right}}</button>
+</div>
+<div class="group" role="group" aria-label="{{look}}">
+<button type="button" data-control="xray" aria-pressed="false">{{xray}}</button>
+<button type="button" data-control="parallel" aria-pressed="false">{{parallel}}</button>
+<button type="button" data-control="shadows" aria-pressed="false">{{shadows}}</button>
+<button type="button" data-control="edges" aria-pressed="false">{{edges}}</button>
+<button type="button" data-control="backEdges" aria-pressed="false">{{backEdges}}</button>
+</div>
+<div class="group" role="group" aria-label="{{sections}}" data-control="sections" hidden>
+<button type="button" id="section" aria-pressed="false">{{sections}}</button>
+<select id="section-pick" aria-label="{{sectionPick}}"></select>
+</div>
+<div class="group">
 <button type="button" id="fit">{{fit}}</button>
 <button type="button" id="spin" aria-pressed="false">{{spin}}</button>
+</div>
+</div>
 </div>
 <p id="notice" role="alert" hidden data-broken="{{broken}}" data-no-gl="{{noGl}}"></p>
 <a class="credit" href="https://trysketchcraft.com" target="_blank" rel="noopener">{{credit}}</a>

@@ -3322,4 +3322,10 @@ export default {
   "web.page.broken": "Trang này không đọc được mô hình của nó.",
   "web.page.noGl": "Trang này cần WebGL mà trình duyệt hoặc thiết bị này không có.",
   "web.page.credit": "Tạo bằng SketchCraft",
+  "web.controls": "Điều khiển trên trang",
+  "web.page.view": "Xem",
+  "web.page.views": "Góc nhìn chuẩn",
+  "web.page.look": "Hiển thị",
+  "web.page.section": "Mặt cắt",
+  "web.page.sectionPick": "Mặt phẳng cắt",
 };
