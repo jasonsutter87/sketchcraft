@@ -78,6 +78,7 @@ const SUITES = [
   ['face-dimensions', 'tools/ui-tests/face-dimensions.mjs', 300],
   ['flipbook', 'tools/ui-tests/flipbook.mjs', 300],
   ['web-page', 'tools/ui-tests/web-page.mjs', 300],
+  ['strip-steady', 'tools/ui-tests/strip-steady.mjs', 120],
   ['copy-along-path', 'tools/ui-tests/copy-along-path.mjs', 300],
   ['animation', 'tools/ui-tests/animation.mjs', 300],
   ['render-video', 'tools/ui-tests/render-video.mjs', 420],

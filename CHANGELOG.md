@@ -53,6 +53,9 @@ What changed in each SketchCraft release, newest first. The format follows
   are at the end of the Tools menu. Desktop and the browser build are unchanged. Refs #508.
 
 ### Fixed
+- **Picking something no longer makes the whole view jump (#601).** In the Classic and Desktop layouts the strip of quick
+  actions above the model wrapped to a second row when a selection filled it, pushing the model (and the axes) down a row.
+  It stays one row now; what doesn't fit scrolls sideways, with the mouse wheel too.
 - **Push/Pull (and Offset, Inset, Follow Me, Wall, Room, Roof) on a face inside a closed component** did nothing, silently.
   It now says which component the face is in and to double-click to open it (Refs #562).
 - **Undo names a plugin by its name** ("from plugin “Cabinets”"), not its id; quitting while a plugin runs keeps its work
@@ -63,7 +66,6 @@ What changed in each SketchCraft release, newest first. The format follows
 - **SketchUp import**: scenes past the shared tag budget are counted in the import report instead of silently dropped
   (Refs #580).
 - Flaky tests: the Blender "Text file busy" test and two browser stories (Refs #583, #474).
-
 - **Phones: a submenu replaces its menu.** Opening File › Plugins (or any submenu) on a phone drew it over the File menu with
   both showing; now only the submenu and its Back row show, upright and sideways. Computers still cascade. Refs #508.
 
