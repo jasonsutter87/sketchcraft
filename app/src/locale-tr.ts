@@ -3320,4 +3320,10 @@ export default {
   "web.page.broken": "Bu sayfa modelini okuyamadı.",
   "web.page.noGl": "Bu sayfa WebGL gerektirir, bu tarayıcıda veya cihazda yok.",
   "web.page.credit": "SketchCraft ile yapıldı",
+  "web.controls": "Sayfadaki denetimler",
+  "web.page.view": "Görünüm",
+  "web.page.views": "Standart görünümler",
+  "web.page.look": "Ekran",
+  "web.page.section": "Kesit",
+  "web.page.sectionPick": "Kesit düzlemi",
 };

@@ -3320,4 +3320,10 @@ export default {
   "web.page.broken": "Questa pagina non è riuscita a leggere il suo modello.",
   "web.page.noGl": "Questa pagina richiede WebGL, che questo browser o dispositivo non ha.",
   "web.page.credit": "Fatto con SketchCraft",
+  "web.controls": "Controlli nella pagina",
+  "web.page.view": "Vista",
+  "web.page.views": "Viste standard",
+  "web.page.look": "Visualizzazione",
+  "web.page.section": "Sezione",
+  "web.page.sectionPick": "Piano di sezione",
 };

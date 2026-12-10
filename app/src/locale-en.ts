@@ -3319,4 +3319,10 @@ export default {
   "web.page.broken": "This page could not read its model.",
   "web.page.noGl": "This page needs WebGL, which this browser or device does not have.",
   "web.page.credit": "Made with SketchCraft",
+  "web.controls": "Controls on the page",
+  "web.page.view": "View",
+  "web.page.views": "Standard views",
+  "web.page.look": "Display",
+  "web.page.section": "Section cut",
+  "web.page.sectionPick": "Section plane",
 };

@@ -55,6 +55,7 @@ mod autodraft;
 mod tags;
 
 pub use command::{Command, Factor};
+pub use sections::cut_answer;
 
 
 

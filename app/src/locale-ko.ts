@@ -3320,4 +3320,10 @@ export default {
   "web.page.broken": "이 페이지는 모델을 읽을 수 없습니다.",
   "web.page.noGl": "이 페이지에는 WebGL이 필요하지만 이 브라우저나 기기에는 없습니다.",
   "web.page.credit": "SketchCraft로 만듦",
+  "web.controls": "페이지에 표시할 컨트롤",
+  "web.page.view": "보기",
+  "web.page.views": "표준 보기",
+  "web.page.look": "표시",
+  "web.page.section": "단면",
+  "web.page.sectionPick": "단면 평면",
 };

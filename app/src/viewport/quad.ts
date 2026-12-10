@@ -2,6 +2,8 @@
 // quad view. One renderer draws all four; each pane keeps its own camera, and the pane under the pointer is the one the
 // tools and the camera controls work in (Viewport.tsx swaps its camera in).
 
+import { VIEW_DIRECTIONS } from "./standardviews";
+
 export type PaneName = "top" | "persp" | "front" | "right";
 
 /** In reading order: top-left, top-right, bottom-left, bottom-right. */
@@ -9,9 +11,9 @@ export const PANES: PaneName[] = ["top", "persp", "front", "right"];
 
 /** Where each flat pane looks from (top: a hair off straight down, so "up" on screen stays +y). */
 export const PANE_DIRS: Record<Exclude<PaneName, "persp">, [number, number, number]> = {
-  top: [0, -0.001, 1],
-  front: [0, -1, 0],
-  right: [1, 0, 0],
+  top: VIEW_DIRECTIONS.top,
+  front: VIEW_DIRECTIONS.front,
+  right: VIEW_DIRECTIONS.right,
 };
 
 export interface Box {

@@ -5,7 +5,7 @@
 //! `app/src/viewer`) and `model.js`, which this module makes: the model's scene as the engine sends it to the viewport
 //! (`scene::viewer_bytes`, drawn triangles and lines already worked out, so the page carries no engine), once for what
 //! the model shows now and once more for each saved scene that shows something else, and a small description of the
-//! page (title, look, saved cameras). `model.js` is a script and not a file the page fetches, so the page also opens
+//! page (title, look, saved cameras, which controls it shows, and the model's section planes with their cuts worked out). `model.js` is a script and not a file the page fetches, so the page also opens
 //! from disk, where browsers refuse a fetch. Nothing here talks to a network: SketchCraft never uploads or hosts.
 
 use crate::model::Model;
@@ -29,13 +29,23 @@ const MAX_ASSET_BYTES: usize = 4 << 20;
 const MAX_SCENE_PICTURES: usize = 12;
 const MAX_TITLE_CHARS: usize = 120;
 const FOV_RANGE: std::ops::RangeInclusive<f64> = 5.0..=120.0;
+/// The most section planes a page carries (each holds its cut's triangles).
+const MAX_SECTIONS: usize = 12;
+/// The most a section's cut may weigh as text: a plane whose cut is bigger is still listed, but without its fills.
+const MAX_CUT_BYTES: usize = 1 << 20;
+/// Decimals a cut's numbers keep: a hundredth of a millimetre, far under what shows.
+const CUT_DECIMALS: f64 = 1e5;
 /// Version of the page's data, for `viewer.js` to refuse what it doesn't know.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 pub const BACKGROUNDS: [&str; 7] = ["sky", "daylight", "default", "grey", "paper", "blueprint", "night"];
 const FACES: [&str; 6] = ["textured", "shaded", "monochrome", "hiddenline", "wireframe", "physical"];
 /// The style flags a page keeps: the look of the model, not anything about editing.
-const FLAGS: [&str; 8] = ["profiles", "sketchy", "extensions", "edges", "shadows", "xray", "vertexColors", "ao"];
+const FLAGS: [&str; 10] = ["profiles", "sketchy", "extensions", "edges", "shadows", "xray", "vertexColors", "ao", "backEdges", "parallel"];
+/// The controls a page can show (the author picks): standard views, the view bar's switches, and the section cuts.
+pub const CONTROLS: [&str; 10] = ["iso", "top", "front", "right", "xray", "parallel", "shadows", "edges", "backEdges", "sections"];
+/// What a page shows when the author chose nothing: the views and the usual switches (back edges is for line work).
+pub const DEFAULT_CONTROLS: [&str; 9] = ["iso", "top", "front", "right", "xray", "parallel", "shadows", "edges", "sections"];
 
 /// What the person chose in the dialog, and the look the window has now.
 #[derive(Default)]
@@ -50,6 +60,8 @@ pub struct Request {
     pub style: Option<Value>,
     /// the window's camera
     pub camera: Option<Value>,
+    /// the controls the page shows (`CONTROLS`); none: `DEFAULT_CONTROLS`
+    pub controls: Option<Vec<String>>,
 }
 
 /// The files of the page, and their sizes.
@@ -97,6 +109,56 @@ fn clean_camera(v: &Value) -> Option<Value> {
     let (eye, target) = (vec3(v.get("eye"))?, vec3(v.get("target"))?);
     let fov = v.get("fov").and_then(Value::as_f64).filter(|f| FOV_RANGE.contains(f)).unwrap_or(40.0);
     (eye != target).then(|| json!({"eye": eye, "target": target, "fov": fov}))
+}
+
+/// The controls to show: the author's choice in the page's order, each once; none given: the default set.
+fn clean_controls(chosen: Option<&[String]>) -> Result<Vec<&'static str>> {
+    let Some(chosen) = chosen else { return Ok(DEFAULT_CONTROLS.to_vec()) };
+    if let Some(bad) = chosen.iter().find(|c| !CONTROLS.contains(&c.as_str())) {
+        bail!("no control {bad:?}: use any of {CONTROLS:?}");
+    }
+    Ok(CONTROLS.into_iter().filter(|c| chosen.iter().any(|x| x == c)).collect())
+}
+
+/// `v` with every number rounded (see `CUT_DECIMALS`), so a cut's thousands of coordinates do not each weigh seventeen digits.
+fn rounded(v: &mut Value) {
+    match v {
+        Value::Number(n) => {
+            if let Some(f) = n.as_f64().filter(|_| n.is_f64()) {
+                *v = json!((f * CUT_DECIMALS).round() / CUT_DECIMALS);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(rounded),
+        Value::Object(o) => o.values_mut().for_each(rounded),
+        _ => {}
+    }
+}
+
+/// The model's section planes for the page, the active one first, each with the cut the app draws on it (fills, hatches,
+/// outlines) worked out here, so the page needs no engine. A plane that is not a plane, or has nothing to cut, is left out
+/// or listed without fills. `on`: the model had a section cutting.
+fn sections(model: &Model) -> (Vec<Value>, bool) {
+    let mut planes: Vec<&crate::model::SectionPlane> = model.sections.iter().filter(|s| s.origin.iter().chain(&s.normal).all(|x| x.is_finite()) && s.normal.iter().any(|&x| x != 0.0)).collect();
+    planes.sort_by_key(|s| model.active_section != Some(s.id));
+    let list = planes
+        .into_iter()
+        .take(MAX_SECTIONS)
+        .map(|s| {
+            let cut = model
+                .section_styled(s.origin.into(), s.normal.into(), &model.drafting)
+                .ok()
+                .map(|c| {
+                    let mut a = crate::commands::cut_answer(&c, &model.drafting);
+                    // what the page does not draw: which part each fill belongs to
+                    a.as_object_mut().map(|o| o.remove("fillOwners"));
+                    rounded(&mut a);
+                    a
+                })
+                .filter(|a| a.to_string().len() <= MAX_CUT_BYTES);
+            json!({"name": clean_title(&s.name), "origin": s.origin, "normal": s.normal, "cut": cut})
+        })
+        .collect();
+    (list, model.active_section.is_some_and(|id| model.sections.iter().any(|s| s.id == id)))
 }
 
 /// A title for the tab: no control characters, not too long.
@@ -195,6 +257,8 @@ pub fn build(model: &Model, req: &Request, files: &[(String, String)]) -> Result
         None | Some("") => None,
         Some(name) => Some(scenes.iter().position(|s| s["name"] == json!(clean_title(name))).ok_or_else(|| anyhow::anyhow!("the model has no scene named {name:?}"))?),
     };
+    let controls = clean_controls(req.controls.as_deref())?;
+    let (sections, sections_on) = sections(model);
     let b64 = base64::engine::general_purpose::STANDARD;
     let data = json!({
         "format": FORMAT,
@@ -204,6 +268,9 @@ pub fn build(model: &Model, req: &Request, files: &[(String, String)]) -> Result
         "style": req.style.as_ref().map(clean_style).unwrap_or_else(|| json!({})),
         "camera": req.camera.as_ref().and_then(clean_camera),
         "start": start,
+        "controls": controls,
+        "sections": sections,
+        "sectionsOn": sections_on,
         "scenes": scenes,
         "pictures": pictures.iter().map(|p| b64.encode(p)).collect::<Vec<_>>(),
     });

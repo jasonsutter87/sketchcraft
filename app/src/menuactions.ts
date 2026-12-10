@@ -7,6 +7,7 @@ import { BACKGROUNDS, EXPORT_FORMATS, FACE_STYLES, LAYOUTS } from "./menumodel";
 import { WORKSPACES, type Layout } from "./workspace";
 import { WHEEL_MODES, type WheelMode } from "./viewport/wheel";
 import { liveAvailable } from "./viewport/live";
+import type { StandardView } from "./viewport/standardviews";
 
 export interface MenuAction {
   run: () => void;
@@ -79,7 +80,7 @@ export interface MenuCtx {
   };
   // the camera and the view
   tool: (t: Tool) => void;
-  view: (name: "iso" | "top" | "front" | "right" | "back" | "left") => void;
+  view: (name: StandardView) => void;
   fit: () => void;
   previousView: () => void;
   nextView: () => void;

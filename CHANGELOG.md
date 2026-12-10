@@ -12,6 +12,9 @@ What changed in each SketchCraft release, newest first. The format follows
   auto-rotate of your choice, and a page title from the model name. Put it on any static host (Netlify Drop, GitHub Pages) and
   share the link. It opens straight from disk too. SketchCraft never uploads or hosts anything, the page loads only its own
   files, and the model carries nothing about where it came from.
+  The page also has view controls, which you pick in the export dialog (Refs #641): Iso, Top, Front and Right with a smooth
+  camera move, X-ray, Parallel, Shadows, Edges and Back edges, and the model's saved section planes with their cut fills, on or
+  off and which one when there are several (view only: no planes can be moved or added). On a phone they fold into one View menu.
 
 ## [0.3.17] - 2026-12-07
 

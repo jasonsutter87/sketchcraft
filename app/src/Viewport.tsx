@@ -27,8 +27,9 @@ import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { edgePens, PX_PER_MM } from "./viewport/linepens";
-import { hatchMaterial, shaderCan, type CapHatch } from "./viewport/hatchshader";
+import { edgePens } from "./viewport/linepens";
+import { isAxisView, VIEW_DIRECTIONS, type StandardView } from "./viewport/standardviews";
+import { sectionCap, type CutAnswer } from "./viewport/sectioncap";
 import { cleanLabel, type PreviewLine } from "./pluginclean";
 import { spliceList } from "./scenedelta";
 import { expansions, instancedBounds, instancedIds, instancedTriangles, restView } from "./instanced";
@@ -56,7 +57,7 @@ import { FACE_OFFSET, FACE_OFFSET_UNDER_PICTURES, PICTURE_OFFSET } from "./viewp
 import { FIT_RADIUS_FLOOR, MAX_PERSPECTIVE_NEAR, MIN_ZOOM_DISTANCE, fitDistance, fitRadius, perspectiveNear } from "./viewport/fit";
 import { makeLights, shadowCatcher, aimShadowCamera, groundGrid, studioEnvironment } from "./viewport/lightrig";
 import { makeFigure, turnToCamera } from "./viewport/figures";
-import { styledEdges, averagedNormals, smoothNormals, cornerColors } from "./viewport/edges";
+import { backEdgeLines, styledEdges, averagedNormals, smoothNormals, cornerColors } from "./viewport/edges";
 import { adoptPainted, checkerTexture, forgetPainted, profileMaterial, pbrMaterial, setGpuMaxTexture, textureFor, beginTextures, trimTextures } from "./viewport/materials";
 import { DEFAULT_TPAINT, decodePixels, Painter, sampleRgba, stroke3DCommand, trisOf, uvAt } from "./texturepaint";
 import { UP, r4, r6, MIN_LEN, arr, circleThrough, bulgeThrough, basis, arcPoints, offsetOutline } from "./viewport/geometry";
@@ -1452,93 +1453,12 @@ export default function Viewport(props: Props) {
       void exec({ cmd: "section", origin: [o.x, o.y, o.z], normal: [plane.normal.x, plane.normal.y, plane.normal.z] }).then((r) => {
         const T2 = t.current;
         if (!r.ok || !T2 || ticket !== sectionTicket.current) return;
-        const fill = r.fill as number[];
-        const lines = r.lines as number[];
-        // nudge toward the viewer side so the cap isn't clipped away
-        const lift = plane.normal.clone().multiplyScalar(0.002);
-        const shift = (a: number[]) => a.map((v, i) => v + [lift.x, lift.y, lift.z][i % 3]);
-        // the cap's fills sit a little behind in depth, so its hatch lines and outlines (in the same plane) draw over
-        // them from whichever side the cut is seen
-        const capBehind = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 };
-        if (fill.length) {
-          const g = new THREE.BufferGeometry();
-          g.setAttribute("position", new THREE.Float32BufferAttribute(shift(fill), 3));
-          const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x3a3d4a, side: THREE.DoubleSide, ...capBehind }));
-          m.userData.sectionFill = true;
-          T2.model.add(m);
-        }
-        // a tag's hatch, drawn by the hatch shader: paper white with the pattern's lines at the hatch's weight
-        for (const h of (r.hatches as CapHatch[] | undefined) ?? []) {
-          if (!h.fill.length || !shaderCan(h.families)) continue;
-          const g = new THREE.BufferGeometry();
-          g.setAttribute("position", new THREE.Float32BufferAttribute(shift(h.fill), 3));
-          const m = new THREE.Mesh(g, hatchMaterial(h, null));
-          m.userData.sectionFill = true;
-          m.userData.sectionHatchFill = true;
-          m.userData.sectionHatch = h.tag;
-          m.userData.hatchShader = true;
-          T2.model.add(m);
-        }
-        // (a pattern the shader can't take comes as lines: its cut walls on paper-white, the lines in the hatch colour)
-        const paper = (r.hatchFill as number[] | undefined) ?? [];
-        if (paper.length) {
-          const g = new THREE.BufferGeometry();
-          g.setAttribute("position", new THREE.Float32BufferAttribute(shift(paper), 3));
-          const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xf6f5f0, side: THREE.DoubleSide, ...capBehind }));
-          m.userData.sectionFill = true;
-          m.userData.sectionHatchFill = true;
-          T2.model.add(m);
-        }
-        // a tag's own solid colour (a tag whose cut fill is none sends nothing: the cut stays open, outlined)
-        for (const sf of (r.solid as { tag: string; color: string; fill: number[] }[] | undefined) ?? []) {
-          if (!sf.fill.length) continue;
-          const g = new THREE.BufferGeometry();
-          g.setAttribute("position", new THREE.Float32BufferAttribute(shift(sf.fill), 3));
-          const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color(sf.color), side: THREE.DoubleSide, ...capBehind }));
-          m.userData.sectionFill = true;
-          m.userData.sectionSolid = sf.tag;
-          T2.model.add(m);
-        }
-        // a tag's own cut outline: its weight as a thick line (paper mm to px, as the edges' pens)
         const el = T2.renderer.domElement;
-        for (const ol of (r.outlines as { tag: string; weight_mm: number; color: string; lines: number[] }[] | undefined) ?? []) {
-          if (!ol.lines.length) continue;
-          const lift3 = plane.normal.clone().multiplyScalar(0.002);
-          const lg = new LineSegmentsGeometry();
-          lg.setPositions(ol.lines.map((v, i) => v + [lift3.x, lift3.y, lift3.z][i % 3]));
-          const lm = new LineMaterial({ color: new THREE.Color(ol.color), linewidth: Math.max(1, ol.weight_mm * PX_PER_MM), worldUnits: false });
-          lm.resolution.set(el.clientWidth, el.clientHeight);
-          const ls = new LineSegments2(lg, lm);
-          ls.userData.sectionOutline = ol.tag;
-          ls.userData.pen = true;
-          // a wide line is a mesh of quads: AO's depth pass would draw its bare quad at the origin, a black square (#514)
-          skipAO(ls);
-          T2.model.add(ls);
-        }
-        const lift2 = plane.normal.clone().multiplyScalar(0.002);
-        for (const h of (r.hatch as { tag: string; color: string; lines: number[] }[] | undefined) ?? []) {
-          if (!h.lines.length) continue;
-          const g = new THREE.BufferGeometry();
-          g.setAttribute("position", new THREE.Float32BufferAttribute(h.lines.map((v, i) => v + [lift2.x, lift2.y, lift2.z][i % 3]), 3));
-          const ls = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: new THREE.Color(h.color || "#1a1a1f") }));
-          ls.userData.sectionHatch = h.tag;
-          T2.model.add(ls);
-        }
-        if (lines.length) {
-          const g = new THREE.BufferGeometry();
-          g.setAttribute("position", new THREE.Float32BufferAttribute(shift(lines), 3));
-          T2.model.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x0b0c10 })));
-        }
+        for (const o of sectionCap(r as CutAnswer, plane, { width: el.clientWidth, height: el.clientHeight })) T2.model.add(o);
       });
     }
     if (live.current.styles.backEdges && !xray && edgeSegs.length) {
-      // the same edges again, dashed and drawn through faces
-      const bg = new THREE.BufferGeometry();
-      bg.setAttribute("position", new THREE.Float32BufferAttribute(edgeSegs, 3));
-      const back = new THREE.LineSegments(bg, new THREE.LineDashedMaterial({ color: 0x7a7f94, dashSize: 0.12, gapSize: 0.09, depthTest: false, depthWrite: false, transparent: true, opacity: 0.55, clippingPlanes: clip }));
-      back.computeLineDistances();
-      back.renderOrder = 5; // after the faces, so they show through
-      T.model.add(back);
+      T.model.add(backEdgeLines(edgeSegs, clip));
     }
     if (xray && s.softEdges.length) {
       const sg = new THREE.BufferGeometry();
@@ -2692,14 +2612,13 @@ export default function Viewport(props: Props) {
     if (T.camera === T.ortho) syncOrtho(true);
   }
 
-  function view(name: "iso" | "top" | "front" | "right" | "back" | "left") {
+  function view(name: StandardView) {
     const T = t.current!;
     setFov(40);
     // Top, Front, Right...: straight along an axis, in parallel projection (zooming in perspective slides the eye
     // sideways, and tall parts lean as if the model turned, #232); orbiting away goes back to perspective
-    const flat = name !== "iso";
-    const dirs: Record<string, Vec3> = { iso: [1, -1.35, 0.95], top: [0, -0.001, 1], front: [0, -1, 0], back: [0, 1, 0], right: [1, 0, 0], left: [-1, 0, 0] };
-    const d = V(dirs[name]).normalize();
+    const flat = isAxisView(name);
+    const d = V(VIEW_DIRECTIONS[name]).normalize();
     const dist = T.camera.position.distanceTo(T.controls.target);
     // leave parallel first (if it was switched on for an earlier view), so the camera below is the one shown
     if (!flat && (autoParallel.current || (quad.current.on && T.camera === T.ortho))) {

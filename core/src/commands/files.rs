@@ -78,8 +78,8 @@ impl Engine {
                 v
             }
             Command::ExportGlb { path, only } => json!({"path": path, "triangles": export::write_glb_only(&self.model, &path, &only)?}),
-            Command::ExportWeb { path, title, background, auto_rotate, start, style, camera, assets, dry_run } => {
-                let req = crate::webexport::Request { title: title.unwrap_or_default(), background, auto_rotate, start, style, camera };
+            Command::ExportWeb { path, title, background, auto_rotate, start, style, camera, controls, assets, dry_run } => {
+                let req = crate::webexport::Request { title: title.unwrap_or_default(), background, auto_rotate, start, style, camera, controls };
                 let assets: Vec<(String, String)> = assets.into_iter().map(|a| (a.name, a.data)).collect();
                 let page = crate::webexport::build(&self.model, &req, &assets)?;
                 if !dry_run {
