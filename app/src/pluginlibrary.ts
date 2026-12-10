@@ -30,6 +30,8 @@ export interface LibEntry {
   builtin: boolean;
   /** a newer version than the installed one */
   update: boolean;
+  /** the installed copy came from the library (only those are offered updates by the daily check) */
+  fromLibrary: boolean;
   /** this app can run it */
   fits: boolean;
   /** why it can't, when it can't (it needs a newer SketchCraft) */
@@ -72,6 +74,7 @@ export function cleanEntry(v: Record<string, unknown>): LibEntry | null {
     installed: v.installed == null ? null : cleanLabel(v.installed, 30),
     builtin: v.builtin === true,
     update: v.update === true,
+    fromLibrary: v.from_library === true,
     fits: v.fits !== false,
     why: v.why == null ? null : cleanLabel(v.why, 200),
     newHosts: strings(v.new_hosts, 20, 120),
@@ -139,13 +142,14 @@ export interface InstallSteps {
   t: (key: string) => string;
 }
 
-/** Install (or update) a library plugin: preview, ask when it should, install, and check it is what was previewed. */
-export async function installEntry(e: LibEntry, s: InstallSteps): Promise<boolean> {
+/** Install (or update) a library plugin: preview, ask when it should, install, and check it is what was previewed.
+ *  `auto`: an update the person turned on automatic updates for (it adds no hosts, checked by the caller): no question. */
+export async function installEntry(e: LibEntry, s: InstallSteps, opts: { auto?: boolean } = {}): Promise<boolean> {
   const replace = e.installed != null;
   const cant = (error: unknown) => s.t("plugins.cantInstall").replace("{name}", () => e.name).replace("{error}", () => cleanLabel(error, 300));
   const look = await exec({ cmd: "plugin_library_install", id: e.id, preview: true, replace });
   if (!look.ok) return (s.toast(cant(look.error), true), false);
-  if (needsAsking(e) && !(await s.ask(e, look))) return false;
+  if (!(opts.auto && e.newHosts.length === 0) && needsAsking(e) && !(await s.ask(e, look))) return false;
   const r = await exec({ cmd: "plugin_library_install", id: e.id, replace });
   if (!r.ok) return (s.toast(cant(r.error), true), false);
   // what was shown must be what was installed

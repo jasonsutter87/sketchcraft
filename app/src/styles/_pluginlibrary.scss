@@ -502,6 +502,32 @@
   }
 }
 
+.lib-update-row {
+  flex-wrap: wrap;
+}
+
+.lib-update-what {
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lib-too-new {
+  margin: 0 0 8px;
+}
+
+/* Check for updates, and the two switches */
+.lib-check {
+  @include row(12px);
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+
+  label {
+    @include inline-row(6px);
+  }
+}
+
 /* the question before installing a Community plugin */
 .lib-dim {
   @include grid-center;
