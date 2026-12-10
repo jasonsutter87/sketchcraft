@@ -73,6 +73,7 @@ export const MENUS: Menu[] = [
           act("file.exporttexture", "menu.exportTexture"),
           act("file.export.tour", "menu.tour"),
           act("file.export.flipbook", "menu.flipbook"),
+          act("file.export.web", "menu.webPage"),
           act("file.export.section.svg", "menu.svgSection"),
           act("file.export.section.dxf", "menu.dxfSection"),
         ],

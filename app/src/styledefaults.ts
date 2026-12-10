@@ -34,8 +34,8 @@ export const PRESET_NAME_KEY: Record<string, string> = { Classic: "style.preset.
 
 export const STYLE_KEY = "sketchcraft.style";
 
-const FACES = ["textured", "shaded", "monochrome", "hiddenline", "wireframe", "physical"];
-const BACKGROUNDS = ["sky", "daylight", "default", "grey", "paper", "blueprint", "night"];
+export const FACES = ["textured", "shaded", "monochrome", "hiddenline", "wireframe", "physical"];
+export const BACKGROUNDS = ["sky", "daylight", "default", "grey", "paper", "blueprint", "night"];
 const FLAGS = ["profiles", "sketchy", "extensions", "ao", "edges", "lineWeights"] as const;
 
 /** The look a user chose, read back from storage text: only known, well-formed keys survive. */

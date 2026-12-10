@@ -137,3 +137,21 @@ export function checkerTexture(): THREE.Texture {
   }
   return checker;
 }
+
+/**
+ * The physically based face material: roughness and metalness come per triangle (the `pbr` attribute), and a glowing face
+ * shines on its own (`emit`, when `glows`). `common` is what every face material of a scene shares.
+ */
+export function pbrMaterial(common: THREE.MeshStandardMaterialParameters, glows: boolean): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ ...common, vertexColors: true, envMapIntensity: 1 });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 pbr;\nvarying vec2 vPbr;" + (glows ? "\nattribute float emit;\nvarying float vEmit;" : "")).replace("#include <begin_vertex>", "#include <begin_vertex>\nvPbr = pbr;" + (glows ? "\nvEmit = emit;" : ""));
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vPbr;" + (glows ? "\nvarying float vEmit;" : ""))
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = max(vPbr.x, 0.04);")
+      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vPbr.y;");
+    if (glows) sh.fragmentShader = sh.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vEmit;");
+  };
+  m.customProgramCacheKey = () => (glows ? "glow" : "plain");
+  return m;
+}

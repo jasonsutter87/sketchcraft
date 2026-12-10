@@ -76,6 +76,7 @@ const SUITES = [
   ['closed-component-hint', 'tools/ui-tests/closed-component-hint.mjs', 300],
   ['face-dimensions', 'tools/ui-tests/face-dimensions.mjs', 300],
   ['flipbook', 'tools/ui-tests/flipbook.mjs', 300],
+  ['web-page', 'tools/ui-tests/web-page.mjs', 300],
   ['copy-along-path', 'tools/ui-tests/copy-along-path.mjs', 300],
   ['animation', 'tools/ui-tests/animation.mjs', 300],
   ['render-video', 'tools/ui-tests/render-video.mjs', 420],

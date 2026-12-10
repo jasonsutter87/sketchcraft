@@ -110,6 +110,7 @@ import { ErrorBoundary } from "./boundary";
 import { PhotoModeler } from "./photomodel";
 import { RefImageDialog } from "./refimage";
 import { FlipbookBar, FlipbookExportDialog } from "./flipbookbar";
+import { WebExportDialog } from "./webexportdialog";
 import { Text3dDialog } from "./text3d";
 import { ProjectionPanel } from "./projectionpanel";
 import { VertexPaintPanel } from "./vertexpaintpanel";
@@ -293,6 +294,7 @@ function ModelingApp() {
   const [showPhotoModel, setShowPhotoModel] = useState(false);
   const [showRef, setShowRef] = useState(false);
   const [showFlipExport, setShowFlipExport] = useState(false);
+  const [showWebExport, setShowWebExport] = useState(false);
   const liveLinkRef = useRef<LiveLink | null>(null);
   const [showText3d, setShowText3d] = useState(false);
   // Live link (#299): the model re-exported for a renderer after changes settle (desktop app only)
@@ -1419,6 +1421,7 @@ function ModelingApp() {
       exportTexture: askExportTexture,
       tour: file.animation,
       flipbook: () => setShowFlipExport(true),
+      webPage: () => setShowWebExport(true),
       blueprint: file.blueprint,
       report: file.report,
     },
@@ -2516,6 +2519,7 @@ function ModelingApp() {
           />
         )}
         {showText3d && scene && <Text3dDialog scene={scene} run={run} camera={() => api.current!.camera()} onClose={() => setShowText3d(false)} onToast={say} />}
+        {showWebExport && scene && <WebExportDialog scene={scene} styles={styles} camera={() => ({ ...api.current!.camera() })} base={modelBase(currentFile)} onClose={() => setShowWebExport(false)} onToast={say} />}
         {showFlipExport && scene && <FlipbookExportDialog scene={scene} camera={() => ({ ...api.current!.camera() })} base={modelBase(currentFile)} onClose={() => setShowFlipExport(false)} onToast={say} />}
         {showRef && scene && <RefImageDialog scene={scene} run={run} onClose={() => setShowRef(false)} onToast={say} />}
         {showPhotoModel && scene && <PhotoModeler scene={scene} run={run} onClose={() => setShowPhotoModel(false)} onToast={say} />}
