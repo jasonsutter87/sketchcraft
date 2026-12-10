@@ -53,7 +53,7 @@ describe("reading the page's data", () => {
     expect(readPage(page({ controls: ["xray", "top", "xray", "<img>", 3, "sections"] })).controls).toEqual(["top", "xray", "sections"]);
     expect(readPage(page({ controls: "iso" })).controls).toEqual([]);
     expect(readPage(page()).controls).toEqual([]);
-    expect(DEFAULT_PAGE_CONTROLS).toEqual(["iso", "top", "front", "right", "xray", "parallel", "shadows", "edges", "sections"]);
+    expect(DEFAULT_PAGE_CONTROLS).toEqual(["iso", "top", "front", "right", "plan", "xray", "parallel", "shadows", "edges", "sections"]);
     // every control has a name in the dialog and on the page
     for (const c of PAGE_CONTROLS) expect(Object.values(PAGE_WORDS)).toContain(CONTROL_LABELS[c]);
   });
@@ -66,6 +66,16 @@ describe("reading the page's data", () => {
     expect(p.sections[0].cut?.fill).toHaveLength(9);
     expect(p.sections[1].cut).toBeNull();
     expect(readPage(page({ sectionsOn: true })).sectionsOn).toBe(false);
+  });
+
+  it("reads each floor's plan, lowest first, and drops one with no height or no direction", () => {
+    const cut = { fill: [0, 0, 1, 1, 0, 1, 0, 1, 1] };
+    const p = readPage(page({ plans: [{ level: 0, origin: [0, 0, 1.22], normal: [0, 0, -1], cut }, { level: "3", origin: [0, 0, 4.22], normal: [0, 0, -1] }, { level: 3, origin: [0, 0, 4.22], normal: [0, 0, 0] }, { level: 3, origin: [0, 0, 4.22], normal: [0, 0, -1], cut: null }] }));
+    expect(p.plans.map((x) => x.level)).toEqual([0, 3]);
+    expect(p.plans[0].cut?.fill).toHaveLength(9);
+    expect(p.plans[1].cut).toBeNull();
+    expect(readPage(page()).plans).toEqual([]);
+    expect(readPage(page({ plans: new Array(20).fill({ level: 0, origin: [0, 0, 1], normal: [0, 0, -1] }) })).plans).toHaveLength(12);
   });
 
   it("checks every number and colour of a cut as untrusted", () => {

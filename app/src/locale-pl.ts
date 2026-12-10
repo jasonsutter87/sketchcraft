@@ -3328,4 +3328,6 @@ export default {
   "web.page.look": "Wyświetlanie",
   "web.page.section": "Przekrój",
   "web.page.sectionPick": "Płaszczyzna przekroju",
+  "web.page.plan": "Rzut",
+  "web.page.floors": "Kondygnacje",
 };

@@ -3328,4 +3328,6 @@ export default {
   "web.page.look": "Visualizzazione",
   "web.page.section": "Sezione",
   "web.page.sectionPick": "Piano di sezione",
+  "web.page.plan": "Pianta",
+  "web.page.floors": "Piani",
 };

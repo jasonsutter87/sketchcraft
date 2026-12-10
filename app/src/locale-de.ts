@@ -3328,4 +3328,6 @@ export default {
   "web.page.look": "Darstellung",
   "web.page.section": "Schnitt",
   "web.page.sectionPick": "Schnittebene",
+  "web.page.plan": "Grundriss",
+  "web.page.floors": "Geschosse",
 };

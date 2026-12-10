@@ -18,7 +18,7 @@ export interface PageCamera {
 export type PageStyle = Partial<Pick<Styles, "face" | "background" | "profiles" | "sketchy" | "extensions" | "edges" | "shadows" | "xray" | "vertexColors" | "ao" | "backEdges" | "parallel">>;
 
 /** The controls a page can show, in the order it shows them (core/src/webexport.rs `CONTROLS`). */
-export const PAGE_CONTROLS = ["iso", "top", "front", "right", "xray", "parallel", "shadows", "edges", "backEdges", "sections"] as const;
+export const PAGE_CONTROLS = ["iso", "top", "front", "right", "plan", "xray", "parallel", "shadows", "edges", "backEdges", "sections"] as const;
 export type PageControl = (typeof PAGE_CONTROLS)[number];
 /** What a page shows when the author chose nothing (webexport.rs `DEFAULT_CONTROLS`): back edges are for line work. */
 export const DEFAULT_PAGE_CONTROLS: readonly PageControl[] = PAGE_CONTROLS.filter((c) => c !== "backEdges");
@@ -29,6 +29,14 @@ export const SWITCH_CONTROLS = ["xray", "parallel", "shadows", "edges", "backEdg
 /** A section plane the model saved, and the cut the app draws on it (null: too big to carry, or nothing there) */
 export interface PageSection {
   name: string;
+  origin: Vec3;
+  normal: Vec3;
+  cut: CutAnswer | null;
+}
+/** A floor's plan: the level plane a little above it (keeping what is below) and its cut, as the Floors panel draws it */
+export interface PagePlan {
+  /** the height of the floor */
+  level: number;
   origin: Vec3;
   normal: Vec3;
   cut: CutAnswer | null;
@@ -57,6 +65,8 @@ export interface PageData {
   sections: PageSection[];
   /** the model was saved with a section cutting: the page opens cut */
   sectionsOn: boolean;
+  /** each floor's plan, lowest first */
+  plans: PagePlan[];
 }
 
 const FLAGS = ["profiles", "sketchy", "extensions", "edges", "shadows", "xray", "vertexColors", "ao", "backEdges", "parallel"] as const;
@@ -67,6 +77,8 @@ const DEFAULT_FOV = 40;
 const MAX_SCENES = 500;
 const MAX_PICTURES = 64;
 const MAX_SECTIONS = 12;
+/** the most floors a page carries a plan of (webexport.rs `MAX_PLANS`) */
+const MAX_PLANS = 12;
 /** the most hatch families and dashes, as the shader takes them (viewport/hatchshader.ts) */
 const MAX_FAMILIES = 16;
 const MAX_DASHES = 16;
@@ -119,6 +131,13 @@ function readSection(v: unknown): PageSection | null {
   return origin && normal && (normal[0] || normal[1] || normal[2]) ? { name: v.name, origin, normal, cut: readCut(v.cut) } : null;
 }
 
+function readPlan(v: unknown): PagePlan | null {
+  if (!isObject(v) || !finite(v.level)) return null;
+  const origin = vec3(v.origin);
+  const normal = vec3(v.normal);
+  return origin && normal && (normal[0] || normal[1] || normal[2]) ? { level: v.level, origin, normal, cut: readCut(v.cut) } : null;
+}
+
 export function readCamera(v: unknown): PageCamera | null {
   if (!isObject(v)) return null;
   const eye = vec3(v.eye);
@@ -161,7 +180,8 @@ export function readPage(raw: unknown): PageData {
   const start = Number.isInteger(raw.start) && (raw.start as number) >= 0 && (raw.start as number) < scenes.length ? (raw.start as number) : null;
   const controls = PAGE_CONTROLS.filter((c) => Array.isArray(raw.controls) && raw.controls.includes(c));
   const sections = listOf(raw.sections, readSection).slice(0, MAX_SECTIONS);
-  return { title: typeof raw.title === "string" ? raw.title : "", background, autoRotate: raw.autoRotate === true, style: readStyle(raw.style), camera: readCamera(raw.camera), start, scenes, pictures, controls, sections, sectionsOn: raw.sectionsOn === true && sections.length > 0 };
+  const plans = listOf(raw.plans, readPlan).slice(0, MAX_PLANS);
+  return { title: typeof raw.title === "string" ? raw.title : "", background, autoRotate: raw.autoRotate === true, style: readStyle(raw.style), camera: readCamera(raw.camera), start, scenes, pictures, controls, sections, sectionsOn: raw.sectionsOn === true && sections.length > 0, plans };
 }
 
 /** Base64 text as the bytes it stands for. */

@@ -3328,4 +3328,6 @@ export default {
   "web.page.look": "Weergaveopties",
   "web.page.section": "Doorsnede",
   "web.page.sectionPick": "Snijvlak",
+  "web.page.plan": "Plattegrond",
+  "web.page.floors": "Verdiepingen",
 };

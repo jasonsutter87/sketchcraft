@@ -3328,4 +3328,6 @@ export default {
   "web.page.look": "Affichage",
   "web.page.section": "Coupe",
   "web.page.sectionPick": "Plan de coupe",
+  "web.page.plan": "Plan",
+  "web.page.floors": "Niveaux",
 };

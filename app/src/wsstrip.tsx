@@ -3,7 +3,8 @@
 // and rendering for Previz. It says what to select when nothing fits yet.
 
 import { useEffect, useState } from "react";
-import { FLOOR_NAMES, useLevels } from "./floorspanel";
+import { useLevels } from "./floorspanel";
+import { FLOOR_NAMES } from "./floornames";
 import { ask } from "./ask";
 import { useLocale } from "./locale";
 import { type Reply, type Scene } from "./engine";

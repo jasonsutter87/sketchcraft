@@ -1,8 +1,8 @@
 // The page File > Export > Web page writes: the model, drawn and moved around, and nothing that edits it. No React, no
 // engine: `model.js` holds the scenes the engine already worked out (core/src/webexport.rs), read with the app's own decoder.
 // Mouse: drag turns, right-drag or Shift-drag moves, wheel zooms. Touch: one finger turns, two fingers move and pinch.
-// Controls the author chose: standard views, X-ray / Parallel / Shadows / Edges / Back edges, and the model's saved section
-// planes (on or off, which one). All of them only change how the model is looked at, never the model.
+// Controls the author chose: standard views, each floor's plan (cut a little above the floor, looked at from the top), X-ray /
+// Parallel / Shadows / Edges / Back edges, and the model's saved section planes (on or off, which one). All of them only change how the model is looked at, never the model.
 import "./viewer.scss";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -12,7 +12,7 @@ import { BACKGROUNDS, hasSky, skyDome, tintSky } from "../viewport/colors";
 import { FIT_RADIUS_FLOOR, fitDistance, fitRadius, MAX_PERSPECTIVE_NEAR, MIN_ZOOM_DISTANCE, perspectiveNear } from "../viewport/fit";
 import { turnToCamera } from "../viewport/figures";
 import { aimSun, groundGrid, HEMI_INTENSITY, makeLights, shadowCatcher, studioEnvironment } from "../viewport/lightrig";
-import { sectionCap } from "../viewport/sectioncap";
+import { sectionCap, type CutAnswer } from "../viewport/sectioncap";
 import { isAxisView, VIEW_DIRECTIONS, type StandardView } from "../viewport/standardviews";
 import { buildScene, type Built } from "./build";
 import { bytesOf, PAGE_GLOBAL, readPage, styleOf, SWITCH_CONTROLS, VIEW_CONTROLS, type PageCamera, type PageControl, type PageData, type PageScene, type PageSection, type PageStyle } from "./page";
@@ -105,6 +105,8 @@ function start() {
   let override: PageStyle = {};
   let sectionOn = page.sectionsOn;
   let sectionAt = 0;
+  /** the floor whose plan is shown (null: no plan); a plan and a section cut are never on together */
+  let planAt: number | null = null;
   /** the planes the model is cut by now: the very array the materials hold, so a section can come and go without building the model again */
   const clip: THREE.Plane[] = [];
   /** Parallel was switched on by a view that looks along an axis (so Iso may switch it off again) */
@@ -146,12 +148,19 @@ function start() {
   /** Where the camera stands now, as the perspective camera would stand to show the same (a zoomed parallel view is closer). */
   const poseNow = (): Pose => ({ target: controls.target.clone(), position: controls.target.clone().add(camera.position.clone().sub(controls.target).divideScalar(camera === ortho ? Math.max(ortho.zoom, 1e-3) : 1)) });
 
-  const modelBox = () => (built && !built.box.isEmpty() ? built.box : new THREE.Box3(new THREE.Vector3(-5, -5, 0), new THREE.Vector3(5, 5, 3)));
+  /** the box views and Fit frame: the model's, or only what a floor's plan keeps of it (the storeys above are cut away) */
+  const modelBox = () => {
+    const box = built && !built.box.isEmpty() ? built.box.clone() : new THREE.Box3(new THREE.Vector3(-5, -5, 0), new THREE.Vector3(5, 5, 3));
+    const plan = planAt == null ? null : page.plans[planAt];
+    if (plan) box.max.z = Math.max(box.min.z, Math.min(box.max.z, plan.origin[2]));
+    return box;
+  };
   const fit = () => {
     if (!built || built.box.isEmpty()) return;
-    const dist = fitDistance(fitRadius(built.box.getSize(new THREE.Vector3())), persp.fov);
+    const box = modelBox();
+    const dist = fitDistance(fitRadius(box.getSize(new THREE.Vector3())), persp.fov);
     const dir = poseNow().position.sub(controls.target).normalize();
-    const target = built.box.getCenter(new THREE.Vector3());
+    const target = box.getCenter(new THREE.Vector3());
     place({ target, position: target.clone().addScaledVector(dir, dist) });
   };
   const goTo = (c: PageCamera | null) => {
@@ -196,12 +205,15 @@ function start() {
   };
 
   // ---- the model, in the look and the cut now
-  /** the planes the model is cut by: the saved section the person chose, or else the scene's own cut */
-  const cutNow = (): { plane: THREE.Plane; section: PageSection | null } | null => {
+  /** the plane the model is cut by, and its cut when the page carries one: a floor's plan, the saved section the person
+   * chose, or else the scene's own cut */
+  const cutNow = (): { plane: THREE.Plane; cut: CutAnswer | null } | null => {
+    const plan = planAt == null ? null : page.plans[planAt];
+    if (plan) return { plane: toPlane(plan), cut: plan.cut };
     const section = sectionOn ? page.sections[sectionAt] : null;
-    if (section) return { plane: toPlane(section), section };
+    if (section) return { plane: toPlane(section), cut: section.cut };
     const own = sceneNow()?.section;
-    return own ? { plane: toPlane(own), section: null } : null;
+    return own ? { plane: toPlane(own), cut: null } : null;
   };
   const clearCaps = () => {
     for (const o of caps.children.splice(0)) {
@@ -218,7 +230,7 @@ function start() {
     clearCaps();
     if (!cut) return;
     clip.push(cut.plane);
-    if (cut.section?.cut) caps.add(...sectionCap(cut.section.cut, cut.plane, { width: stage.clientWidth, height: stage.clientHeight }));
+    if (cut.cut) caps.add(...sectionCap(cut.cut, cut.plane, { width: stage.clientWidth, height: stage.clientHeight }));
   };
 
   /** (Re)draw the model in the look now: the scene and the switches over it. The camera stays where it is. */
@@ -255,6 +267,7 @@ function start() {
     sceneIndex = index;
     override = {};
     autoParallel = false;
+    planAt = null;
     const own = sceneNow()?.section;
     // a scene cut by one of the saved planes shows that one, so its section can be turned off and changed like any other
     const same = own ? page.sections.findIndex((s) => planesMatch(s, own)) : -1;
@@ -282,23 +295,39 @@ function start() {
   const menu = $<HTMLButtonElement>("menu");
   const sectionButton = $<HTMLButtonElement>("section");
   const sectionPick = $<HTMLSelectElement>("section-pick");
+  const planButton = $<HTMLButtonElement>("plan");
+  const floors = $("floors");
   const chosen = new Set<PageControl>(page.controls);
-  const hasSections = chosen.has("sections") && page.sections.length > 0;
+  // sections and plans are offered only when the model has some
+  const offered = (c: PageControl) => chosen.has(c) && (c === "sections" ? page.sections.length > 0 : c === "plan" ? page.plans.length > 0 : true);
   const control = (name: string) => tools.querySelector<HTMLButtonElement>(`button[data-control="${name}"]`)!;
   // what the author left out is not on the page; a group with nothing left goes too
-  for (const el of tools.querySelectorAll<HTMLElement>("[data-control]")) el.hidden = el.dataset.control === "sections" ? !hasSections : !chosen.has(el.dataset.control as PageControl);
+  for (const el of tools.querySelectorAll<HTMLElement>("[data-control]")) el.hidden = !offered(el.dataset.control as PageControl);
   for (const group of tools.querySelectorAll<HTMLElement>(".group")) {
     const items = group.matches("[data-control]") ? [group] : [...group.querySelectorAll<HTMLElement>("[data-control]")];
     group.hidden = items.length > 0 && items.every((el) => el.hidden);
   }
   page.sections.forEach((s, i) => sectionPick.add(new Option(s.name, String(i))));
   sectionPick.hidden = page.sections.length < 2;
-  /** the switches show what the model is doing now */
+  /** a floor's name, as the app's Floors panel calls it: Main, Upper, ... then Floor 6 */
+  const floorName = (i: number) => floors.getAttribute(`data-floor-${i + 1}`) ?? (floors.dataset.floorN ?? "").replace("{n}", () => String(i + 1));
+  const floorButtons = page.plans.map((_, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = floorName(i);
+    b.addEventListener("click", () => setPlan(i));
+    floors.appendChild(b);
+    return b;
+  });  /** the switches show what the model is doing now */
   function syncControls() {
     const style = look();
     for (const name of SWITCH_CONTROLS) control(name).setAttribute("aria-pressed", String(name === "parallel" ? camera === ortho : !!style[name]));
     sectionButton.setAttribute("aria-pressed", String(sectionOn));
     sectionPick.value = String(sectionAt);
+    planButton.setAttribute("aria-pressed", String(planAt != null));
+    floorButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(i === planAt)));
+    // the floors to pick from, while a plan shows and there is more than one
+    floors.hidden = planAt == null || floorButtons.length < 2;
   }
   const closeMenu = () => {
     tools.classList.remove("open");
@@ -306,21 +335,39 @@ function start() {
   };
   menu.addEventListener("click", () => menu.setAttribute("aria-expanded", String(tools.classList.toggle("open"))));
   renderer.domElement.addEventListener("pointerdown", closeMenu);
+  /** Move the camera to a standard view. */
+  const lookFrom = (view: StandardView) => {
+    // looking straight along an axis only reads true in parallel; Iso takes it back off if it was only for that
+    if (isAxisView(view) && camera !== ortho) {
+      setParallel(true);
+      autoParallel = true;
+    } else if (!isAxisView(view) && autoParallel) {
+      setParallel(false);
+      autoParallel = false;
+    }
+    moveTo(viewPose(view, modelBox(), persp.fov));
+  };
   for (const name of VIEW_CONTROLS) {
     control(name).addEventListener("click", () => {
-      const view: StandardView = name;
-      // looking straight along an axis only reads true in parallel; Iso takes it back off if it was only for that
-      if (isAxisView(view) && camera !== ortho) {
-        setParallel(true);
-        autoParallel = true;
-      } else if (!isAxisView(view) && autoParallel) {
-        setParallel(false);
-        autoParallel = false;
-      }
-      moveTo(viewPose(view, modelBox(), persp.fov));
+      lookFrom(name);
       closeMenu();
     });
   }
+  /** Show floor `at`'s plan (null: the whole model again). A plan opens looking down; leaving it goes back to Iso. Another
+   * floor keeps the camera where the person turned it, so a plan can be looked into from any side. */
+  function setPlan(at: number | null) {
+    const was = planAt;
+    planAt = at;
+    if (at != null) sectionOn = false;
+    rebuild();
+    if (was == null && at != null) lookFrom("top");
+    else if (was != null && at == null) lookFrom("iso");
+  }
+  planButton.addEventListener("click", () => {
+    setPlan(planAt == null ? 0 : null);
+    // with one floor there is nothing more to pick: the menu has done its job
+    if (floorButtons.length < 2) closeMenu();
+  });
   for (const name of SWITCH_CONTROLS) {
     control(name).addEventListener("click", () => {
       if (name === "parallel") {
@@ -333,11 +380,13 @@ function start() {
   }
   sectionButton.addEventListener("click", () => {
     sectionOn = !sectionOn;
+    if (sectionOn) planAt = null;
     rebuild();
   });
   sectionPick.addEventListener("change", () => {
     sectionAt = Number(sectionPick.value);
     sectionOn = true;
+    planAt = null;
     rebuild();
   });
 
@@ -367,7 +416,7 @@ function start() {
     persp.updateProjectionMatrix();
     syncOrtho(false);
     // a cut's outlines are as wide as the view is in pixels
-    if (sectionOn) applyCut();
+    if (clip.length) applyCut();
     invalidate();
   };
   new ResizeObserver(resize).observe(stage);

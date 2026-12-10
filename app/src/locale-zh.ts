@@ -3328,4 +3328,6 @@ export default {
   "web.page.look": "显示",
   "web.page.section": "剖切",
   "web.page.sectionPick": "剖切面",
+  "web.page.plan": "平面图",
+  "web.page.floors": "楼层",
 };

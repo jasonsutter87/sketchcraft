@@ -3328,4 +3328,6 @@ export default {
   "web.page.look": "Hiển thị",
   "web.page.section": "Mặt cắt",
   "web.page.sectionPick": "Mặt phẳng cắt",
+  "web.page.plan": "Mặt bằng",
+  "web.page.floors": "Tầng",
 };

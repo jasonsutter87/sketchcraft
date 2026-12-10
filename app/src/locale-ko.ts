@@ -3328,4 +3328,6 @@ export default {
   "web.page.look": "표시",
   "web.page.section": "단면",
   "web.page.sectionPick": "단면 평면",
+  "web.page.plan": "평면도",
+  "web.page.floors": "층",
 };

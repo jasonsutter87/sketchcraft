@@ -15,6 +15,8 @@ What changed in each SketchCraft release, newest first. The format follows
   The page also has view controls, which you pick in the export dialog (Refs #641): Iso, Top, Front and Right with a smooth
   camera move, X-ray, Parallel, Shadows, Edges and Back edges, and the model's saved section planes with their cut fills, on or
   off and which one when there are several (view only: no planes can be moved or added). On a phone they fold into one View menu.
+  Plan shows each floor's plan, cut 4 ft above the floor as the Floors panel cuts it, with the cut walls filled: it opens
+  looking down, the floors (Main, Upper, ...) are one click apart, and Iso or a drag looks into the cut-away rooms in 3D.
 
 ### Changed
 - **Big models: opening a group, a tag turned off and a group taken apart are much lighter.** Going into a group or out of

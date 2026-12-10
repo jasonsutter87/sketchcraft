@@ -257,11 +257,44 @@ fn the_author_picks_the_controls_and_gets_them_in_the_pages_order() {
     let mut e = model_with_scenes();
     let dir = scratch("controls");
     run(&mut e, json!({"cmd": "export_web", "path": dir.to_str().unwrap(), "title": "t", "assets": assets()}));
-    assert_eq!(page_data(&dir)["controls"], json!(["iso", "top", "front", "right", "xray", "parallel", "shadows", "edges", "sections"]), "the default set");
+    assert_eq!(page_data(&dir)["controls"], json!(["iso", "top", "front", "right", "plan", "xray", "parallel", "shadows", "edges", "sections"]), "the default set");
     run(&mut e, json!({"cmd": "export_web", "path": dir.to_str().unwrap(), "title": "t", "assets": assets(), "controls": ["xray", "top", "xray", "backEdges"]}));
     assert_eq!(page_data(&dir)["controls"], json!(["top", "xray", "backEdges"]));
     run(&mut e, json!({"cmd": "export_web", "path": dir.to_str().unwrap(), "title": "t", "assets": assets(), "controls": []}));
     assert_eq!(page_data(&dir)["controls"], json!([]), "none at all is a choice too");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A two-storey block: one 6 m box on another, each 3 m high, as separate groups.
+fn two_storeys() -> Engine {
+    let mut e = Engine::new();
+    for z in [0.0, 3.0] {
+        run(&mut e, json!({"cmd": "begin_group", "name": format!("Storey at {z}")}));
+        let f = run(&mut e, json!({"cmd": "rect", "from": [0, 0, z], "to": [6, 6, z]}))["face"].clone();
+        run(&mut e, json!({"cmd": "pushpull", "face": f, "distance": 3}));
+        run(&mut e, json!({"cmd": "end_group"}));
+    }
+    e
+}
+
+#[test]
+fn each_floor_comes_with_its_plan_cut_when_the_page_offers_plans() {
+    let mut e = two_storeys();
+    let dir = scratch("plans");
+    run(&mut e, json!({"cmd": "export_web", "path": dir.to_str().unwrap(), "title": "t", "assets": assets()}));
+    let page = page_data(&dir);
+    let plans = page["plans"].as_array().unwrap();
+    let levels: Vec<f64> = plans.iter().map(|p| p["level"].as_f64().unwrap()).collect();
+    assert_eq!(levels, [0.0, 3.0], "the ground and the upper floor, lowest first; the roof is no floor");
+    for p in plans {
+        let level = p["level"].as_f64().unwrap();
+        assert_eq!(p["normal"], json!([0.0, 0.0, -1.0]), "a plan keeps what is below");
+        assert!((p["origin"][2].as_f64().unwrap() - level - sketchcraft::layout::PLAN_CUT_HEIGHT).abs() < 1e-9, "cut as high above the floor as the Floors panel cuts");
+        assert!(!p["cut"]["fill"].as_array().unwrap().is_empty(), "the cut through the storey is filled: {p}");
+    }
+    // a page without the Plan control carries no plans (finding floors is work for nothing)
+    run(&mut e, json!({"cmd": "export_web", "path": dir.to_str().unwrap(), "title": "t", "assets": assets(), "controls": ["iso"]}));
+    assert_eq!(page_data(&dir)["plans"], json!([]));
     std::fs::remove_dir_all(&dir).ok();
 }
 

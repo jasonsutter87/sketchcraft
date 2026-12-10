@@ -5,7 +5,7 @@
 //! `app/src/viewer`) and `model.js`, which this module makes: the model's scene as the engine sends it to the viewport
 //! (`scene::viewer_bytes`, drawn triangles and lines already worked out, so the page carries no engine), once for what
 //! the model shows now and once more for each saved scene that shows something else, and a small description of the
-//! page (title, look, saved cameras, which controls it shows, and the model's section planes with their cuts worked out). `model.js` is a script and not a file the page fetches, so the page also opens
+//! page (title, look, saved cameras, which controls it shows, the model's section planes and each floor's plan, their cuts worked out). `model.js` is a script and not a file the page fetches, so the page also opens
 //! from disk, where browsers refuse a fetch. Nothing here talks to a network: SketchCraft never uploads or hosts.
 
 use crate::model::Model;
@@ -42,10 +42,12 @@ pub const BACKGROUNDS: [&str; 7] = ["sky", "daylight", "default", "grey", "paper
 const FACES: [&str; 6] = ["textured", "shaded", "monochrome", "hiddenline", "wireframe", "physical"];
 /// The style flags a page keeps: the look of the model, not anything about editing.
 const FLAGS: [&str; 10] = ["profiles", "sketchy", "extensions", "edges", "shadows", "xray", "vertexColors", "ao", "backEdges", "parallel"];
-/// The controls a page can show (the author picks): standard views, the view bar's switches, and the section cuts.
-pub const CONTROLS: [&str; 10] = ["iso", "top", "front", "right", "xray", "parallel", "shadows", "edges", "backEdges", "sections"];
+/// The controls a page can show (the author picks): standard views, floor plans, the view bar's switches, and the section cuts.
+pub const CONTROLS: [&str; 11] = ["iso", "top", "front", "right", "plan", "xray", "parallel", "shadows", "edges", "backEdges", "sections"];
 /// What a page shows when the author chose nothing: the views and the usual switches (back edges is for line work).
-pub const DEFAULT_CONTROLS: [&str; 9] = ["iso", "top", "front", "right", "xray", "parallel", "shadows", "edges", "sections"];
+pub const DEFAULT_CONTROLS: [&str; 10] = ["iso", "top", "front", "right", "plan", "xray", "parallel", "shadows", "edges", "sections"];
+/// The most floors a page carries a plan of.
+const MAX_PLANS: usize = 12;
 
 /// What the person chose in the dialog, and the look the window has now.
 #[derive(Default)]
@@ -143,22 +145,38 @@ fn sections(model: &Model) -> (Vec<Value>, bool) {
     let list = planes
         .into_iter()
         .take(MAX_SECTIONS)
-        .map(|s| {
-            let cut = model
-                .section_styled(s.origin.into(), s.normal.into(), &model.drafting)
-                .ok()
-                .map(|c| {
-                    let mut a = crate::commands::cut_answer(&c, &model.drafting);
-                    // what the page does not draw: which part each fill belongs to
-                    a.as_object_mut().map(|o| o.remove("fillOwners"));
-                    rounded(&mut a);
-                    a
-                })
-                .filter(|a| a.to_string().len() <= MAX_CUT_BYTES);
-            json!({"name": clean_title(&s.name), "origin": s.origin, "normal": s.normal, "cut": cut})
-        })
+        .map(|s| json!({"name": clean_title(&s.name), "origin": s.origin, "normal": s.normal, "cut": cut_at(model, s.origin, s.normal)}))
         .collect();
     (list, model.active_section.is_some_and(|id| model.sections.iter().any(|s| s.id == id)))
+}
+
+/// The cut the app draws where the plane through `origin` facing `normal` meets the model (fills, hatches, outlines),
+/// as the page draws it; none when nothing is there or it is too big to carry.
+fn cut_at(model: &Model, origin: [f64; 3], normal: [f64; 3]) -> Option<Value> {
+    model
+        .section_styled(origin.into(), normal.into(), &model.drafting)
+        .ok()
+        .map(|c| {
+            let mut a = crate::commands::cut_answer(&c, &model.drafting);
+            // what the page does not draw: which part each fill belongs to
+            a.as_object_mut().map(|o| o.remove("fillOwners"));
+            rounded(&mut a);
+            a
+        })
+        .filter(|a| a.to_string().len() <= MAX_CUT_BYTES)
+}
+
+/// Each floor's plan, lowest first, as the Floors panel cuts it: a level plane `PLAN_CUT_HEIGHT` above the floor,
+/// keeping what is below, with its cut worked out. A model with no floors has none.
+fn plans(model: &Model) -> Vec<Value> {
+    crate::layout::floor_levels(&crate::environment::without(model))
+        .into_iter()
+        .take(MAX_PLANS)
+        .map(|level| {
+            let (origin, normal) = ([0.0, 0.0, level + crate::layout::PLAN_CUT_HEIGHT], [0.0, 0.0, -1.0]);
+            json!({"level": level, "origin": origin, "normal": normal, "cut": cut_at(model, origin, normal)})
+        })
+        .collect()
 }
 
 /// A title for the tab: no control characters, not too long.
@@ -272,6 +290,8 @@ pub fn build(model: &Model, req: &Request, files: &[(String, String)]) -> Result
     };
     let controls = clean_controls(req.controls.as_deref())?;
     let (sections, sections_on) = sections(model);
+    // floors take a while to find: only for a page that offers plans
+    let plans = if controls.contains(&"plan") { plans(model) } else { vec![] };
     let b64 = base64::engine::general_purpose::STANDARD;
     let data = json!({
         "format": FORMAT,
@@ -284,6 +304,7 @@ pub fn build(model: &Model, req: &Request, files: &[(String, String)]) -> Result
         "controls": controls,
         "sections": sections,
         "sectionsOn": sections_on,
+        "plans": plans,
         "scenes": scenes,
         "pictures": pictures.iter().map(|p| b64.encode(p)).collect::<Vec<_>>(),
     });

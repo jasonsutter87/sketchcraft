@@ -3328,4 +3328,6 @@ export default {
   "web.page.look": "表示設定",
   "web.page.section": "断面",
   "web.page.sectionPick": "断面平面",
+  "web.page.plan": "平面図",
+  "web.page.floors": "階",
 };

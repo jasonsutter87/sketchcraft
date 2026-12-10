@@ -2,6 +2,7 @@
 // viewer's files are the app's own build (viewer/, vite.viewer.config.ts); the language of its few words is the app's.
 import pageTemplate from "./viewer/page.html?raw";
 import type { Cam, Styles } from "./Viewport";
+import { FLOOR_NAMES } from "./floornames";
 import type { PageControl } from "./viewer/page";
 
 /** where the viewer's files are served from (built by vite from src/viewer, see vite.config.ts) */
@@ -14,6 +15,7 @@ export const CONTROL_LABELS: Record<PageControl, string> = {
   top: "menu.view.top",
   front: "menu.view.front",
   right: "menu.view.right",
+  plan: "web.page.plan",
   xray: "menu.xray",
   parallel: "app.t.parallel",
   shadows: "menu.shadows",
@@ -32,6 +34,14 @@ export const PAGE_WORDS = {
   views: "web.page.views",
   look: "web.page.look",
   sectionPick: "web.page.sectionPick",
+  // a floor's plan is named as the Floors panel names it
+  floors: "web.page.floors",
+  floor1: FLOOR_NAMES[0],
+  floor2: FLOOR_NAMES[1],
+  floor3: FLOOR_NAMES[2],
+  floor4: FLOOR_NAMES[3],
+  floor5: FLOOR_NAMES[4],
+  floorN: "wsstrip.floorN",
   // each control's name, as the app's own view bar calls it
   ...CONTROL_LABELS,
 } as const;
