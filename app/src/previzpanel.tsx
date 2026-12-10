@@ -28,7 +28,8 @@ export function PrevizPanel({
   setStyles: (f: (s: Styles) => Styles) => void;
   onLocation: () => void;
   onRender: () => void;
-  onBlender: () => void;
+  /** Render with Blender (left out where Blender can't run) */
+  onBlender?: () => void;
   onTimeline: () => void;
   /** colour swatches, finishes and textures of what's picked, folded */
   paint: ReactNode;
@@ -82,9 +83,11 @@ export function PrevizPanel({
           <button className="btn small primary" title={t("wsstrip.renderTip")} onClick={onRender}>
             {t("menu.render")}
           </button>
-          <button className="btn small" title={t("previz.blenderTip")} onClick={onBlender}>
-            {t("menu.renderBlender")}
-          </button>
+          {onBlender && (
+            <button className="btn small" title={t("previz.blenderTip")} onClick={onBlender}>
+              {t("menu.renderBlender")}
+            </button>
+          )}
         </div>
         <p className="hint-text">{t("previz.renderHint")}</p>
       </div>

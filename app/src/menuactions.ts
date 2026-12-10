@@ -39,6 +39,8 @@ export interface MenuCtx {
   showRight: boolean;
   leftTabs: string[];
   desktop: boolean;
+  /** Blender can render here (not on a phone or in the browser build); its menu item is hidden otherwise */
+  blender: boolean;
   /** TextureCraft is installed here (found by the desktop side); the Tools item is hidden otherwise */
   textureCraft: boolean;
   // files
@@ -160,6 +162,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("file.export.section.dxf", () => c.file.section("dxf"), c.section);
   add("file.render", c.open.render);
   add("file.renderblender", c.open.renderBlender);
+  out["file.renderblender"].hidden = !c.blender;
   add("file.blueprint", c.file.blueprint);
   add("file.layout", c.open.layout);
   add("file.sheets", c.open.sheets);

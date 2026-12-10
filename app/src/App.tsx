@@ -27,7 +27,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { drainOpenRequests } from "./openrequest";
 import { oneAtATime } from "./callqueue";
-import { browserSnapshot, exec, execPlugin, inTauri, inWasm, loadScene, modelRevision, onMobileApp, sync, type Reply, type Scene, type Vec3 } from "./engine";
+import { blenderHere, browserSnapshot, exec, execPlugin, inTauri, inWasm, loadScene, modelRevision, onMobileApp, sync, type Reply, type Scene, type Vec3 } from "./engine";
 import { forgetBrowserCopy, loadAutosaveMinutes, readBrowserCopy, saveAutosaveMinutes, worthKeeping, writeBrowserCopy, type BrowserCopy } from "./autosave";
 import { isModelPath } from "./files";
 import { SettingsDialog } from "./settingsdialog";
@@ -1417,6 +1417,7 @@ function ModelingApp() {
       },
     },
     desktop: inTauri,
+    blender: blenderHere,
     textureCraft,
     file: {
       new: file.new,
@@ -1972,7 +1973,7 @@ function ModelingApp() {
             setStyles={setStyles}
             onLocation={() => setShowLocation(true)}
             onRender={() => setShowRender("photo")}
-            onBlender={() => setShowRender("blender")}
+            onBlender={blenderHere ? () => setShowRender("blender") : undefined}
             onTimeline={() => setShowTimeline(true)}
             paint={
               <>
