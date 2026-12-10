@@ -302,12 +302,6 @@
     }
   }
 
-  .app.dock-classic .ws-strip {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
   /* the tool hint is for a computer's keys: on a phone it keeps its words and gives the view back its room */
   .coach {
     max-width: calc(100% - 28px);

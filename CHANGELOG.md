@@ -27,6 +27,9 @@ What changed in each SketchCraft release, newest first. The format follows
   are at the end of the Tools menu. Desktop and the browser build are unchanged. Refs #508.
 
 ### Fixed
+- **Picking something no longer makes the whole view jump (#601).** In the Classic and Desktop layouts the strip of quick
+  actions above the model wrapped to a second row when a selection filled it, pushing the model (and the axes) down a row.
+  It stays one row now; what doesn't fit scrolls sideways, with the mouse wheel too.
 - **Phones: a submenu replaces its menu.** Opening File › Plugins (or any submenu) on a phone drew it over the File menu with
   both showing; now only the submenu and its Back row show, upright and sideways. Computers still cascade. Refs #508.
 

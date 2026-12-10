@@ -42,6 +42,12 @@ interface Props {
   };
 }
 
+/** Where the strip is one row that scrolls (docked above the model, #601), a mouse wheel scrolls it sideways: it has no scroll bar. */
+function wheelSideways(e: React.WheelEvent<HTMLElement>) {
+  const strip = e.currentTarget;
+  if (strip.scrollWidth > strip.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) strip.scrollLeft += e.deltaY;
+}
+
 export function WorkspaceStrip(p: Props) {
   if (p.ws === "arch") return <ArchStrip {...p} />;
   // solids, bevels and rounds are modeling: the Model tab has them (Design is for materials, #353)
@@ -76,7 +82,7 @@ function ArchStrip({ scene, api, section, setSection, actions, run, floorsInPane
     if (!section) setAt(null);
   }, [section]);
   return (
-    <div className="ws-strip" role="toolbar" aria-label={t("wsstrip.ws.arch")}>
+    <div className="ws-strip" role="toolbar" onWheel={wheelSideways} aria-label={t("wsstrip.ws.arch")}>
       {!floorsInPanel && (
       <>
       <span className="lbl">{t("wsstrip.floors")}</span>
@@ -138,7 +144,7 @@ function ShapeStrip({ scene, sel, setSel, run, api, actions }: Props) {
   const roundable = canRound(sel) && !!actions.roundCorner;
   const hint = sel.edges.length ? "" : solids === 1 ? t("wsstrip.hint.second") : t("wsstrip.hint.two");
   return (
-    <div className="ws-strip" role="toolbar" aria-label={t("wsstrip.shape")}>
+    <div className="ws-strip" role="toolbar" onWheel={wheelSideways} aria-label={t("wsstrip.shape")}>
       <span className="lbl">{t("wsstrip.shape")}</span>
       {items.length === 0 && !roundable && <span className="hint">{hint}</span>}
       {items.map((i) => (
@@ -159,7 +165,7 @@ function PrevizStrip({ scene, run, api, actions }: Props) {
   const { t } = useLocale();
   const [on, setOn] = useState<string | null>(null);
   return (
-    <div className="ws-strip" role="toolbar" aria-label={t("wsstrip.ws.previz")}>
+    <div className="ws-strip" role="toolbar" onWheel={wheelSideways} aria-label={t("wsstrip.ws.previz")}>
       <span className="lbl">{t("wsstrip.scenes")}</span>
       {scene.views.length === 0 && <span className="hint">{t("wsstrip.noScenes")}</span>}
       {scene.views.map((v) => (
