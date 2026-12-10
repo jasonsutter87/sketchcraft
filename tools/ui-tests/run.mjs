@@ -71,6 +71,7 @@ const SUITES = [
   ['feel-print', 'tools/ui-tests/feel-print.mjs', 300],
   ['feel-modeler', 'tools/ui-tests/feel-modeler.mjs', 420],
   ['feel-loft', 'tools/ui-tests/feel-loft.mjs', 300],
+  ['closed-component-hint', 'tools/ui-tests/closed-component-hint.mjs', 300],
   ['face-dimensions', 'tools/ui-tests/face-dimensions.mjs', 300],
   ['flipbook', 'tools/ui-tests/flipbook.mjs', 300],
   ['copy-along-path', 'tools/ui-tests/copy-along-path.mjs', 300],

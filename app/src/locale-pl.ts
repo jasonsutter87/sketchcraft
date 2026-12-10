@@ -1495,6 +1495,8 @@ export default {
   "vp.clickTriEdge": "Kliknij krawędź między dwoma trójkątami.",
   "vp.clickKnife": "Kliknij ścianę, jej krawędź lub narożnik, aby rozpocząć cięcie.",
   "vp.clickInsetFace": "Kliknij ścianę do wcięcia.",
+  "vp.closedPart": "Ta ściana jest wewnątrz komponentu „{name}”. Kliknij dwukrotnie, aby go otworzyć, a potem użyj tego narzędzia.",
+  "vp.closedPartUnnamed": "Ta ściana jest wewnątrz komponentu. Kliknij dwukrotnie, aby go otworzyć, a potem użyj tego narzędzia.",
   "vp.clickLoopEdge": "Kliknij krawędź biegnącą w poprzek pasa czworokątnych ścian.",
   "vp.loopCount": "Pętle przy następnym kliknięciu: {n}",
   "vp.loopAt": "Jedna pętla w {t} wzdłuż krawędzi",

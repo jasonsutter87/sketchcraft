@@ -1495,6 +1495,8 @@ export default {
   "vp.clickTriEdge": "Cliquez sur une arête entre deux triangles.",
   "vp.clickKnife": "Cliquez sur une face, ou une de ses arêtes ou coins, pour commencer la coupe.",
   "vp.clickInsetFace": "Cliquez sur une face à incruster.",
+  "vp.closedPart": "Cette face est dans le composant « {name} ». Double-cliquez dessus pour l'ouvrir, puis utilisez cet outil.",
+  "vp.closedPartUnnamed": "Cette face est dans un composant. Double-cliquez dessus pour l'ouvrir, puis utilisez cet outil.",
   "vp.clickLoopEdge": "Cliquez sur une arête qui traverse une bande de faces à quatre côtés.",
   "vp.loopCount": "{n} boucles au prochain clic",
   "vp.loopAt": "Une boucle à {t} le long de l’arête",
