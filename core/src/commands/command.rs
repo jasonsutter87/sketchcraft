@@ -6,6 +6,13 @@ use crate::render::RenderOpts;
 use serde::Deserialize;
 use serde_json::Value;
 
+/// One of the viewer's files, handed over with `export_web` (as `data`, which commands may carry at length).
+#[derive(Debug, Clone, Deserialize)]
+pub struct WebAsset {
+    pub name: String,
+    pub data: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum Command {
@@ -562,6 +569,27 @@ pub enum Command {
     },
     /// Wavefront OBJ (+ .mtl) for Blender and friends.
     ExportObj { path: String },
+    /// A view-only 3D web page of the model: a folder (or, ending in .zip, a zip of it) to put on any static host.
+    /// `assets` are the viewer's files the app supplies (index.html, viewer.js, viewer.css); `dry_run` writes nothing and
+    /// only says how big the page would be.
+    ExportWeb {
+        path: String,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        background: Option<String>,
+        #[serde(default)]
+        auto_rotate: bool,
+        #[serde(default)]
+        start: Option<String>,
+        #[serde(default)]
+        style: Option<Value>,
+        #[serde(default)]
+        camera: Option<Value>,
+        assets: Vec<WebAsset>,
+        #[serde(default)]
+        dry_run: bool,
+    },
     /// Binary glTF (.glb): Blender, three.js, game engines, Quick Look. `only`: just these groups, placed components and
     /// faces (what is inside them too); none or empty: the whole model.
     ExportGlb { path: String, #[serde(default)] only: Vec<Id> },

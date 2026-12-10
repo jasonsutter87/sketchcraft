@@ -175,6 +175,7 @@ impl Command {
                 | Command::Save { .. }
                 | Command::ExportObj { .. }
                 | Command::ExportGlb { .. }
+                | Command::ExportWeb { .. }
                 | Command::ExportFbx { .. }
                 | Command::ExportStl { .. }
                 | Command::Export3mf { .. }
@@ -1449,7 +1450,7 @@ impl Engine {
                 Command::Finish { .. } | Command::Options { .. } | Command::Report { .. }
             ) => self.run_annotate(c),
             c @ (
-                Command::Save { .. } | Command::Open { .. } | Command::ExportGlb { .. } | Command::ExportFbx { .. } | Command::ExportStl { .. } | Command::Export3mf { .. } |
+                Command::Save { .. } | Command::Open { .. } | Command::ExportGlb { .. } | Command::ExportWeb { .. } | Command::ExportFbx { .. } | Command::ExportStl { .. } | Command::Export3mf { .. } |
                 Command::ImportDxf { .. } | Command::ImportDwg { .. } | Command::ExportDwg { .. } |
                 Command::ExportIfc { .. } | Command::ExportDae { .. } | Command::ExportDxf { .. } |
                 Command::ExportPdf { .. } | Command::ImportObj { .. } | Command::ImportSkp { .. } | Command::ImportSketchcraft { .. } |

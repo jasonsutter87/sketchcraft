@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { build, defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import pkg from "./package.json";
 import { readContributors } from "./contributors.mjs";
@@ -32,8 +32,15 @@ const webCsp = {
   ],
 };
 
+// File > Export > Web page hands the engine the viewer page's files (src/viewer): built here, into public/export-viewer/, before
+// the app is built or served, so they are served by the dev server and copied into the build alike.
+const exportViewer = {
+  name: "sketchcraft-export-viewer",
+  buildStart: () => build({ configFile: "vite.viewer.config.ts", logLevel: "warn" }).then(() => undefined),
+};
+
 export default defineConfig({
-  plugins: [react(), bridgeToken(PORT), devCsp(PORT, BRIDGE_PORT), ...(web ? [webCsp] : []), ...tombstones],
+  plugins: [exportViewer, react(), bridgeToken(PORT), devCsp(PORT, BRIDGE_PORT), ...(web ? [webCsp] : []), ...tombstones],
   // the engine's worker imports modules (wasmengine.ts, wasi.ts)
   worker: { format: "es" },
   // the app's version, shown in the File menu (kept equal to tauri.conf.json's)

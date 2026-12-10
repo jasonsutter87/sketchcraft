@@ -46,3 +46,12 @@ $play-panel: rgba(29, 30, 36, 0.85);
 $play-ink: #fff;
 $play-ink-soft: rgba(255, 255, 255, 0.7);
 $play-gold: #f5c542;
+
+// The page File > Export > Web page writes (viewer/viewer.scss): a few controls floating over the model
+$viewer-font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+$viewer-ink: #1d1e24;
+$viewer-muted: #6c6f7d;
+$viewer-accent: #6b5cff;
+$viewer-glass: rgba(255, 255, 255, 0.92);
+$viewer-edge: rgba(29, 30, 36, 0.14);
+$viewer-gap: 8px;

@@ -6,6 +6,13 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **File > Export > Web page (#641).** One folder (or a .zip in the browser build) that shows the model in a view-only 3D page:
+  turn, pan and zoom with mouse or touch, the saved scenes as buttons, Fit, the saved style and shadows, a background and
+  auto-rotate of your choice, and a page title from the model name. Put it on any static host (Netlify Drop, GitHub Pages) and
+  share the link. It opens straight from disk too. SketchCraft never uploads or hosts anything, the page loads only its own
+  files, and the model carries nothing about where it came from.
+
 ### Changed
 - **Big models: opening a group, a tag turned off and a group taken apart are much lighter.** Going into a group or out of
   it no longer copies the model for Undo or counts as an undo step (so the first Undo takes back your last change, not a

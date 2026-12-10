@@ -712,6 +712,38 @@ impl Model {
         Ok(())
     }
 
+    /// Show a saved scene's tags and what it hides or shows alone (its camera, style and section are the caller's):
+    /// `show_view`, and the web page export's one picture per scene.
+    pub fn apply_view(&mut self, v: &crate::model::View) {
+        if let Some(tags) = &v.tags {
+            for (t, on) in tags {
+                self.tags.insert(t.clone(), *on);
+            }
+        }
+        // a list from a file that names nothing left (empty, or every id gone) would hide the whole model:
+        // such a scene shows as an ordinary one
+        let only: Option<Vec<Id>> = v.only.as_ref().map(|o| o.iter().copied().filter(|id| self.faces.contains_key(id) || self.edges.contains_key(id) || self.groups.contains_key(id) || self.instances.contains_key(id)).collect()).filter(|o: &Vec<Id>| !o.is_empty());
+        if let Some(only) = &only {
+            self.show_only(only);
+        } else if let Some(hidden) = &v.hidden {
+            let h: std::collections::BTreeSet<Id> = hidden.iter().copied().collect();
+            for (id, g) in self.groups.iter_mut() {
+                g.hidden = h.contains(id);
+            }
+            for (id, i) in self.instances.iter_mut() {
+                i.hidden = h.contains(id);
+            }
+            for (id, f) in self.faces.iter_mut() {
+                f.hidden = h.contains(id);
+            }
+            // lines: a scene saved before lines were remembered lists none, so they all show again (a
+            // "show only" scene shown before it may have hidden them)
+            for (id, e) in self.edges.iter_mut() {
+                e.hidden = h.contains(id);
+            }
+        }
+    }
+
     /// Show what `only` names (with what it sits inside and what sits inside it, and the edges of the faces it
     /// names) and hide everything else: a scene that shows just some things (#229). Ids that are gone are skipped.
     pub fn show_only(&mut self, only: &[Id]) {
