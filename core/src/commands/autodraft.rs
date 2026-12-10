@@ -9,7 +9,7 @@
 //! Every one that changes the model is one ordinary undo step.
 
 use super::command::{ScaleArg, ScopeArg};
-use super::sheets::{page_of, Bounds};
+use super::sheets::Bounds;
 use super::*;
 use crate::callouts::{ChainKind, Side};
 use crate::drafting::*;

@@ -303,12 +303,6 @@ pub fn join<A: Send, B: Send>(a: impl FnOnce() -> A + Send, b: impl FnOnce() -> 
     native::join(a, b)
 }
 
-/// A good chunk size for `n` items of light work: enough chunks to share (about 8 per core at 8 threads), but fixed for
-/// a given `n` and `floor`, so it never depends on the thread count.
-pub fn chunk_for(n: usize, floor: usize) -> usize {
-    (n / 64).max(floor).max(1)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

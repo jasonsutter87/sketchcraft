@@ -6,7 +6,6 @@ import type { BuildSettings } from "./viewport/types";
 export const PROFILE_IDS = ["round_handrail", "flat_handrail", "square_rail", "gutter_half_round", "gutter_k_style", "base_trim", "crown_trim"] as const;
 
 export const STAIR_RAILINGS = ["none", "left", "right", "both"] as const;
-export type StairRailing = (typeof STAIR_RAILINGS)[number];
 
 type Tr = (id: string) => string;
 type Reply = Record<string, unknown>;

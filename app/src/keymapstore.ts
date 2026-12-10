@@ -4,7 +4,7 @@
 
 import { useSyncExternalStore } from "react";
 import { store } from "./skins";
-import { DEFAULT_STATE, commandDef, formatCombo, parseSaved, resolveKeymap, type CommandDef, type KeymapState, type Resolved } from "./keymap";
+import { commandDef, formatCombo, parseSaved, resolveKeymap, type CommandDef, type KeymapState, type Resolved } from "./keymap";
 
 export const KEYMAP_KEY = "sketchcraft.shortcuts";
 
@@ -51,9 +51,6 @@ export function useKeymap(): Resolved {
 
 /** The key a command has right now, as the person reads it ("" if none). */
 export const keyText = (id: string): string => formatCombo(resolved.bindings[id] ?? "");
-
-/** Reset the keymap to its defaults (used by Reset all). */
-export const resetKeymap = () => keymap.set({ ...DEFAULT_STATE, overrides: {} });
 
 /** A tool's name with its key: "Rectangle (R)". */
 export const toolTitle = (name: string, id: string) => {

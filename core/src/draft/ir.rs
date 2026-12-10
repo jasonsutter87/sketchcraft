@@ -541,10 +541,6 @@ impl Cv {
     pub fn new(h_mm: f64) -> Self {
         Cv { h_mm, out: Vec::new(), role: Role::Paragraph }
     }
-    /// sheet millimeters (y down) to points (y up)
-    pub fn to_pt(&self, p: [f64; 2]) -> (f64, f64) {
-        (p[0] * PT, (self.h_mm - p[1]) * PT)
-    }
     fn mm(&self, x: f64, y: f64) -> [f64; 2] {
         [x / PT, self.h_mm - y / PT]
     }

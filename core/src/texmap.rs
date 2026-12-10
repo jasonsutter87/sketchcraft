@@ -80,11 +80,6 @@ impl FaceMap {
         FaceMap { plane: Mapping::of_face(t, f), corners }
     }
 
-    /// Does the face carry its own coordinates?
-    pub fn has_corners(&self) -> bool {
-        self.corners.is_some()
-    }
-
     fn corner(&self, p: DVec3) -> Option<[f64; 2]> {
         self.corners.as_ref()?.iter().find(|(q, _)| *q == p).map(|(_, u)| *u)
     }

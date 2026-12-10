@@ -317,11 +317,6 @@ impl Chain {
     pub fn bbox(&self) -> [f64; 4] {
         self.curves.iter().map(Curve::bbox).fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])
     }
-    pub fn point_at(&self, g: f64) -> P {
-        let i = (g.floor().max(0.0) as usize).min(self.curves.len() - 1);
-        self.curves[i].at(g - i as f64)
-    }
-
     /// The place on the chain nearest `p`, and how far `p` is from it.
     pub fn nearest(&self, p: P) -> (f64, f64) {
         let mut best = (0.0, f64::MAX);
