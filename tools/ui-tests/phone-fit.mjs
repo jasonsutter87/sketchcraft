@@ -4,6 +4,7 @@
 // screen, the 3D view keeps a usable share of the screen, and a computer's window is not given the phone layout.
 // Round two: every dialog has a visible close button (44 px, top right) that closes it, the rows in the panels have
 // 40 px buttons, a submenu replaces its parent under a Back row on a phone and still cascades on a computer.
+// Round three: while a submenu is open on a phone, the menus it came from are not drawn (only the submenu and its Back row show).
 // In a real browser against the dev page (docs/dev/building.md; SKETCHCRAFT_ENGINE=wasm needs no bridge).
 import { launch, PAGE, pageExec } from '../demos/lib.mjs';
 
@@ -120,14 +121,17 @@ for (const [name, size] of Object.entries(SIZES)) {
     const s = top?.getBoundingClientRect();
     const t = menus[menus.length - 2]?.getBoundingClientRect();
     const back = top?.querySelector('.mi-back')?.getBoundingClientRect();
-    return s && t ? { l: s.left, r: s.right, tl: t.left, tr: t.right, back: !!back && back.height >= 40, first: back ? Math.abs(back.top - s.top) < 12 : false } : null;
+    const seen = (m) => getComputedStyle(m).visibility !== 'hidden';
+    return s && t ? { parentsShown: menus.slice(0, -1).filter(seen).length, shown: seen(top), l: s.left, r: s.right, tl: t.left, tr: t.right, back: !!back && back.height >= 40, first: back ? Math.abs(back.top - s.top) < 12 : false } : null;
   });
   check(!!sub && Math.abs(sub.l - sub.tl) < 2 && Math.abs(sub.r - sub.tr) < 2, `${tag}: a submenu sits exactly over its parent`, sub ? `${Math.round(sub.l)}-${Math.round(sub.r)} over ${Math.round(sub.tl)}-${Math.round(sub.tr)}` : 'no submenu');
+  check(!!sub && sub.shown && sub.parentsShown === 0, `${tag}: only the submenu shows: the menus it came from are hidden`, sub ? `${sub.parentsShown} parent menus still drawn` : '');
   check(!!sub && sub.back && sub.first, `${tag}: a submenu starts with a finger-sized Back row`);
   const before = await p.locator('.menubar-menu').count();
   await p.locator('.menubar-menu .mi-back').last().click();
   await wait(200);
   check((await p.locator('.menubar-menu').count()) === before - 1, `${tag}: Back returns to the menu it came from`);
+  check(await p.evaluate(() => getComputedStyle([...document.querySelectorAll('.menubar-menu')].at(-1)).visibility !== 'hidden'), `${tag}: and that menu is drawn again`);
   await p.keyboard.press('Escape');
   await p.keyboard.press('Escape');
 
@@ -211,9 +215,9 @@ for (const [name, size] of Object.entries(SIZES)) {
     const s = menus[menus.length - 1]?.getBoundingClientRect();
     const t = menus[menus.length - 2]?.getBoundingClientRect();
     const back = menus[menus.length - 1]?.querySelector('.mi-back');
-    return s && t ? { beside: s.left >= t.right - 4 || s.right <= t.left + 4, back: !!back && back.getBoundingClientRect().width > 0 } : null;
+    return s && t ? { shown: menus.every((m) => getComputedStyle(m).visibility !== 'hidden'), beside: s.left >= t.right - 4 || s.right <= t.left + 4, back: !!back && back.getBoundingClientRect().width > 0 } : null;
   });
-  check(!!cascade && cascade.beside && !cascade.back, 'on a computer a submenu still cascades beside its parent, with no Back row');
+  check(!!cascade && cascade.beside && !cascade.back && cascade.shown, 'on a computer a submenu still cascades beside its parent, both drawn, with no Back row');
   await ctx.close();
 }
 

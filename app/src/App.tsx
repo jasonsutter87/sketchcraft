@@ -102,6 +102,7 @@ import { buildMenuActions, type MenuCtx } from "./menuactions";
 import { AboutDialog } from "./about";
 import { openLink } from "./links";
 import { PluginsMovedNotice } from "./pluginsnotice";
+import { PLUGINS_UI } from "./pluginsui";
 import { makeSubdBox, subdivideEntity, SubdivideDialog, type SubdivideOptions } from "./subdivide";
 import { modelBase, readFigure, skippedText, useFileActions, type FigureChoice } from "./usefiles";
 import { ImportReportDialog } from "./importreportdialog";
@@ -1274,8 +1275,12 @@ function ModelingApp() {
       { id: "win.themes", label: tr("menu.themes"), hint: tr("palette.d.themes"), run: () => setShowSkins(true) },
       { id: "help.welcome", label: tr("menu.welcome"), hint: hn("menu.help", "palette.d.welcome"), run: () => setShowWelcome(true) },
       ...livePlugins.flatMap((pl) => pl.commands.map((c) => ({ id: `plugin:${pl.id}:${c.id}`, label: c.label, hint: `${tr("palette.g.plugin")} · ${cleanLabel(c.hint ?? pl.name, 120)}`, run: () => void runPluginCommand(pl, c.id) }))),
-      { id: "file.getplugins", label: tr("menu.getPlugins"), hint: tr("palette.d.getPlugins"), run: () => openPlugins("browse") },
-      { id: "win.plugins", label: tr("menu.manage"), hint: tr("palette.d.plugins"), run: () => openPlugins("installed") },
+      ...(PLUGINS_UI
+        ? [
+            { id: "file.getplugins", label: tr("menu.getPlugins"), hint: tr("palette.d.getPlugins"), run: () => openPlugins("browse") },
+            { id: "win.plugins", label: tr("menu.manage"), hint: tr("palette.d.plugins"), run: () => openPlugins("installed") },
+          ]
+        : []),
       ...(layout === "classic" ? [{ id: "win.tray", label: tr(tray ? "palette.hideTray" : "palette.showTray"), hint: hn("palette.g.classic", "palette.d.tray"), run: () => setTray(!tray) }] : []),
       {
         label: tr(ws.dock === "classic" ? "palette.floating" : "palette.classic"),
@@ -2430,7 +2435,7 @@ function ModelingApp() {
           />
         )}
         <UpdateCard />
-        <PluginsMovedNotice />
+        {PLUGINS_UI && <PluginsMovedNotice />}
         {scene && showTimeline && <TimelinePanel scene={scene} run={run} api={api} setTool={chooseTool} onToast={say} onClose={() => setShowTimeline(false)} />}
         {scene && (animateWs || animWindows > 0) && <AnimDriver scene={scene} run={run} refresh={refresh} sel={sel} onToast={say} keys={animateWs} />}
         {scene && (animWindows & 1) !== 0 && <DopeSheetWindow scene={scene} run={run} refresh={refresh} sel={sel} onToast={say} onClose={() => setAnim({ sheet: false })} />}

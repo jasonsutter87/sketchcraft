@@ -217,6 +217,16 @@
       visibility: visible !important;
     }
 
+    /* ...so while one is open its parent is not drawn at all (its list is longer than the submenu, and would show below it).
+       The submenu is a child of its parent's element, and keeps its own visible, which is why the parent is hidden, not removed */
+    &.has-sub {
+      visibility: hidden;
+
+      &.sub {
+        visibility: hidden !important;
+      }
+    }
+
     .mi-back {
       position: sticky;
       top: -5px;

@@ -258,7 +258,7 @@ function MenuList({ label, items, actions, plugins, done, focusFirst, top, sub, 
       aria-label={label}
       data-sub={sub ? "1" : undefined}
       data-trigger={sub ? triggerId : undefined}
-      className={`menubar-menu ${top ? "top" : "sub"}`}
+      className={`menubar-menu ${top ? "top" : "sub"}${openSub !== null ? " has-sub" : ""}`}
       style={sub ? { ...(place ?? { visibility: "hidden" }) } : undefined}
     >
       {sub && back && (
