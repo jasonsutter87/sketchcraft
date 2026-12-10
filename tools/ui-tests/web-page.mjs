@@ -281,13 +281,25 @@ const centre = async (page) => {
   await settle(d);
   const btn = (name) => d.getByRole('button', { name, exact: true });
   const pressed = async (name) => (await btn(name).getAttribute('aria-pressed')) === 'true';
-  const start = await modelHash(d);
-  await btn('Top').click();
-  await wait(120);
-  const midway = await modelHash(d);
-  await wait(900);
-  const top = await modelHash(d);
-  check(midway !== start && top !== midway, 'a standard view moves the camera smoothly: the picture changes on the way, then settles');
+  // the pictures from a click on `name` until the camera stops: a smooth move shows one between the first and the last
+  // (sampled as fast as screenshots allow, so a slow machine can miss the 450 ms move: then it is tried again from Iso)
+  const pictures = async (name) => {
+    const seen = [await modelHash(d)];
+    await btn(name).click();
+    for (const until = Date.now() + 2500; Date.now() < until; ) {
+      seen.push(await modelHash(d));
+      if (seen.length > 2 && seen.at(-1) === seen.at(-2)) break;
+    }
+    return seen;
+  };
+  let seen = [];
+  for (let tries = 0; tries < 3; tries++) {
+    if (tries) await btn('Iso').click(), await wait(1000);
+    seen = await pictures('Top');
+    if (seen.some((h) => h !== seen[0] && h !== seen.at(-1))) break;
+  }
+  const top = seen.at(-1);
+  check(top !== seen[0] && seen.some((h) => h !== seen[0] && h !== top) && seen.at(-2) === top, `a standard view moves the camera smoothly: the picture changes on the way, then settles (${new Set(seen).size} pictures)`);
   check(await pressed('Parallel'), 'looking straight along an axis switches to parallel');
   await d.screenshot({ path: path.join(shots, 'web-page-plan.png') });
   await btn('Front').click();
