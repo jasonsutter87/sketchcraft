@@ -6,7 +6,25 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.18] - 2026-12-10
+
 ### Added
+- **Plugin library in the app** (Refs #594, #590): File › Plugins › Browse lists every plugin on trysketchcraft.com with
+  pictures and an Install button, and an Installed tab. **Updates in one click**: a daily (and manual) check for newer
+  versions of plugins installed from the library, with Update and Update all; automatic updates are a switch, off by default.
+- **Tags panel** (Refs #558): one compact row per tag (colour, name, count, solo, eye, lock), line styles folded behind a
+  switch, a row of colour presets, a sort order, and **lock**: a locked tag's geometry can't be edited.
+- **Play mode: collectibles, checkpoints, a finish and a timer**: groups named `Collectible: …`, `Checkpoint` and `Finish`
+  turn a model into a small game. **Render looks**: Clear day, Golden hour, Overcast, Hazy and Blue hour in Render › More
+  settings, with warmth and haze in Blender too (Refs #593).
+- **Plugins: `ctx.preview` lines can have a colour**, for the whole call or per line.
+- **Lao** (ລາວ): the app in Lao, with its own fonts and line breaking.
+- **New download plugins** (trysketchcraft.com/plugins, offline, no account): Cabinets 2 (bath, garage, bedroom, closet and
+  built-ins, 21 presets; Refs #588), Openings (windows, doors and garage doors punched into a wall and framed like Stud wall;
+  Refs #589), Roof framing (rafters or trusses; Refs #545), Stairs: L, U and spiral (Refs #593), Image to shape (a logo or
+  silhouette traced into faces with holes; Refs #546), Elevations & sections (one sheet of drawings for one thing), Room from
+  a 360° photo, Terrain builder (hills, mountains, canyons, islands or a heightmap; Refs #592), Block world, Kitbash, Backdrop
+  ring, Cloth drape (Refs #547), Turntable and Walkers (Refs #593).
 - **File > Export > Web page (#641).** One folder (or a .zip in the browser build) that shows the model in a view-only 3D page:
   turn, pan and zoom with mouse or touch, the saved scenes as buttons, Fit, the saved style and shadows, a background and
   auto-rotate of your choice, and a page title from the model name. Put it on any static host (Netlify Drop, GitHub Pages) and
@@ -19,6 +37,12 @@ What changed in each SketchCraft release, newest first. The format follows
   looking down, the floors (Main, Upper, ...) are one click apart, and Iso or a drag looks into the cut-away rooms in 3D.
 
 ### Changed
+- **Bigger models open**: a model whose component copies add up to 4 million edges and faces opens (the limit was 2 million;
+  a 60 MB SketchUp house placed one component 364 times).
+- **Simplify uses every core** (Refs #465): gathering, the edge scan and shaping the result run in parallel, so more threads
+  make it faster instead of slower on 2-million-triangle models.
+- **Phones** (Refs #508, #619): every screen fits upright and sideways; Settings › Interface size (100 to 65%) on Android;
+  a close button on every full-screen sheet, bigger rows, and on-screen keyboard fixes.
 - **Big models: opening a group, a tag turned off and a group taken apart are much lighter.** Going into a group or out of
   it no longer copies the model for Undo or counts as an undo step (so the first Undo takes back your last change, not a
   visit to a group). A tag turned off or on, a group or component taken apart, a group hidden or moved, and the Undo of each
@@ -32,8 +56,21 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Picking something no longer makes the whole view jump (#601).** In the Classic and Desktop layouts the strip of quick
   actions above the model wrapped to a second row when a selection filled it, pushing the model (and the axes) down a row.
   It stays one row now; what doesn't fit scrolls sideways, with the mouse wheel too.
+- **Push/Pull (and Offset, Inset, Follow Me, Wall, Room, Roof) on a face inside a closed component** did nothing, silently.
+  It now says which component the face is in and to double-click to open it (Refs #562).
+- **Undo names a plugin by its name** ("from plugin “Cabinets”"), not its id; quitting while a plugin runs keeps its work
+  (Refs #579).
+- **Bug pass** from testers' reports: moving a single corner took the whole edge; picks at the same depth chose the wrong
+  thing; dragging from a reference image; the View menu; the tag picker.
+- **Linux without a GPU**: the window drew but took no clicks; the app now turns on WebKit's software paths there (Refs #619).
+- **SketchUp import**: scenes past the shared tag budget are counted in the import report instead of silently dropped
+  (Refs #580).
+- Flaky tests: the Blender "Text file busy" test and two browser stories (Refs #583, #474).
 - **Phones: a submenu replaces its menu.** Opening File › Plugins (or any submenu) on a phone drew it over the File menu with
   both showing; now only the submenu and its Back row show, upright and sideways. Computers still cascade. Refs #508.
+
+### Security
+- Hardening for 0.3.18.
 
 ## [0.3.17] - 2026-12-07
 
@@ -1851,7 +1888,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.17...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.18...HEAD
+[0.3.18]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.17...v0.3.18
 [0.3.17]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.16...v0.3.17
 [0.3.16]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.15...v0.3.16
 [0.3.15]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.14...v0.3.15
