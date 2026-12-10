@@ -15,6 +15,7 @@ import { LineStyleControls } from "./linestyle";
 import { HatchControls } from "./hatchstyle";
 import { CutStyleControls } from "./cutstyle";
 import { CutPriority } from "./cutpriorityeditor";
+import { DEFAULT_TAG_SORT, TAG_PRESETS, TAG_SORTS, loadTagSort, loadTagStyles, rememberTags, saveTagSort, saveTagStyles, sortTags, type TagSort } from "./tagsort";
 import { buildTree, flatten, matching, MAX_OUTLINE_DEPTH, type Row, type TreeNode as Node } from "./grouptree";
 
 /** Rows deeper than this are drawn at this indent (a model can be nested far deeper than the panel is wide). */
@@ -239,7 +240,16 @@ export function Tags({ scene, sel, run, byTag, setByTag }: { scene: Scene; sel: 
   const { t: tr } = useLocale();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [name, setName] = useState("");
-  const tags = Object.entries(scene.tags).sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }));
+  const [sort, setSort] = useState<TagSort>(loadTagSort);
+  // the colours to choose from are open for one tag at a time; the style controls (weight, dashes, cut fill) for all or none
+  const [colorFor, setColorFor] = useState<string | null>(null);
+  const [showStyles, setShowStyles] = useState(loadTagStyles);
+  const created = useRef<string[]>([]);
+  const names = Object.keys(scene.tags);
+  created.current = rememberTags(created.current, names);
+  const colorOf = (t: string) => scene.tagColors?.[t] ?? autoTagColor(t);
+  const tags = sortTags(names, sort, { created: created.current, color: colorOf, visible: (t) => scene.tags[t] }).map((t): [string, boolean] => [t, scene.tags[t]]);
+  const locked = new Set(scene.lockedTags ?? []);
   const used = (t: string) => scene.groups.filter((g) => g.tag === t).length + scene.instances.filter((i) => i.tag === t).length;
   const taggable = [...sel.groups, ...sel.instances];
   const solo = async (t: string) => {
@@ -251,24 +261,38 @@ export function Tags({ scene, sel, run, byTag, setByTag }: { scene: Scene; sel: 
     if (renaming && name.trim() && name.trim() !== renaming) await run({ cmd: "rename_tag", tag: renaming, to: name.trim() });
     setRenaming(null);
   };
+  const choose = (next: TagSort) => (setSort(next), saveTagSort(next));
+  const flipStyles = () => (saveTagStyles(!showStyles), setShowStyles(!showStyles));
   return (
     <>
       <div className="section-title sub tags-head">
         <span>{tr("outliner.tags")}</span>
+        <label className="tag-sort" title={tr("outliner.sortTip")}>
+          <select aria-label={tr("outliner.sort")} value={sort} onChange={(e) => choose((TAG_SORTS.find((x) => x === e.target.value) ?? DEFAULT_TAG_SORT))}>
+            {TAG_SORTS.map((x) => (
+              <option key={x} value={x}>
+                {tr(`outliner.sort.${x}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button className={`tag-styles-btn ${showStyles ? "on" : ""}`} title={tr("outliner.tagStyleTip")} aria-pressed={showStyles} onClick={flipStyles}>
+          {tr("outliner.tagStyle")}
+        </button>
         <label className="bytag" title={tr("outliner.byTagTip")}>
           <input type="checkbox" checked={byTag} onChange={(e) => setByTag(e.target.checked)} /> {tr("outliner.byTag")}
         </label>
       </div>
       <ul className="otree tags" aria-label={tr("outliner.tags")}>
         {tags.map(([t, vis]) => {
-          const color = hex(scene.tagColors?.[t] ?? autoTagColor(t));
+          const color = hex(colorOf(t));
+          const isLocked = locked.has(t);
           return (
             <li key={t}>
-              <div className={`orow ${vis ? "" : "dim"}`} style={{ paddingLeft: 6 }} onDoubleClick={() => (setRenaming(t), setName(t))} title={tr("outliner.dblRename")}>
-                <label className="swatch-in" title={tr("outliner.tagColor")}>
+              <div className={`orow tag-row ${vis ? "" : "dim"}`} onDoubleClick={() => (setRenaming(t), setName(t))} title={tr("outliner.dblRename")}>
+                <button className="swatch-in" title={tr("outliner.tagColor")} aria-label={tr("outliner.tagColor")} aria-expanded={colorFor === t} onClick={() => setColorFor((now) => (now === t ? null : t))}>
                   <span style={{ background: color }} />
-                  <input type="color" value={color} onChange={(e) => run({ cmd: "tag_color", tag: t, color: unhex(e.target.value) })} />
-                </label>
+                </button>
                 {renaming === t ? (
                   <input className="rename" autoFocus value={name} onChange={(e) => setName(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />
                 ) : (
@@ -281,12 +305,28 @@ export function Tags({ scene, sel, run, byTag, setByTag }: { scene: Scene; sel: 
                 <button className={`rowbtn eye ${vis ? "" : "keep"}`} title={vis ? tr("outliner.hideTag") : tr("outliner.showTag")} aria-label={vis ? tr("menu.hide") : tr("cut.show")} onClick={() => run({ cmd: "tag_visible", tag: t, visible: !vis })}>
                   {vis ? <Icons.eye /> : <Icons.eyeOff />}
                 </button>
+                <button className={`rowbtn tag-lock ${isLocked ? "keep" : ""}`} title={isLocked ? tr("outliner.tagLockedTip") : tr("outliner.tagLockTip")} aria-label={isLocked ? tr("outliner.unlock") : tr("sm.lock")} aria-pressed={isLocked} onClick={() => run({ cmd: "tag_lock", tag: t, locked: !isLocked })}>
+                  {isLocked ? <Icons.lock /> : <Icons.unlock />}
+                </button>
               </div>
-              <div className="tag-line">
-                <LineStyleControls label={`tag ${t}`} none={tr("outliner.default")} value={scene.tagStyles?.[t] ?? {}} onChange={(c) => run({ cmd: "tag_style", tag: t, ...c })} />
-                <CutStyleControls tag={t} style={scene.tagStyles?.[t]} run={run} />
-                <HatchControls tag={t} value={scene.tagStyles?.[t]?.cut?.fill === "hatch" ? scene.tagStyles?.[t]?.cut?.hatch : null} run={run} />
-              </div>
+              {colorFor === t && (
+                <div className="tag-colors" role="group" aria-label={tr("outliner.tagColor")}>
+                  {TAG_PRESETS.map((c) => (
+                    <button key={c.join()} className="tag-preset" title={hex([...c])} aria-label={hex([...c])} style={{ background: hex([...c]) }} onClick={() => run({ cmd: "tag_color", tag: t, color: [...c] })} />
+                  ))}
+                  <label className="tag-picker" title={tr("outliner.tagColorMore")}>
+                    <span>{tr("outliner.tagColorMore")}</span>
+                    <input type="color" value={color} onChange={(e) => run({ cmd: "tag_color", tag: t, color: unhex(e.target.value) })} />
+                  </label>
+                </div>
+              )}
+              {showStyles && (
+                <div className="tag-line">
+                  <LineStyleControls label={`tag ${t}`} none={tr("outliner.default")} value={scene.tagStyles?.[t] ?? {}} onChange={(c) => run({ cmd: "tag_style", tag: t, ...c })} />
+                  <CutStyleControls tag={t} style={scene.tagStyles?.[t]} run={run} />
+                  <HatchControls tag={t} value={scene.tagStyles?.[t]?.cut?.fill === "hatch" ? scene.tagStyles?.[t]?.cut?.hatch : null} run={run} />
+                </div>
+              )}
             </li>
           );
         })}

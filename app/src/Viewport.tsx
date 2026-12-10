@@ -45,8 +45,9 @@ import { pickDimension, pickedDimension, subscribeDimension } from "./dimsel";
 import { AXES, AXIS_COLORS, closestOnLine, infer, pruneRecent, rayFrom, setDrawingAxes, V, type Axis, type InferEnv, type Pick, type Snap } from "./inference";
 import { combine, EMPTY, selIds, selMode, toggle, type Sel } from "./selection";
 import { formatLength, parseLengths } from "./units";
-import { autoTagColor, ACCENT, BACKGROUNDS, hasSky, skyDome, tintSky } from "./viewport/colors";
+import { autoTagColor, ACCENT, WARN_RED, BACKGROUNDS, hasSky, skyDome, tintSky } from "./viewport/colors";
 import { hexNumber, loadSelectionStyle, onSelectionStyle } from "./selectionstyle";
+import { splitLocked } from "./viewport/lockedsel";
 import { FrameWatch } from "./viewport/framewatch";
 import { FrameGovernor, LIVE_BASE_EXPOSURE, LIVE_PRESETS, effectiveQuality, exposureOf, liveFill, liveStyles, qualityOf, type LiveStats } from "./viewport/live";
 import { LiveRig, LiveSky } from "./viewport/liverig";
@@ -2325,25 +2326,28 @@ export default function Viewport(props: Props) {
     // the person's selection look (#513): a stronger tint, and edges drawn wide over the model's own line work
     // (a 1 px line in the accent was lost under Profiles and Line weights)
     const look = selLook.current;
-    const selColor = hexNumber(look.color);
-    if (owners.size) T.overlay.add(overlayMesh(trianglesOf(owners), look.tint, selColor));
-    const sl = selectionLines(sel);
-    if (sl.length) T.overlay.add(look.width > 1 ? wideLines(sl, selColor, look.width) : lines(sl, selColor, false));
-    // a box around whole groups / components
-    for (const id of [...sel.groups, ...sel.instances]) {
-      const pos = trianglesOf(sel.groups.includes(id) ? groupFaces(id) : new Set([id]));
-      if (!pos.length) continue;
-      const b = new THREE.Box3().setFromBufferAttribute(new THREE.Float32BufferAttribute(pos, 3));
-      T.overlay.add(new THREE.Box3Helper(b, new THREE.Color(selColor)));
+    // what is on a locked tag is red (#558)
+    const { free, locked } = splitLocked(sel, s);
+    for (const [part, color] of [[free, hexNumber(look.color)], [locked, WARN_RED]] as const) {
+      const partOwners = ownersOf(part);
+      if (partOwners.size) T.overlay.add(overlayMesh(trianglesOf(partOwners), look.tint, color));
+      const sl = selectionLines(part);
+      if (sl.length) T.overlay.add(look.width > 1 ? wideLines(sl, color, look.width) : lines(sl, color, false));
+      // a box around whole groups / components
+      for (const id of [...part.groups, ...part.instances]) {
+        const pos = trianglesOf(part.groups.includes(id) ? groupFaces(id) : new Set([id]));
+        if (!pos.length) continue;
+        const b = new THREE.Box3().setFromBufferAttribute(new THREE.Float32BufferAttribute(pos, 3));
+        T.overlay.add(new THREE.Box3Helper(b, new THREE.Color(color)));
+      }
     }
     // what a click would do, shown on what it would do it to
     const tool = live.current.tool;
-    const RED = 0xe5484d;
     const h = st.current.hover;
     if (h != null && (!owners.has(h) || tool !== "select")) {
       const hp = trianglesOf(tool === "push" || tool === "offset" || tool === "inset" ? new Set([h]) : hoverOwners(h));
       if (hp.length) {
-        if (tool === "erase") T.overlay.add(overlayMesh(hp, 0.35, RED));
+        if (tool === "erase") T.overlay.add(overlayMesh(hp, 0.35, WARN_RED));
         else if (tool === "paint") {
           const c = live.current.color;
           T.overlay.add(overlayMesh(hp, 0.7, new THREE.Color(c[0], c[1], c[2]).getHex()));
@@ -2367,7 +2371,7 @@ export default function Viewport(props: Props) {
         const e = s.edgeList.find((x) => x.id === id);
         if (e) seg.push(...e.a, ...e.b);
       }
-      if (seg.length) T.overlay.add(lines(seg, tool === "erase" ? RED : ACCENT, false));
+      if (seg.length) T.overlay.add(lines(seg, tool === "erase" ? WARN_RED : ACCENT, false));
     }
   }
 

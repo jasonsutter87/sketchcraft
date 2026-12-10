@@ -360,6 +360,8 @@ pub fn changes(before: &Model, after: &Model) -> Dirty {
         tags,
         environment,
         tag_colors,
+        // a lock changes what can be edited, not what is drawn
+        locked_tags: _,
         definitions,
         instances,
         guides: _,
