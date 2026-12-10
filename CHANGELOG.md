@@ -53,6 +53,9 @@ What changed in each SketchCraft release, newest first. The format follows
   are at the end of the Tools menu. Desktop and the browser build are unchanged. Refs #508.
 
 ### Fixed
+- **No Blender on phones and tablets.** The Android app offered Render with Blender (in the Render window, the File menu
+  and the Previz panel), which can't work there: Blender runs beside the desktop app. It's left out on a phone or tablet
+  and in the browser version, like PhotoCraft.
 - **Picking something no longer makes the whole view jump (#601).** In the Classic and Desktop layouts the strip of quick
   actions above the model wrapped to a second row when a selection filled it, pushing the model (and the axes) down a row.
   It stays one row now; what doesn't fit scrolls sideways, with the mouse wheel too.

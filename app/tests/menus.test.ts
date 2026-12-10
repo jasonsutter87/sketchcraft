@@ -28,6 +28,7 @@ function stub(over: Partial<MenuCtx> = {}): { ctx: MenuCtx; calls: string[] } {
     showRight: true,
     leftTabs: ["outliner", "library", "views"],
     desktop: true,
+    blender: true,
     textureCraft: true,
     file: group("file"),
     edit: group("edit"),
@@ -191,6 +192,9 @@ describe("what is available", () => {
   it("hides Check for updates outside the desktop app, and the Library on paper", () => {
     expect(buildMenuActions(stub({ desktop: false }).ctx)["help.updates"].hidden).toBe(true);
     expect(buildMenuActions(stub({ desktop: true }).ctx)["help.updates"].hidden).toBe(false);
+    // Blender runs beside the desktop engine: not on a phone or tablet, nor in the browser build
+    expect(buildMenuActions(stub({ blender: false }).ctx)["file.renderblender"].hidden).toBe(true);
+    expect(buildMenuActions(stub({ blender: true }).ctx)["file.renderblender"].hidden).toBe(false);
     expect(buildMenuActions(stub({ leftTabs: ["pages", "outliner", "views"] }).ctx)["win.library"].enabled).toBe(false);
   });
 

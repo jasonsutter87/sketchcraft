@@ -309,6 +309,8 @@ export const inTauri = "__TAURI_INTERNALS__" in window;
 export const inWasm = !inTauri && import.meta.env.VITE_ENGINE === "wasm";
 /** the Android (later iOS) app: tablets for now; it doesn't update itself */
 export const onMobileApp = inTauri && /Android|iPhone|iPad/i.test(navigator.userAgent);
+/** Blender can render here: it runs beside the desktop engine, never on a phone or tablet or in the browser build */
+export const blenderHere = !onMobileApp && !inWasm;
 const BRIDGE = `http://127.0.0.1:${import.meta.env.VITE_BRIDGE_PORT ?? 5175}`;
 
 // In a plain browser the bridge needs its per-launch token. The dev server

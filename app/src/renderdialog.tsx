@@ -1,6 +1,6 @@
 // The Render dialog: quality, size, sun and light settings, and the progressive render.
 import { useEffect, useRef, useState } from "react";
-import { exec } from "./engine";
+import { blenderHere, exec } from "./engine";
 import { savedSettings } from "./skins";
 import { pickSave, pickBlender, pickFolder } from "./files";
 import { animRange, hasKeys, type AnimData } from "./anim";
@@ -307,7 +307,7 @@ export function RenderDialog({ camera, aspect, name, anim, onClose, onToast, sta
     return st;
   };
   useEffect(() => {
-    void loadBlender();
+    if (blenderHere) void loadBlender();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const locate = async (kind: "file" | "folder") => {
@@ -589,9 +589,11 @@ export function RenderDialog({ camera, aspect, name, anim, onClose, onToast, sta
                     <button className="btn small" data-testid="render-video" onClick={() => void goVideo("photoreal")} disabled={sunDown} title={t("render.video.tip")}>
                       {t("render.video")}
                     </button>
-                    <button className="btn small ghost" data-testid="render-video-blender" onClick={() => void goVideo("blender")} disabled={sunDown || blender == null} title={blender?.found ? t("render.video.blender.tip") : blenderProblem(blender ?? { found: false }, t("render.blender.missing"))}>
-                      {t("render.blender")}
-                    </button>
+                    {blenderHere && (
+                      <button className="btn small ghost" data-testid="render-video-blender" onClick={() => void goVideo("blender")} disabled={sunDown || blender == null} title={blender?.found ? t("render.video.blender.tip") : blenderProblem(blender ?? { found: false }, t("render.blender.missing"))}>
+                        {t("render.blender")}
+                      </button>
+                    )}
                     {video?.framesKept && (
                       <button className="btn small ghost" onClick={() => void saveFrames()} title={t("render.video.frames.tip")}>
                         {t("render.video.frames")}
@@ -603,9 +605,11 @@ export function RenderDialog({ camera, aspect, name, anim, onClose, onToast, sta
                 <button className="btn small" onClick={() => go(false)} disabled={sunDown}>
                   {img ? t("render.again") : t("render.go")}
                 </button>
-                <button className="btn small ghost" onClick={() => void goBlender()} disabled={sunDown || blender == null} title={blender?.found ? t("render.blender.tip").replace("{version}", () => String(blender.version ?? "Blender")) : blenderProblem(blender ?? { found: false }, t("render.blender.missing"))}>
-                  {t("render.blender")}
-                </button>
+                {blenderHere && (
+                  <button className="btn small ghost" onClick={() => void goBlender()} disabled={sunDown || blender == null} title={blender?.found ? t("render.blender.tip").replace("{version}", () => String(blender.version ?? "Blender")) : blenderProblem(blender ?? { found: false }, t("render.blender.missing"))}>
+                    {t("render.blender")}
+                  </button>
+                )}
                   </>
                 )}
                 {!animating && img && progress && !viaBlender && (
