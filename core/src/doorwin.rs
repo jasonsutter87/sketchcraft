@@ -9,6 +9,7 @@
 //! resized afterwards: the wall is rebuilt and every opening in it cut again.
 
 use crate::model::{Definition, Id, Model};
+use std::collections::BTreeSet;
 use anyhow::{anyhow, bail, Result};
 use glam::{DMat4, DVec3};
 use serde_json::{json, Map, Value};
@@ -17,14 +18,20 @@ use serde_json::{json, Map, Value};
 const DOOR: ((f64, f64), (f64, f64)) = ((0.4, 3.0), (1.5, 3.5));
 const WINDOW: ((f64, f64), (f64, f64)) = ((0.2, 5.0), (0.2, 3.0));
 const MAX_SILL: f64 = 3.0;
+/// A rough opening (the cut alone, no door or window in it) may be as tall as a door.
+const ROUGH: ((f64, f64), (f64, f64)) = ((0.2, 5.0), (0.2, 3.5));
+/// The kind of a rough opening: a hidden component whose only geometry is the outline to cut, so it moves, resizes
+/// and is deleted like a door or window and the wall is rebuilt with the hole where it is.
+const ROUGH_KIND: &str = "rough";
 /// The least wall left between two openings, in metres.
 const GAP: f64 = 0.05;
 
-fn ifc_class(kind: &str) -> &'static str {
-    if kind == "door" {
-        "IfcDoor"
-    } else {
-        "IfcWindow"
+/// The IFC class of a door or window (a rough opening is no building element: none).
+fn ifc_class(kind: &str) -> Option<&'static str> {
+    match kind {
+        "door" => Some("IfcDoor"),
+        "window" => Some("IfcWindow"),
+        _ => None,
     }
 }
 
@@ -39,6 +46,7 @@ pub fn sized(def: &Definition) -> Option<(&'static str, f64, f64)> {
     let kind = match kind {
         "door" => "door",
         "window" => "window",
+        ROUGH_KIND => ROUGH_KIND,
         _ => return None,
     };
     let (w, h) = size.split_once('x')?;
@@ -46,7 +54,11 @@ pub fn sized(def: &Definition) -> Option<(&'static str, f64, f64)> {
 }
 
 fn check_size(kind: &str, w: f64, h: f64, sill: f64) -> Result<()> {
-    let ((w0, w1), (h0, h1)) = if kind == "door" { DOOR } else { WINDOW };
+    let ((w0, w1), (h0, h1)) = match kind {
+        "door" => DOOR,
+        ROUGH_KIND => ROUGH,
+        _ => WINDOW,
+    };
     if !(w0..=w1).contains(&w) || !(h0..=h1).contains(&h) {
         bail!("a {kind} is {w0}-{w1} m wide and {h0}-{h1} m tall");
     }
@@ -59,7 +71,9 @@ fn check_size(kind: &str, w: f64, h: f64, sill: f64) -> Result<()> {
 /// The commands that draw a door or window `w` wide and `h` tall: origin at its bottom-left on the wall, facing -Y
 /// (as the library's Door and Window are drawn).
 fn script(kind: &str, w: f64, h: f64) -> Vec<Value> {
-    if kind == "door" {
+    if kind == ROUGH_KIND {
+        vec![json!({"cmd": "polygon", "points": [[0, 0, 0], [w, 0, 0], [w, 0, h], [0, 0, h]]})]
+    } else if kind == "door" {
         let ix = (w * 0.15).min(0.15);
         let (u0, u1, l0, l1) = (h * 0.571, h * 0.929, h * 0.119, h * 0.476);
         vec![
@@ -142,7 +156,11 @@ impl Model {
             return Ok(id);
         }
         let id = self.new_id();
-        let name = if kind == "door" { "Door" } else { "Window" };
+        let name = match kind {
+            "door" => "Door",
+            ROUGH_KIND => "Rough opening",
+            _ => "Window",
+        };
         self.definitions.insert(id, Definition { name: name.to_string(), model: std::sync::Arc::new(e.model), attrs: Default::default(), source: Some(src), cuts: true, face_me: false });
         Ok(id)
     }
@@ -249,7 +267,11 @@ impl Model {
             self.instances.remove(&inst);
             return Err(e);
         }
-        self.classes.insert(inst, ifc_class(kind).to_string());
+        if let Some(class) = ifc_class(kind) {
+            self.classes.insert(inst, class.to_string());
+        } else if let Some(i) = self.instances.get_mut(&inst) {
+            i.hidden = true;
+        }
         Ok(json!({"instance": inst, "kind": kind, "width": w, "height": h, "sill": sill}))
     }
 
@@ -270,6 +292,32 @@ impl Model {
         let back = crate::openings::back_outline(&def.model)?;
         let world: Vec<DVec3> = back.iter().map(|p| i.transform.transform_point3(*p)).collect();
         self.groups.iter().filter(|(_, g)| g.recipe.is_some()).find_map(|(&g, _)| self.wall_face_for(&world, &[g]).map(|f| (g, f)))
+    }
+
+    /// The walls the Wall tool made that the components among `ids` that cut are cut into: what to rebuild when they
+    /// move or go. A wall that is itself among `ids` moves whole, with its openings, and isn't one of them.
+    pub(crate) fn walls_cut_by(&self, ids: &[Id]) -> BTreeSet<Id> {
+        ids.iter()
+            .filter(|i| self.instances.get(i).is_some_and(|x| self.definitions.get(&x.def).is_some_and(|d| d.cuts)))
+            .filter_map(|&i| self.opening_wall(i).map(|(wall, _)| wall))
+            .filter(|w| !ids.contains(w))
+            .collect()
+    }
+
+    /// Rebuild `walls` (from `walls_cut_by`, after the components moved or were deleted) with every opening cut where
+    /// its component now is: the old holes fill, the new ones open (#608). A wall edited by hand since can't be
+    /// rebuilt and keeps its holes as they were. A component moved onto another opening is refused.
+    pub(crate) fn recut_walls(&mut self, walls: &BTreeSet<Id>) -> Result<()> {
+        for &wall in walls {
+            if self.part_info(wall)?["edited"] == true {
+                continue;
+            }
+            let r = self.rebuild_part(wall, &Map::new(), false)?;
+            if !r["openings_overlapping"].is_null() {
+                bail!("that would overlap or touch another door or window in the wall: leave at least {} cm of wall between them", GAP * 100.0);
+            }
+        }
+        Ok(())
     }
 
     /// Resize a placed door or window, or raise a window's sill: it keeps its place along the wall, and the wall is

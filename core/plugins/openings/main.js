@@ -3,7 +3,7 @@
 // "Openings: punch into a wall…" takes a picked wall (the group, or one of its sides) and places a row, or a grid, of
 // windows, doors, garage doors or rough openings: spread evenly or centred at a gap, with sill and head heights. Each
 // one goes through the engine's `opening` command, so the Door and Window components cut their own holes and the wall
-// stays a Wall part that can be rebuilt; a rough opening is a cut whose component is taken away again.
+// stays a Wall part that can be rebuilt; a rough opening is the same cut with a hidden component in place of the window.
 //
 // "Openings: frame the wall…" builds Stud wall framing for a picked wall: plates and studs at a spacing, and round
 // every hole in its side (whoever made it: this plugin, the Door and Window tools or a push/pull) a header, king and
@@ -186,11 +186,9 @@ async function punch(ctx, w, o, engine) {
   const at = await ctx.run({ cmd: "pick", at: mid, facing: w.n });
   const host = at && at.ok !== false && at.exact ? at.face : null;
   if (host == null) return "there's already an opening there";
-  const kind = engine === "rough" ? (o.lo > EPS ? "window" : "door") : engine;
-  const r = await ctx.run({ cmd: "opening", kind, host, at: mid, width: o.b - o.a, height: o.hi - o.lo, sill: o.lo });
+  // a rough opening is the cut alone: the engine keeps it as a hidden component, so moving or deleting it moves or refills the hole
+  const r = await ctx.run({ cmd: "opening", kind: engine, host, at: mid, width: o.b - o.a, height: o.hi - o.lo, sill: o.lo });
   if (!r || r.ok === false) return (r && r.error) || "the engine refused it";
-  // a rough opening is the cut alone: the component goes, the hole stays
-  if (engine === "rough") await ctx.run({ cmd: "delete", ids: [r.instance] });
   return null;
 }
 
