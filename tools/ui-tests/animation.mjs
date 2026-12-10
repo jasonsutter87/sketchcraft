@@ -118,11 +118,13 @@ const model0 = await cubeMaxX();
 const [cx, cy] = await screen([0.5, 0.5, 1]);
 await p.mouse.click(cx, cy);
 check(await until(async () => (await sel()).groups.length === 1), 'the cube is picked');
-check(await until(async () => (await p.getByTestId('cb-name').inputValue().catch(() => '')) === 'Cube'), 'the Channel Box shows its name');
+// what the picked thing is, for a failure's message: the cube's id, what is selected, the groups there are and the name the Channel Box shows
+const picked = async () => JSON.stringify({ cube: g, selected: (await sel()).groups, groups: (await scene()).groups.map((x) => [x.id, x.name]), name: await p.getByTestId('cb-name').inputValue().catch(() => null) });
+check(await until(async () => (await p.getByTestId('cb-name').inputValue().catch(() => '')) === 'Cube'), 'the Channel Box shows its name', await picked());
 await p.keyboard.press('s');
 await until(async () => Object.keys((await scene()).anim?.tracks ?? {}).length === 1);
 let s = await scene();
-check(!!s.anim?.tracks[String(g)], 'S keys the picked cube');
+check(!!s.anim?.tracks[String(g)], 'S keys the picked cube', `${await picked()} tracks ${Object.keys(s.anim?.tracks ?? {})}`);
 check(await until(async () => (await p.getByTestId('ts-key').count()) === 1), 'a red mark shows on the Time slider at the key');
 check(await until(async () => (await p.getByTestId('cb-px').getAttribute('data-state')) === 'key'), 'the X field is red: it is on a key');
 // 4. the playback range ends at frame 48 (2 s at 24 fps); go there and type an X value: that keys the channel

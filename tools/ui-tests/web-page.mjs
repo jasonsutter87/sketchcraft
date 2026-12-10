@@ -189,7 +189,7 @@ const centre = async (page) => {
   await settle(d);
   check((await d.title()) === MODEL, `the tab is titled with the model's name (${await d.title()})`);
   const labels = await d.locator('button:visible').allTextContents();
-  check(labels.join('|') === 'Overview|Tower only|Close on block|Iso|Top|Front|Right|X-Ray|Parallel|Shadows|Edges|Fit|Auto-rotate', `the buttons are the saved scenes, the views and switches chosen, Fit and Auto-rotate (${labels.join('|')})`);
+  check(labels.join('|') === 'Overview|Tower only|Close on block|Iso|Top|Front|Right|Plan|X-Ray|Parallel|Shadows|Edges|Fit|Auto-rotate', `the buttons are the saved scenes, the views (Plan too) and switches chosen, Fit and Auto-rotate (${labels.join('|')})`);
   check((await d.locator('#menu').isHidden()) && (await d.locator('#section, #section-pick').count()) === 2 && (await d.locator('#section:visible, #section-pick:visible').count()) === 0, 'on a desktop there is no View menu, and a model with no sections has no section controls');
   check((await d.locator('#scenes button[aria-pressed=true]').textContent()) === 'Tower only', 'it opens on the scene chosen in the dialog');
   const credit = d.locator('a.credit');
