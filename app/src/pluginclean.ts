@@ -180,7 +180,7 @@ const HEX_COLOR = /^#(?:([0-9a-f]{3})|([0-9a-f]{6}))$/i;
 export function cleanColor(v: unknown): number | null {
   if (typeof v !== "string") return null;
   const s = v.trim().toLowerCase();
-  if (s in PREVIEW_COLORS) return PREVIEW_COLORS[s];
+  if (Object.hasOwn(PREVIEW_COLORS, s)) return PREVIEW_COLORS[s];
   const m = HEX_COLOR.exec(s);
   if (!m) return null;
   return m[2] ? parseInt(m[2], 16) : parseInt([...m[1]].map((c) => c + c).join(""), 16);
@@ -220,14 +220,16 @@ export function hostLabel(h: unknown): string {
   return s.length > MAX_HOST ? `…${s.slice(-(MAX_HOST - 1))}` : s;
 }
 
+/** A list of download hosts as shown for consent, each whole (see `hostLabel`), at most `max` of them. */
+export const hostList = (v: unknown, max = Infinity): string[] => (Array.isArray(v) ? v : []).map(hostLabel).filter(Boolean).slice(0, max);
+
 /**
  * The hosts line of the install confirmation: every host in full, and which ones a replacement adds. The comparison
  * is on the whole strings, so a host that only differs after its first characters still counts as new.
  */
 export function installHosts(now: unknown, was: unknown, replacing: boolean): { hosts: string[]; added: string[] } {
-  const list = (v: unknown) => (Array.isArray(v) ? v : []).map(hostLabel).filter(Boolean);
-  const hosts = list(now);
-  const old = new Set(list(was));
+  const hosts = hostList(now);
+  const old = new Set(hostList(was));
   return { hosts, added: replacing ? hosts.filter((h) => !old.has(h)) : [] };
 }
 

@@ -2,7 +2,7 @@
 // against the site's index, matched with what is installed, kept for offline), filtered for the Browse tab, and
 // installed from there (plugin_library_install: the download must match the index's size and fingerprint).
 import { exec } from "./engine";
-import { cleanLabel, cleanText } from "./pluginclean";
+import { cleanLabel, cleanText, hostList } from "./pluginclean";
 
 export type Tier = "official" | "reviewed" | "community";
 export const TIERS: Tier[] = ["official", "reviewed", "community"];
@@ -49,6 +49,8 @@ export interface Library {
 }
 
 const MAX_TAGS_SHOWN = 6;
+/** the most hosts an entry lists */
+const MAX_HOSTS = 20;
 const strings = (v: unknown, max: number, each: number): string[] => (Array.isArray(v) ? v.map((x) => cleanLabel(x, each)).filter(Boolean).slice(0, max) : []);
 
 /** One entry from the engine, every text cleaned again before React sees it (the index is from the web). */
@@ -70,14 +72,15 @@ export function cleanEntry(v: Record<string, unknown>): LibEntry | null {
     changes: v.changes == null ? null : cleanText(v.changes, 300),
     featured: v.featured === true,
     pictures: Array.isArray(v.pictures) ? Math.min(v.pictures.length, 6) : 0,
-    hosts: strings(v.hosts, 20, 120),
+    // whole, so the part that says whose site it is shows (the engine allows 253 characters)
+    hosts: hostList(v.hosts, MAX_HOSTS),
     installed: v.installed == null ? null : cleanLabel(v.installed, 30),
     builtin: v.builtin === true,
     update: v.update === true,
     fromLibrary: v.from_library === true,
     fits: v.fits !== false,
     why: v.why == null ? null : cleanLabel(v.why, 200),
-    newHosts: strings(v.new_hosts, 20, 120),
+    newHosts: hostList(v.new_hosts, MAX_HOSTS),
   };
 }
 

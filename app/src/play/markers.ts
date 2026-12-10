@@ -53,11 +53,13 @@ export const noMarkers = (): Markers => ({ spawn: null, triggers: [], collectibl
 const SPAWN = /^\s*spawn\s*point\b[^\d-]*(-?\d+(?:\.\d+)?)?/i;
 const TRIGGER = /^\s*trigger\s*:\s*(.*)$/i;
 const COLLECTIBLE = /^\s*collectible\b\s*(?::\s*(.*))?$/i;
-const CHECKPOINT = /^\s*checkpoint\b\s*\d*\s*$/i;
+const CHECKPOINT = /^\s*checkpoint(?:\s+\d+)?\s*$/i;
 const FINISH = /^\s*finish(?:\s*line)?\s*$/i;
 type Kind = "spawn" | "trigger" | "collectible" | "checkpoint" | "finish";
 const KINDS: [Kind, RegExp][] = [["spawn", SPAWN], ["trigger", TRIGGER], ["collectible", COLLECTIBLE], ["checkpoint", CHECKPOINT], ["finish", FINISH]];
-const kindOf = (name: string): Kind | null => KINDS.find(([, re]) => re.test(name))?.[0] ?? null;
+/** the longest name a marker has (a trigger's message is cut to 200): a longer one is never a marker, and isn't matched */
+const MAX_MARKER_NAME = 256;
+const kindOf = (name: string): Kind | null => (name.length > MAX_MARKER_NAME ? null : (KINDS.find(([, re]) => re.test(name))?.[0] ?? null));
 
 /** the name a spawn point gets, from the way it faces (degrees) */
 export const spawnName = (degrees: number) => `Spawn point ${Math.round(degrees)}`;
