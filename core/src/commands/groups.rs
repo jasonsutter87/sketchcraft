@@ -3,9 +3,12 @@
 
 use super::*;
 
-/// `triangles`: the most it answers, and the most groups and placements it takes
-const MAX_TRIANGLES: usize = 200_000;
+/// `triangles`: the most it answers (a reply of about 9 MB; Cloth drape takes 60,000), and the most groups and
+/// placements it takes
+const MAX_TRIANGLES: usize = 100_000;
 const MAX_TRIANGLE_IDS: usize = 1000;
+/// `triangles` answers points to a micrometre: far under what a plugin can use, and a third of the reply's size
+const TRIANGLE_STEP: f64 = 1e6;
 
 impl Engine {
     pub(super) fn run_groups(&mut self, cmd: Command) -> Result<Value> {
@@ -75,7 +78,7 @@ impl Engine {
                             truncated = true;
                             break 'faces;
                         }
-                        tris.push([a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z]);
+                        tris.push([a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z].map(|v| (v * TRIANGLE_STEP).round() / TRIANGLE_STEP));
                     }
                 }
                 json!({"triangles": tris, "total": tris.len(), "truncated": truncated})
@@ -190,7 +193,10 @@ impl Engine {
                 m.ungroup(id)?;
                 json!({})
             }
-            Command::MakeUnique { id } => json!({"component": m.make_unique(id)?}),
+            Command::MakeUnique { id } => {
+                m.check_unlocked(&[id])?;
+                json!({"component": m.make_unique(id)?})
+            }
             Command::Connected { id, all } => {
                 let (faces, edges) = m.connected(id, all)?;
                 json!({"faces": faces, "edges": edges})
@@ -265,6 +271,10 @@ impl Engine {
                 Value::Object(out)
             }
             Command::Resize { factor } => {
+                // the whole model scales: a locked thing in it would change too
+                if let Some(name) = m.any_locked() {
+                    bail!("{name} is locked: unlock it before resizing the model");
+                }
                 m.resize(factor)?;
                 json!({"factor": factor})
             }

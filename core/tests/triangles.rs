@@ -78,3 +78,19 @@ fn hidden_and_unknown_give_nothing_and_too_many_ids_is_refused() {
     let r = e.exec_json(&json!({"cmd": "triangles", "ids": (1..=1001).collect::<Vec<u64>>()}).to_string());
     assert_eq!(r["ok"], false);
 }
+
+#[test]
+fn its_points_are_kept_to_a_micrometre() {
+    // found by the 0.3.18 gate (R0318-E04): one call answered 30 MB
+    let mut e = Engine::new();
+    let g = ok(&mut e, json!({"cmd": "begin_group", "name": "Ball"}))["group"].as_u64().unwrap();
+    let c = ok(&mut e, json!({"cmd": "circle", "center": [0.1234567891, 0, 0], "radius": 1.0, "segments": 7}));
+    let f = c["face"].clone();
+    ok(&mut e, json!({"cmd": "pushpull", "face": f, "distance": 1.0}));
+    ok(&mut e, json!({"cmd": "end_group"}));
+    for t in tris(&mut e, vec![g]) {
+        for v in t {
+            assert!(((v * 1e6).round() / 1e6 - v).abs() < 1e-12, "{v} carries more than micrometres");
+        }
+    }
+}
