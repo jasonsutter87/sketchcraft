@@ -4,6 +4,10 @@
 //   SKETCHCRAFT_ENGINE=wasm SKETCHCRAFT_DEV_PORT=8091 node tools/ui-tests/strip-steady.mjs  (or through run.mjs with the bridge)
 import { IN_PAGE_ENGINE, launch, PAGE, pageExec } from "../demos/lib.mjs";
 
+// narrow enough that a selection's actions are more than the row holds even where the fonts are narrower (Linux), and
+// still wider than the phone layouts (700 px and below)
+const NARROW = { width: 800, height: 760 };
+
 let failed = 0;
 const check = (ok, what, more = "") => {
   console.log(
@@ -15,9 +19,7 @@ const check = (ok, what, more = "") => {
 const browser = await launch();
 for (const layout of ["classic", "desktop"]) {
   // a narrow window, so a selection's actions are more than one row's worth
-  const ctx = await browser.newContext({
-    viewport: { width: 1100, height: 760 },
-  });
+  const ctx = await browser.newContext({ viewport: NARROW });
   await ctx.addInitScript((layout) => {
     if (sessionStorage.getItem("seeded")) return;
     sessionStorage.setItem("seeded", "1");
@@ -70,6 +72,7 @@ for (const layout of ["classic", "desktop"]) {
   check(
     scrolls,
     `${layout}: in a narrow window the actions are more than the row holds (so it scrolls)`,
+    `scroll width ${await strip.evaluate((s) => s.scrollWidth)} vs ${await strip.evaluate((s) => s.clientWidth)} visible`,
   );
   // what doesn't fit is a turn of the mouse wheel away (the strip has no scroll bar)
   const box = await strip.boundingBox();

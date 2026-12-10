@@ -6,9 +6,12 @@
 // 40 px buttons, a submenu replaces its parent under a Back row on a phone and still cascades on a computer.
 // Round three: while a submenu is open on a phone, the menus it came from are not drawn (only the submenu and its Back row show).
 // In a real browser against the dev page (docs/dev/building.md; SKETCHCRAFT_ENGINE=wasm needs no bridge).
-import { launch, PAGE, pageExec } from '../demos/lib.mjs';
+import { launch, PAGE } from '../demos/lib.mjs';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// an engine command through the page's own hook, which also brings the answer on screen (a command sent to the bridge
+// from outside only shows after a reload)
+const pageExec = (p, c) => p.evaluate((cmd) => window.__sketchcraftRun(cmd), c);
 let failed = 0;
 const check = (ok, what, more = '') => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${more ? ` (${more})` : ''}`);
@@ -149,13 +152,15 @@ for (const [name, size] of Object.entries(SIZES)) {
     return {
       orow: [...document.querySelectorAll('.panel .orow')].map((e) => e.getBoundingClientRect().height).filter((h) => h > 0),
       btns: [...document.querySelectorAll('.panel .orow.on .rowbtn')].map(px).filter(Boolean),
+      tagBtns: [...document.querySelectorAll('.panel .orow.tag-row .rowbtn')].map(px).filter(Boolean),
       swatch: [...document.querySelectorAll('.panel .swatch-in')].map(px).filter(Boolean),
-      keep: document.querySelectorAll('.panel .orow:not(.on) .rowbtn:not(.keep)').length,
-      shown: [...document.querySelectorAll('.panel .orow:not(.on) .rowbtn:not(.keep)')].filter((e) => e.getBoundingClientRect().width > 0).length,
+      keep: document.querySelectorAll('.panel .orow:not(.on):not(.tag-row) .rowbtn:not(.keep)').length,
+      shown: [...document.querySelectorAll('.panel .orow:not(.on):not(.tag-row) .rowbtn:not(.keep)')].filter((e) => e.getBoundingClientRect().width > 0).length,
     };
   });
   check(rows.orow.length > 0 && rows.orow.every((h) => h >= 38), `${tag}: Outliner rows are 40 px`, rows.orow.map(Math.round).join(','));
   check(rows.btns.length >= 2 && rows.btns.every(([w, h]) => w >= 40 && h >= 40), `${tag}: the selected row's eye and lock are 40 px`, JSON.stringify(rows.btns));
+  check(rows.tagBtns.length >= 2 && rows.tagBtns.every(([w, h]) => w >= 40 && h >= 40), `${tag}: a tag's row always has its eye and lock, 40 px`, JSON.stringify(rows.tagBtns));
   check(rows.shown === 0, `${tag}: an unselected row hides its eye and lock`, `${rows.shown} shown`);
   check(rows.swatch.length > 0 && rows.swatch.every(([w, h]) => w >= 40 && h >= 40), `${tag}: a tag's colour box is 40 px`, JSON.stringify(rows.swatch));
   const cb = await p.evaluate(() => [...document.querySelectorAll('.panel .cb-row')].map((e) => Math.round(e.getBoundingClientRect().height)).filter((h) => h > 0));
