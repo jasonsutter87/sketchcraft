@@ -859,12 +859,6 @@ impl Engine {
         s.undo_len
     }
 
-    /// Forget the steps Redo would go forward through (after a call's own steps were taken back one by one).
-    pub fn drop_redo(&mut self) {
-        self.redo.clear();
-        self.redo_origins.clear();
-    }
-
     /// Close an open batch now (the person went on working): what it did becomes one undo step.
     pub fn close_batch(&mut self) {
         self.end_batch();

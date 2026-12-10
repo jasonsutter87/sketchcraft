@@ -384,28 +384,6 @@ fn las(b: &[u8]) -> Result<Raw> {
     Ok(Raw { points, colors })
 }
 
-/// The cloud point nearest a ray (within `radius` of it, in meters at that
-/// distance per meter along the ray: a cone), for snapping.
-pub fn nearest_to_ray(c: &Cloud, origin: DVec3, dir: DVec3, cone: f64) -> Option<DVec3> {
-    let d = dir.normalize_or_zero();
-    let mut best: Option<(f64, DVec3)> = None;
-    for p in c.points.chunks_exact(3) {
-        let q = DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64);
-        let t = (q - origin).dot(d);
-        if t <= 0.0 {
-            continue;
-        }
-        let off = (q - origin - d * t).length();
-        if off <= cone * t {
-            let score = off / t + t * 1e-6;
-            if best.is_none_or(|(s, _)| score < s) {
-                best = Some((score, q));
-            }
-        }
-    }
-    best.map(|(_, q)| q)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -53,7 +53,6 @@ const REASONS: Record<string, string> = {
   "Your computer uses this one (reload, full screen, developer tools).": "keys.why.osF",
 };
 export const reasonText = (why: string, t: T): string => (REASONS[why] ? t(REASONS[why]) : why);
-export const REASON_ENGLISH = Object.keys(REASONS);
 
 /** an import's "left out" reason (made in sketchupkeys.ts / keymap.ts), in the language */
 export function whyText(why: string, t: T, defs: CommandDef[] = []): string {

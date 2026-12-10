@@ -100,7 +100,6 @@ struct Side {
     n: DVec3,
     along: DVec3,
     plane: DVec3,
-    a: (f64, f64),
     z: (f64, f64),
     /// where along it an opening can go: where this face and the wall's other face both are, less `GAP` at an end
     /// where they don't finish together (a corner, where the other wall runs on)
@@ -158,7 +157,7 @@ impl Model {
         let pts = self.pts(&f.outer);
         let ext = |pts: &[DVec3], g: &dyn Fn(&DVec3) -> f64| pts.iter().fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(g(p)), h.max(g(p))));
         let a = ext(&pts, &|p| p.dot(along));
-        Ok(Side { n, along, plane: pts[0], a, z: ext(&pts, &|p| p.z), fit: self.wall_fit(host, n, pts[0], a, &ext) })
+        Ok(Side { n, along, plane: pts[0], z: ext(&pts, &|p| p.z), fit: self.wall_fit(host, n, pts[0], a, &ext) })
     }
 
     /// `Side::fit` for face `host` (normal `n`, a point `on` it, `a` its extent along the wall): the other face is the

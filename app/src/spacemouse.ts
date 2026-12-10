@@ -131,8 +131,6 @@ export interface Nav {
   dolly: number;
 }
 
-export const NO_NAV: Nav = { yaw: 0, pitch: 0, panRight: 0, panUp: 0, dolly: 1 };
-
 /** The camera motion for `dt` seconds of the cap held as `f`. */
 export function navFor(f: SpaceMouseFrame, s: SpaceMouseSettings, dt: number): Nav {
   const a = axes(f, s);

@@ -4,8 +4,6 @@ import { useEffect, useState } from "react";
 import { exec } from "./engine";
 import { staticT } from "./boundary";
 
-export const READ_ONLY_NOTICE = "Saved by a newer SketchCraft — update to edit. You can look, but changes won't be saved here.";
-
 export function ReadOnlyBanner() {
   const [why, setWhy] = useState<string[] | null>(null);
   useEffect(() => {

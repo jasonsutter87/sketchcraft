@@ -38,23 +38,24 @@ export function iconOk(v: unknown): v is string {
 export const TOKENS = ["bg", "panel", "line", "line-strong", "text", "muted", "faint", "accent", "accent-soft", "accent-ink", "danger", "glass", "radius", "font"] as const;
 export type SkinToken = (typeof TOKENS)[number];
 
-/** what each token paints, for the skin editor */
-export const TOKEN_LABELS: Record<SkinToken, string> = {
-  bg: "Background",
-  panel: "Panels",
-  line: "Dividers",
-  "line-strong": "Borders",
-  text: "Text",
-  muted: "Quiet text",
-  faint: "Faint text",
-  accent: "Accent",
-  "accent-soft": "Accent wash",
-  "accent-ink": "Accent text",
-  danger: "Danger",
-  glass: "Floating bars",
-  radius: "Corner radius",
-  font: "Font",
-};
+// @deprecate 12-31-2026 reason: tombstone pass #404 found no reference in app/, tests, tools or plugins; remove in 0.3.19
+// /** what each token paints, for the skin editor */
+// export const TOKEN_LABELS: Record<SkinToken, string> = {
+//   bg: "Background",
+//   panel: "Panels",
+//   line: "Dividers",
+//   "line-strong": "Borders",
+//   text: "Text",
+//   muted: "Quiet text",
+//   faint: "Faint text",
+//   accent: "Accent",
+//   "accent-soft": "Accent wash",
+//   "accent-ink": "Accent text",
+//   danger: "Danger",
+//   glass: "Floating bars",
+//   radius: "Corner radius",
+//   font: "Font",
+// };
 
 const SYSTEM = `-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif, "SketchCraft Fallback"`;
 const MONO = `"SF Mono", Menlo, Monaco, Consolas, monospace`;
