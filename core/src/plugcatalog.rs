@@ -36,6 +36,24 @@ fn cache_dir() -> PathBuf {
     crate::plugins::dir().join(".library")
 }
 
+/// The ids of plugins installed from the library, kept beside the last index: only these are offered updates (#590).
+const FROM_LIBRARY: &str = "installed.json";
+
+fn from_library() -> std::collections::HashSet<String> {
+    std::fs::read(cache_dir().join(FROM_LIBRARY)).ok().and_then(|b| serde_json::from_slice::<Vec<String>>(&b).ok()).unwrap_or_default().into_iter().collect()
+}
+
+/// Remember that `id` came from the library, and forget ids no longer installed (so a plugin removed and put back by hand isn't).
+fn note_from_library(id: &str) {
+    let installed = crate::plugins::list();
+    let here = |x: &str| installed["plugins"].as_array().is_some_and(|a| a.iter().any(|p| p["id"] == x));
+    let mut ids: Vec<String> = from_library().into_iter().filter(|x| x != id && here(x)).collect();
+    ids.push(id.to_string());
+    ids.sort();
+    std::fs::create_dir_all(cache_dir()).ok();
+    crate::safety::write_atomic(&cache_dir().join(FROM_LIBRARY), json!(ids).to_string().as_bytes()).ok();
+}
+
 /// A local folder standing in for the site, when SKETCHCRAFT_PLUGIN_LIBRARY names one.
 fn local_library() -> Option<PathBuf> {
     std::env::var_os("SKETCHCRAFT_PLUGIN_LIBRARY").map(PathBuf::from).filter(|p| p.is_dir())
@@ -143,6 +161,7 @@ pub fn parse(bytes: &[u8]) -> Result<(Vec<Value>, usize)> {
 fn matched(entries: Vec<Value>) -> Vec<Value> {
     let installed = crate::plugins::list();
     let mine: std::collections::HashMap<String, &Value> = installed["plugins"].as_array().map(|a| a.iter().filter_map(|p| Some((p["id"].as_str()?.to_string(), p))).collect()).unwrap_or_default();
+    let library_ids = from_library();
     entries
         .into_iter()
         .map(|mut e| {
@@ -158,6 +177,7 @@ fn matched(entries: Vec<Value>) -> Vec<Value> {
             e["installed"] = json!(have_version);
             e["builtin"] = json!(have.is_some_and(|p| p["builtin"] == true));
             e["update"] = json!(newer);
+            e["from_library"] = json!(have.is_some() && library_ids.contains(e["id"].as_str().unwrap_or_default()));
             e["fits"] = json!(why.is_none());
             e["why"] = json!(why);
             e["new_hosts"] = json!(if have.is_some() { new_hosts } else { Vec::new() });
@@ -217,6 +237,9 @@ pub fn install(id: &str, preview: bool, replace: bool) -> Result<Value> {
         bail!("the plugin library lists {} {} but its download is version {}, so it wasn't installed", short(id), e["version"].as_str().unwrap_or("?"), short(about["version"].as_str().unwrap_or("?")));
     }
     let mut out = if preview { about } else { crate::plugins::install(&bytes, Some(&name), &crate::plugins::InstallOpts { preview: false, replace })? };
+    if !preview {
+        note_from_library(id);
+    }
     out["tier"] = e["tier"].clone();
     out["library"] = json!(true);
     Ok(out)

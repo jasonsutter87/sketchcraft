@@ -93,7 +93,8 @@ fn the_plugin_library_installs_only_what_it_lists() {
     assert!(!installed(&mut e, "stairs"));
     let r = run(&mut e, json!({"cmd": "plugin_library_install", "id": "stairs"}));
     assert_eq!(r["ok"], true, "{r}");
-    assert_eq!(find(&run(&mut e, json!({"cmd": "plugin_library"})), "stairs")["installed"], "1.0.0");
+    let s = find(&run(&mut e, json!({"cmd": "plugin_library"})), "stairs").clone();
+    assert_eq!((s["installed"].clone(), s["from_library"].clone()), (json!("1.0.0"), json!(true)));
 
     // a newer version that wants a web host: an update, and the new host is said
     let mut newer = entry("stairs", "1.1.0", "reviewed");
@@ -107,6 +108,14 @@ fn the_plugin_library_installs_only_what_it_lists() {
     let r = run(&mut e, json!({"cmd": "plugin_library_install", "id": "stairs", "replace": true}));
     assert_eq!(r["ok"], true, "{r}");
     assert_eq!(find(&run(&mut e, json!({"cmd": "plugin_library"})), "stairs")["update"], false);
+
+    // a plugin put in by hand isn't "from the library", even when the library lists a newer one: no update is offered for it
+    let by_hand = lib.join("by-hand-1.zip");
+    std::fs::write(&by_hand, plugin_zip(&manifest("by-hand", "1.0.0", &[]))).unwrap();
+    assert_eq!(run(&mut e, json!({"cmd": "install_plugin", "path": by_hand.to_str().unwrap()}))["ok"], true);
+    publish(&lib, &[("by-hand.zip", plugin_zip(&manifest("by-hand", "1.1.0", &[])))], vec![entry("by-hand", "1.1.0", "community")]);
+    let h = find(&run(&mut e, json!({"cmd": "plugin_library"})), "by-hand").clone();
+    assert_eq!((h["update"].clone(), h["from_library"].clone()), (json!(true), json!(false)), "{h}");
 
     // a download that isn't what the index says is refused, and nothing is installed
     publish(&lib, &[("lamp.zip", plugin_zip(&manifest("lamp", "1.0.0", &[])))], vec![entry("lamp", "1.0.0", "community")]);

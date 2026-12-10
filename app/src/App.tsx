@@ -92,6 +92,7 @@ import { WorkspaceStrip } from "./wsstrip";
 import { Toolbar } from "./toolbar";
 import { loadPlugins, PluginFormDialog, PluginResultDialog, PluginsDialog, type Plugin, type PluginsTab } from "./plugins";
 import { usePlugins } from "./useplugins";
+import { dailyCheck, FIRST_CHECK_MS as PLUGIN_CHECK_DELAY_MS } from "./pluginupdates";
 import { MenuBar, type PluginEntry } from "./menubar";
 import { menusFor } from "./menumodel";
 import type { WheelMode } from "./viewport/wheel";
@@ -612,6 +613,18 @@ function ModelingApp() {
   // what a plugin says is shown as the plugin's, never in the app's own voice
   const sayAs = useCallback((plugin: Plugin, t: string, bad?: boolean, undo?: boolean) => say(plugin.builtin ? t : trRef.current("app.pluginSays").replace("{name}", () => String(cleanLabel(plugin.name, 40))).replace("{text}", () => String(t)), bad, undo), [say]);
   const { plugins, setPlugins, pluginShown, setPluginShown, pluginRuns, toolSession, pluginTool, pluginForm, runningPlugins, reloadPlugins, livePlugins, pluginButtons, runPluginCommand } = usePlugins({ sel, setSel, scene, tool, setTool, say, sayAs, runForPlugin, refresh, appCommand: (pid, cid) => (pid === PLAY_PLUGIN && cid === "play" ? (startPlayRef.current(), true) : false) });
+  // once a day, a quiet look at the plugin library for newer versions of the plugins that came from it (#590)
+  const pluginReloadRef = useRef(reloadPlugins);
+  pluginReloadRef.current = reloadPlugins;
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const t = trRef.current;
+      void dailyCheck({ ask: async () => false, reload: () => pluginReloadRef.current(), toast: say, t }).then((r) => {
+        if (r?.waiting.length) say(t(r.waiting.length === 1 ? "lib.updatesReadyOne" : "lib.updatesReadyMany").replace("{n}", () => String(r.waiting.length)));
+      });
+    }, PLUGIN_CHECK_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [say]);
   // Play mode (#413): the view walks the model. It is an app mode the Play mode download turns on; the plugin's own commands only place spawn points and triggers
   const startPlayRef = useRef<() => void>(() => {});
   const playSession = useRef<PlaySession | null>(null);

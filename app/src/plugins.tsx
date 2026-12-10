@@ -5,7 +5,7 @@
 // JavaScript plugins and for SketchUp Ruby alike).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { confirm } from "./ask";
-import { exec } from "./engine";
+import { exec, inWasm } from "./engine";
 import { pickSave } from "./files";
 import { useLocale } from "./locale";
 import { sampleBlob } from "./pluginsample";
@@ -20,6 +20,7 @@ import { formatLength, parseLength } from "./units";
 import { Sheet, SheetClose, SheetHead, useEscapeToClose } from "./sheet";
 import { RegionPicker, tilesLoadByThemselves, type Region } from "./regionpicker";
 import { installEntry, loadLibrary, type LibEntry, type Library } from "./pluginlibrary";
+import { autoEnabled, checkEnabled, checkNow, setAutoEnabled, setCheckEnabled, tooNewIn, updatesIn } from "./pluginupdates";
 import { LibraryBrowse, LibraryConfirm } from "./pluginlibraryui";
 import { Icons } from "./icons";
 
@@ -259,7 +260,22 @@ export function PluginsDialog({
     asking?.answer(yes);
     setAsking(null);
   };
-  const updates = (lib?.plugins ?? []).filter((e) => e.update && e.fits);
+  const updates = updatesIn(lib);
+  const tooNew = tooNewIn(lib);
+  const [checking, setChecking] = useState(false);
+  const [checkedNote, setCheckedNote] = useState<string | null>(null);
+  const [daily, setDaily] = useState(checkEnabled);
+  const [auto, setAuto] = useState(autoEnabled);
+  // Check for updates: look at the library now and say what was found (a failed look is a small note, nothing breaks)
+  const checkUpdates = async () => {
+    setChecking(true);
+    setCheckedNote(null);
+    const r = await checkNow().catch(() => null);
+    setChecking(false);
+    if (!r) return;
+    setLib(r.lib);
+    setCheckedNote(t(r.failed ? "lib.checkFailed" : updatesIn(r.lib).length ? "lib.checkedFound" : "lib.upToDate"));
+  };
   const updateAll = async () => {
     for (const e of updates) await installLib(e);
   };
@@ -361,18 +377,43 @@ export function PluginsDialog({
         <div className="lib-updates" data-testid="lib-updates">
           <b>{t(updates.length === 1 ? "lib.updatesOne" : "lib.updatesMany").replace("{n}", () => String(updates.length))}</b>
           {updates.map((e) => (
-            <span key={e.id} className="small">
-              {e.name}: {t("lib.isOut").replace("{version}", () => e.version)}
+            <span key={e.id} className="small lib-update-row">
+              <span className="lib-update-what">
+                {e.name}: {t("lib.isOut").replace("{version}", () => e.version)}
+                {e.changes && <em className="muted">{e.changes}</em>}
+                {e.newHosts.length > 0 && <em className="warn">{t("lib.newHosts")} {e.newHosts.join(", ")}</em>}
+              </span>
               <button className="btn small primary" disabled={busy} data-testid={`lib-update-${e.id}`} onClick={() => void installLib(e)}>
                 {t("lib.update")}
               </button>
             </span>
           ))}
           {updates.length > 1 && (
-            <button className="btn small" disabled={busy} onClick={() => void updateAll()}>
+            <button className="btn small" disabled={busy} data-testid="lib-update-all" onClick={() => void updateAll()}>
               {t("lib.updateAll")}
             </button>
           )}
+        </div>
+      )}
+      {tooNew.map((e) => (
+        <p key={e.id} className="small muted lib-too-new" data-testid={`lib-too-new-${e.id}`}>
+          {e.name} {e.version}: {e.why ?? t("lib.needsNewer")}
+        </p>
+      ))}
+      {!inWasm && (
+        <div className="lib-check" data-testid="lib-check">
+          <button className="btn small" disabled={checking || busy} data-testid="lib-check-now" onClick={() => void checkUpdates()}>
+            {checking ? t("lib.checking") : t("lib.checkNow")}
+          </button>
+          {checkedNote && <span className="small muted" data-testid="lib-check-note">{checkedNote}</span>}
+          <label className="small">
+            <input type="checkbox" checked={daily} onChange={(e) => (setCheckEnabled(e.target.checked), setDaily(e.target.checked))} />
+            <span>{t("lib.checkDaily")}</span>
+          </label>
+          <label className="small">
+            <input type="checkbox" checked={auto} onChange={(e) => (setAutoEnabled(e.target.checked), setAuto(e.target.checked))} />
+            <span>{t("lib.autoUpdate")}</span>
+          </label>
         </div>
       )}
       <div className="plugin-list">
