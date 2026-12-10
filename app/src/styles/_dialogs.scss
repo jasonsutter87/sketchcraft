@@ -332,3 +332,21 @@
     margin: 2px 0 6px;
   }
 }
+
+// File > Export > Web page
+.web-export {
+  .web-size {
+    margin: 4px 0 0;
+  }
+
+  .web-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+
+    .ghost {
+      margin-left: auto;
+    }
+  }
+}

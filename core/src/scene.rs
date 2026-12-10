@@ -516,6 +516,31 @@ fn edge_row(m: &Model, id: u32, e: &crate::model::Edge, t: glam::DMat4) -> EdgeR
     }
 }
 
+/// What a page that only looks at the model needs of a scene, as bytes (`Bulk::encode`): the triangles, lines, pictures,
+/// repeated components and scale figures, and nothing that picks, edits or says where the file came from (no face
+/// and edge lists, saved views, location, file name or notices).
+pub fn viewer_bytes(root: &Model) -> Vec<u8> {
+    const KEEP: [&str; 5] = ["instanced", "textures", "figures", "units", "materials"];
+    const DROP_ARRAYS: [&str; 4] = ["seams", "ghostEdges", "editPositions", "editTriFace"];
+    let (head, mut bulk) = build_parts_binary(root, None);
+    bulk.faces.clear();
+    bulk.edges.clear();
+    bulk.layout = None;
+    bulk.arrays.retain(|(name, _)| !DROP_ARRAYS.contains(name));
+    let mut small = serde_json::Map::new();
+    for k in KEEP {
+        if let Some(v) = head.get(k) {
+            small.insert(k.into(), v.clone());
+        }
+    }
+    // a picture nothing draws is not carried along
+    let used: Vec<&str> = head["textures"].as_array().map(|t| t.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    if let Some(Value::Array(mats)) = small.get_mut("materials") {
+        mats.retain(|m| m["texture"].is_null() || m["name"].as_str().is_some_and(|n| used.contains(&n)));
+    }
+    bulk.encode(Value::Object(small))
+}
+
 /// `ctx`: a component definition being edited. Its geometry is then listed
 /// in `faces` (editable), placed at the first instance's transform.
 pub fn build(root: &Model, ctx: Option<u32>) -> Value {

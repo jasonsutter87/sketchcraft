@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{title}}</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+<div id="stage"></div>
+<nav id="scenes" aria-label="{{scenes}}"></nav>
+<div class="tools">
+<button type="button" id="fit">{{fit}}</button>
+<button type="button" id="spin" aria-pressed="false">{{spin}}</button>
+</div>
+<p id="notice" role="alert" hidden data-broken="{{broken}}" data-no-gl="{{noGl}}"></p>
+<a class="credit" href="https://trysketchcraft.com" target="_blank" rel="noopener">{{credit}}</a>
+<script src="model.js"></script>
+<script src="viewer.js"></script>
+</body>
+</html>

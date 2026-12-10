@@ -22,7 +22,6 @@ import { openingSpot } from "./viewport/openingspot";
 import { cornerNear } from "./viewport/corner";
 import { pickAmongTies } from "./viewport/picktie";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
@@ -55,8 +54,10 @@ import { LiveRig, LiveSky } from "./viewport/liverig";
 import { PANES, PANE_DIRS, isFlatView, paneAt, paneBox, paneLabel, type PaneName } from "./viewport/quad";
 import { FACE_OFFSET, FACE_OFFSET_UNDER_PICTURES, PICTURE_OFFSET } from "./viewport/depth";
 import { FIT_RADIUS_FLOOR, MAX_PERSPECTIVE_NEAR, MIN_ZOOM_DISTANCE, fitDistance, fitRadius, perspectiveNear } from "./viewport/fit";
+import { makeLights, shadowCatcher, aimShadowCamera, groundGrid, studioEnvironment } from "./viewport/lightrig";
+import { makeFigure, turnToCamera } from "./viewport/figures";
 import { styledEdges, averagedNormals, smoothNormals, cornerColors } from "./viewport/edges";
-import { adoptPainted, checkerTexture, forgetPainted, profileMaterial, setGpuMaxTexture, textureFor, beginTextures, trimTextures } from "./viewport/materials";
+import { adoptPainted, checkerTexture, forgetPainted, profileMaterial, pbrMaterial, setGpuMaxTexture, textureFor, beginTextures, trimTextures } from "./viewport/materials";
 import { DEFAULT_TPAINT, decodePixels, Painter, sampleRgba, stroke3DCommand, trisOf, uvAt } from "./texturepaint";
 import { UP, r4, r6, MIN_LEN, arr, circleThrough, bulgeThrough, basis, arcPoints, offsetOutline } from "./viewport/geometry";
 import { DEFAULT_SPLINE_SEGMENTS, segmentCount, splinePoints } from "./curvemath";
@@ -479,23 +480,12 @@ export default function Viewport(props: Props) {
     renderer.domElement.addEventListener("wheel", () => backdropOn.current && showBackdrop(null));
 
     const world = new THREE.Scene();
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xe2e4ec, 2.7);
+    const { hemi, sun } = makeLights();
     rig.current.hemi = hemi;
-    world.add(hemi);
-    const sun = new THREE.DirectionalLight(0xffffff, 1.3);
-    sun.position.set(30, -50, 80);
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.02; // no speckles on gently sloped ground
-    world.add(sun, sun.target);
+    world.add(hemi, sun, sun.target);
 
     const ground = new THREE.Group();
-    const grid = new THREE.GridHelper(600, 600, 0xd5d8e2, 0xe4e6ee);
-    grid.rotation.x = Math.PI / 2;
-    (grid.material as THREE.Material).depthWrite = false;
-    // drawn before the model, so a face on the floor always covers it (#253: a
-    // box's bottom face fought with the grid when looked at inside the box)
-    grid.renderOrder = -10;
+    const grid = groundGrid();
     ground.add(grid);
     // the drawing axes (moved and turned by the Axes tool)
     axesGroup.current.matrixAutoUpdate = false;
@@ -504,12 +494,7 @@ export default function Viewport(props: Props) {
       axesGroup.current.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: c, transparent: true, opacity: 0.55 })));
     }
     world.add(axesGroup.current);
-    // pushed further back than model faces are (they take polygonOffset 1/1), so
-    // a face lying on the floor wins even at grazing angles, where the offset
-    // scales with the slope and outgrows the 1 cm the ground sits below
-    const catcher = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.ShadowMaterial({ opacity: 0.22, polygonOffset: true, polygonOffsetFactor: 6, polygonOffsetUnits: 12 }));
-    catcher.receiveShadow = true;
-    catcher.visible = false;
+    const catcher = shadowCatcher();
     ground.add(catcher);
     world.add(ground);
     const sky = skyDome();
@@ -1069,22 +1054,7 @@ export default function Viewport(props: Props) {
   function addFigures(T: NonNullable<typeof t.current>, s: Scene, clip: THREE.Plane[]) {
     T.figures = [];
     for (const f of s.figures ?? []) {
-      const obj = new THREE.Group();
-      obj.position.set(f.pivot[0], f.pivot[1], f.pivot[2]);
-      const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.Float32BufferAttribute(f.positions, 3));
-      const col: number[] = [];
-      // the colors are sRGB; the renderer works in linear light
-      const lin = (c: number) => Math.pow(c, 2.2);
-      for (let i = 0; i < f.colors.length; i += 3) for (let k = 0; k < 3; k++) col.push(lin(f.colors[i]), lin(f.colors[i + 1]), lin(f.colors[i + 2]));
-      g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-      g.computeVertexNormals();
-      const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, clippingPlanes: clip, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
-      mesh.userData.owner = f.id;
-      const lg = new THREE.BufferGeometry();
-      lg.setAttribute("position", new THREE.Float32BufferAttribute(f.edges, 3));
-      const lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x1d1e24, clippingPlanes: clip }));
-      obj.add(mesh, lines);
+      const { obj, mesh, lines } = makeFigure(f, clip);
       T.model.add(obj);
       T.figures.push({ id: f.id, obj, mesh, lines, facing: f.facing });
     }
@@ -1125,12 +1095,7 @@ export default function Viewport(props: Props) {
       rig.current.r = r;
       placeSun();
       T.sun.target.position.copy(c);
-      const sc = T.sun.shadow.camera;
-      sc.left = sc.bottom = -r;
-      sc.right = sc.top = r;
-      sc.near = 0.1;
-      sc.far = r * 5;
-      sc.updateProjectionMatrix();
+      aimShadowCamera(T.sun, r);
     }
   }
 
@@ -1248,7 +1213,7 @@ export default function Viewport(props: Props) {
     const common = { side: THREE.FrontSide as THREE.Side, polygonOffset: true, polygonOffsetFactor: baseOffset.factor, polygonOffsetUnits: baseOffset.units, transparent: xray, opacity: xray ? 0.42 : 1, depthWrite: !xray, clippingPlanes: clip };
     // physically based: a soft studio around the model to reflect, made once
     const physical = faceStyle === "physical";
-    if (physical && !envMap.current) envMap.current = new THREE.PMREMGenerator(T.renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+    if (physical && !envMap.current) envMap.current = studioEnvironment(T.renderer);
     T.world.environment = physical ? envMap.current : null;
     liveRef.current.tris = s.triFace.length;
     placeSun();
@@ -1277,20 +1242,7 @@ export default function Viewport(props: Props) {
       }
     }
     const mat = (side: THREE.Side): THREE.Material => {
-      if (physical) {
-        const m = new THREE.MeshStandardMaterial({ ...common, side, vertexColors: true, envMapIntensity: 1 });
-        const glows = !!geo.getAttribute("emit");
-        m.onBeforeCompile = (sh) => {
-          sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 pbr;\nvarying vec2 vPbr;" + (glows ? "\nattribute float emit;\nvarying float vEmit;" : "")).replace("#include <begin_vertex>", "#include <begin_vertex>\nvPbr = pbr;" + (glows ? "\nvEmit = emit;" : ""));
-          sh.fragmentShader = sh.fragmentShader
-            .replace("#include <common>", "#include <common>\nvarying vec2 vPbr;" + (glows ? "\nvarying float vEmit;" : ""))
-            .replace("#include <roughnessmap_fragment>", "float roughnessFactor = max(vPbr.x, 0.04);")
-            .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vPbr.y;");
-          if (glows) sh.fragmentShader = sh.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vEmit;");
-        };
-        m.customProgramCacheKey = () => (glows ? "glow" : "plain");
-        return m;
-      }
+      if (physical) return pbrMaterial({ ...common, side }, !!geo.getAttribute("emit"));
       if (faceStyle === "hiddenline" || faceStyle === "wireframe") {
         // flat background-colored faces hide what's behind (wireframe: invisible, still clickable)
         const m = new THREE.MeshBasicMaterial({ ...common, side, color: bg.face });
@@ -2014,8 +1966,7 @@ export default function Viewport(props: Props) {
     if (!T?.figures?.length) return;
     const sel = live.current.sel;
     for (const f of T.figures) {
-      const d = T.camera.position.clone().sub(f.obj.position);
-      if (Math.hypot(d.x, d.y) > 1e-6) f.obj.rotation.z = Math.atan2(d.y, d.x) - f.facing;
+      turnToCamera(f.obj, f.facing, T.camera.position);
       const on = !!sel?.instances.includes(f.id);
       (f.lines.material as THREE.LineBasicMaterial).color.setHex(on ? 0x6b5cff : 0x1d1e24);
     }

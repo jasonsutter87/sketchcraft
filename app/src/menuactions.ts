@@ -53,6 +53,7 @@ export interface MenuCtx {
     exportTexture: () => void;
     tour: () => void;
     flipbook: () => void;
+    webPage: () => void;
     blueprint: () => void;
     report: () => void;
   };
@@ -153,6 +154,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("file.export.png", c.file.png);
   add("file.export.tour", c.file.tour);
   add("file.export.flipbook", c.file.flipbook);
+  add("file.export.web", c.file.webPage);
   add("file.export.section.svg", () => c.file.section("svg"), c.section);
   add("file.export.section.dxf", () => c.file.section("dxf"), c.section);
   add("file.render", c.open.render);
