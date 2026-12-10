@@ -22,6 +22,13 @@ What changed in each SketchCraft release, newest first. The format follows
   visit to a group). A tag turned off or on, a group or component taken apart, a group hidden or moved, and the Undo of each
   now reach the view as what changed, not the whole model again (a 225,000-face interior sent 105 MB for a tag; it sends
   about 3 MB). On a slow Undo or Redo a short **Undone** / **Redone** note shows beside the Working sign. Refs #559.
+- **Android: plugins are hidden.** The phone app no longer shows File › Plugins, Manage plugins, Install from file… or the plugin
+  library (one switch, `HIDE_PLUGINS_ON_ANDROID` in `pluginsui.ts`, turns them back on). The built-ins, Cut list and Map region,
+  are at the end of the Tools menu. Desktop and the browser build are unchanged. Refs #508.
+
+### Fixed
+- **Phones: a submenu replaces its menu.** Opening File › Plugins (or any submenu) on a phone drew it over the File menu with
+  both showing; now only the submenu and its Back row show, upright and sideways. Computers still cascade. Refs #508.
 
 ## [0.3.17] - 2026-12-07
 

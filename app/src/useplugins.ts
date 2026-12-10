@@ -4,6 +4,7 @@
 // held here for App to draw.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "./locale";
+import { PLUGINS_UI } from "./pluginsui";
 import { execPlugin, type Reply, type Scene } from "./engine";
 import { modelForRuby, runRuby } from "./ruby";
 import { cleanLabel, displayAllowed, type PreviewLine } from "./pluginclean";
@@ -63,7 +64,7 @@ export function usePlugins({ sel, setSel, scene, tool, setTool, say, sayAs, runF
   }, [plugins]);
   // plugins that are on (Ruby ones with the commands they registered)
   const livePlugins: Plugin[] = plugins.plugins
-    .filter((p) => p.enabled !== false)
+    .filter((p) => p.enabled !== false && (PLUGINS_UI || p.builtin))
     .map((p) => {
       if (!p.ruby) return p;
       const m = rubyMenus[p.id];
