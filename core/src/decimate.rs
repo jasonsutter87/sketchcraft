@@ -883,115 +883,41 @@ impl Model {
         let stride = if any_uv { 2 } else { 0 } + if any_uv2 { 2 } else { 0 } + if any_vcol { 4 } else { 0 };
         m.stride = stride;
         let mut triangles_in = 0usize;
-        for &fid in faces {
-            crate::deadline::poll();
-            let f = &self.faces[&fid];
-            let ring: Vec<Id> = f.outer.iter().chain(f.holes.iter().flatten()).copied().collect();
-            let pts: Vec<DVec3> = ring.iter().map(|v| self.vertices[v].p).collect();
-            // the triangles, as indices into the ring
-            let local: Vec<[usize; 3]> = if f.holes.is_empty() && f.outer.len() == 3 {
-                vec![[0, 1, 2]]
-            } else {
-                let n = crate::geom::newell(&pts[..f.outer.len()]);
-                if n == DVec3::ZERO {
-                    continue;
+        // each face's triangles and corner values on any core; merged below in face order, so the numbering is the same on any
+        // thread count
+        let lanes = Lanes { uv: any_uv, uv2: any_uv2, vcol: any_vcol, stride };
+        for batch in faces.chunks(GATHER_BATCH) {
+            let gathered: Vec<Option<FaceGather>> = crate::par::map(batch, GATHER_CHUNK, |fid| self.gather_face(*fid, &lanes));
+            for (&fid, g) in batch.iter().zip(gathered) {
+                crate::deadline::poll();
+                let Some(g) = g else { continue };
+                let f = &self.faces[&fid];
+                let next = classes.len() as u32;
+                let class = *classes.entry((f.material.clone(), f.hidden, g.flags, g.own)).or_insert(next);
+                if class == next {
+                    class_info.push((f.material.clone(), f.hidden, g.flags));
                 }
-                let (u, v) = crate::geom::basis(n);
-                let flat: Vec<f64> = crate::geom::to2d(&pts, u, v).iter().flat_map(|p| [p.x, p.y]).collect();
-                if flat.iter().any(|x| !x.is_finite()) {
-                    continue;
-                }
-                let mut at = f.outer.len();
-                let holes: Vec<usize> = f
-                    .holes
-                    .iter()
-                    .map(|h| {
-                        let s = at;
-                        at += h.len();
-                        s
-                    })
-                    .collect();
-                let Ok(Ok(t)) = std::panic::catch_unwind(|| earcutr::earcut(&flat, &holes, 2)) else { continue };
-                t.chunks_exact(3)
-                    .map(|c| {
-                        let (a, b, d) = (pts[c[0]], pts[c[1]], pts[c[2]]);
-                        if (b - a).cross(d - a).dot(n) < 0.0 { [c[0], c[2], c[1]] } else { [c[0], c[1], c[2]] }
-                    })
-                    .collect()
-            };
-            if local.is_empty() || local.iter().any(|t| t[0] == t[1] || t[1] == t[2] || t[0] == t[2] || ring[t[0]] == ring[t[1]] || ring[t[1]] == ring[t[2]] || ring[t[0]] == ring[t[2]]) {
-                continue;
-            }
-            // what each ring corner carries
-            let flags = (f.uv.as_ref().is_some_and(|u| u.fits(f) && u.sane()) as u8) | ((f.uv2.as_ref().is_some_and(|u| u.fits(f) && u.sane()) as u8) << 1) | ((f.vcol.as_ref().is_some_and(|u| u.fits(f) && u.sane()) as u8) << 2);
-            let own = if f.tex.is_some() { fid } else { 0 };
-            let next = classes.len() as u32;
-            let class = *classes.entry((f.material.clone(), f.hidden, flags, own)).or_insert(next);
-            if class == next {
-                class_info.push((f.material.clone(), f.hidden, flags));
-            }
-            let corner_attr = |k: usize| -> Vec<f32> {
-                let mut v = Vec::with_capacity(stride);
-                let pick = |ring2: &dyn Fn() -> Option<[f32; 2]>, on: bool, v: &mut Vec<f32>| {
-                    if on {
-                        v.extend(ring2().unwrap_or([0.0, 0.0]));
+                let srcn = done_faces.len() as u32;
+                done_faces.push(fid);
+                src_tex.push(f.tex.clone().map(|t| (t, g.normal)));
+                for t in g.local {
+                    let mut tri = [0u32; 3];
+                    for (j, &k) in t.iter().enumerate() {
+                        let vid = g.ring[k];
+                        tri[j] = *idx.entry(vid).or_insert_with(|| {
+                            vids.push(vid);
+                            m.pos.push(g.pts[k]);
+                            (vids.len() - 1) as u32
+                        });
                     }
-                };
-                let ring_pos = |rings: &[Vec<[f32; 2]>], outer: &[[f32; 2]]| -> Option<[f32; 2]> {
-                    if k < outer.len() {
-                        return outer.get(k).copied();
-                    }
-                    let mut at = k - outer.len();
-                    for r in rings {
-                        if at < r.len() {
-                            return Some(r[at]);
-                        }
-                        at -= r.len();
-                    }
-                    None
-                };
-                pick(&|| f.uv.as_ref().and_then(|u| ring_pos(&u.holes, &u.outer)), any_uv, &mut v);
-                pick(&|| f.uv2.as_ref().and_then(|u| ring_pos(&u.holes, &u.outer)), any_uv2, &mut v);
-                if any_vcol {
-                    let c = f.vcol.as_ref().and_then(|c| {
-                        if k < c.outer.len() {
-                            return Some(c.outer[k]);
-                        }
-                        let mut at = k - c.outer.len();
-                        for r in &c.holes {
-                            if at < r.len() {
-                                return Some(r[at]);
-                            }
-                            at -= r.len();
-                        }
-                        None
-                    });
-                    v.extend(c.unwrap_or([1.0; 4]));
-                }
-                v
-            };
-            let srcn = done_faces.len() as u32;
-            done_faces.push(fid);
-            src_tex.push(f.tex.clone().map(|t| (t, crate::geom::newell(&pts[..f.outer.len()]).normalize_or_zero())));
-            for t in local {
-                let mut tri = [0u32; 3];
-                for (j, &k) in t.iter().enumerate() {
-                    let vid = ring[k];
-                    tri[j] = *idx.entry(vid).or_insert_with(|| {
-                        vids.push(vid);
-                        m.pos.push(pts[k]);
-                        (vids.len() - 1) as u32
-                    });
-                }
-                m.tris.push(tri);
-                m.class.push(class);
-                m.src.push(srcn);
-                if stride > 0 {
+                    m.tris.push(tri);
+                    m.class.push(class);
+                    m.src.push(srcn);
                     for &k in &t {
-                        m.attr.extend(corner_attr(k));
+                        m.attr.extend_from_slice(&g.attr[k * stride..(k + 1) * stride]);
                     }
+                    triangles_in += 1;
                 }
-                triangles_in += 1;
             }
         }
         if triangles_in < MIN_TRIANGLES {
@@ -1026,27 +952,41 @@ impl Model {
                 }
             }
         }
-        let mut loop_keys: HashSet<(Id, Id)> = HashSet::new();
-        for fid in &done_faces {
-            for l in self.faces[fid].loops() {
-                for i in 0..l.len() {
-                    loop_keys.insert(ekey(l[i], l[(i + 1) % l.len()]));
+        // the edges around the gathered faces, and which edges of the model are among them: the lookups on any core, the sets
+        // filled in order
+        let loop_keys: HashSet<(Id, Id)> = crate::par::map_chunks(&done_faces, EDGE_CHUNK, |_, fs| {
+            let mut keys = Vec::new();
+            for fid in fs {
+                for l in self.faces[fid].loops() {
+                    keys.extend((0..l.len()).map(|i| ekey(l[i], l[(i + 1) % l.len()])));
                 }
             }
-        }
+            keys
+        })
+        .into_iter()
+        .flatten()
+        .collect();
+        let edge_list: Vec<(&Id, &Edge)> = self.edges.iter().collect();
         let mut old_edges: HashMap<(Id, Id), Id> = HashMap::new();
-        for (&eid, e) in &self.edges {
-            let (ia, ib) = (idx.get(&e.a), idx.get(&e.b));
-            if ia.is_none() && ib.is_none() {
-                continue;
-            }
-            if loop_keys.contains(&ekey(e.a, e.b)) {
-                old_edges.insert(ekey(e.a, e.b), eid);
-            } else {
-                // a loose line, or one that leaves the mesh: its points stay
-                for i in [ia, ib].into_iter().flatten() {
-                    m.pinned[*i as usize] = true;
+        for (kept, pinned) in crate::par::map_chunks(&edge_list, EDGE_CHUNK, |_, es| {
+            let (mut kept, mut pinned) = (Vec::new(), Vec::new());
+            for &(&eid, e) in es {
+                let (ia, ib) = (idx.get(&e.a), idx.get(&e.b));
+                if ia.is_none() && ib.is_none() {
+                    continue;
                 }
+                if loop_keys.contains(&ekey(e.a, e.b)) {
+                    kept.push((ekey(e.a, e.b), eid));
+                } else {
+                    // a loose line, or one that leaves the mesh: its points stay
+                    pinned.extend([ia, ib].into_iter().flatten().copied());
+                }
+            }
+            (kept, pinned)
+        }) {
+            old_edges.extend(kept);
+            for i in pinned {
+                m.pinned[i as usize] = true;
             }
         }
         // ---- simplify
@@ -1096,10 +1036,16 @@ impl Model {
         let lanes_uv = if any_uv { Some(0) } else { None };
         let lanes_uv2 = if any_uv2 { Some(if any_uv { 2 } else { 0 }) } else { None };
         let lanes_vcol = if any_vcol { Some((if any_uv { 2 } else { 0 }) + if any_uv2 { 2 } else { 0 }) } else { None };
-        for poly in &polys {
+        // each polygon's points, normal and the triangles the viewport will draw for it, on any core; the faces are made in order
+        let shapes: Vec<(Vec<Id>, DVec3, usize)> = crate::par::map(&polys, SHAPE_CHUNK, |poly| {
             let ids: Vec<Id> = poly.loop_.iter().map(|&i| vids[i as usize]).collect();
             let pts: Vec<DVec3> = ids.iter().map(|v| self.vertices[v].p).collect();
             let n = crate::geom::newell(&pts).normalize_or_zero();
+            // what the viewport will draw for it (a side with points along its edges is cut at each)
+            let drawn = if ids.len() == 3 { 1 } else { crate::geom::triangulate(&pts, &[], n).len() };
+            (ids, n, drawn)
+        });
+        for (poly, (ids, n, drawn)) in polys.iter().zip(shapes) {
             let (material, hidden, flags) = class_info[m.class[poly.tri as usize] as usize].clone();
             let tex = src_tex[m.src[poly.tri as usize] as usize].as_ref().filter(|(_, on)| on.dot(n) > 0.9998).map(|(t, _)| t.clone());
             let at = |c: &(u32, u8)| &m.attr[(c.0 as usize * 3 + c.1 as usize) * stride..(c.0 as usize * 3 + c.1 as usize + 1) * stride];
@@ -1107,8 +1053,7 @@ impl Model {
             let uv = lanes_uv.filter(|_| flags & 1 != 0).map(|o| FaceUv { outer: two(o), holes: vec![] });
             let uv2 = lanes_uv2.filter(|_| flags & 2 != 0).map(|o| FaceUv { outer: two(o), holes: vec![] });
             let vcol = lanes_vcol.filter(|_| flags & 4 != 0).map(|o| FaceColors { outer: poly.corners.iter().map(|c| [at(c)[o], at(c)[o + 1], at(c)[o + 2], at(c)[o + 3]].map(|x| x.clamp(0.0, 1.0))).collect(), holes: vec![] });
-            // what the viewport will draw for it (a side with points along its edges is cut at each)
-            actual += if ids.len() == 3 { 1 } else { crate::geom::triangulate(&pts, &[], n).len() };
+            actual += drawn;
             let face = Face { outer: ids.clone(), holes: vec![], material, group, hidden, tex, uv, vcol, uv2 };
             let fid = self.new_id();
             self.faces.insert(fid, face);
@@ -1151,5 +1096,112 @@ impl Model {
         report.faces_after += polys.len();
         report.removed += triangles_in.saturating_sub(actual);
         Ok(())
+    }
+}
+
+/// Result polygons shaped per piece of work.
+const SHAPE_CHUNK: usize = 2048;
+/// Edges looked up per piece of work.
+const EDGE_CHUNK: usize = 8192;
+/// Faces gathered before they are merged into the mesh (what is held at once, not what is worked on at once).
+const GATHER_BATCH: usize = 1 << 16;
+/// Faces gathered per piece of work (a face is a few microseconds; the piece must be worth a thread's start).
+const GATHER_CHUNK: usize = 2048;
+
+/// Which per-corner values the mesh being gathered carries, and how many numbers a corner holds.
+struct Lanes {
+    uv: bool,
+    uv2: bool,
+    vcol: bool,
+    stride: usize,
+}
+
+/// What one face contributes to the mesh: read only from the model, so any core can work it out.
+struct FaceGather {
+    ring: Vec<Id>,
+    pts: Vec<DVec3>,
+    /// triangles, as indices into `ring`
+    local: Vec<[usize; 3]>,
+    /// which of uv, uv2 and vertex colours it has (bits 0, 1, 2)
+    flags: u8,
+    /// the face's own id when it has a painted-through texture, else 0 (a class of its own)
+    own: Id,
+    /// the face's normal, for the painted-through texture
+    normal: DVec3,
+    /// each ring corner's values, `stride` numbers each
+    attr: Vec<f32>,
+}
+
+/// The value at ring position `k` of per-corner data kept as an outer ring and hole rings.
+fn ring_value<T: Copy>(outer: &[T], holes: &[Vec<T>], k: usize) -> Option<T> {
+    if k < outer.len() {
+        return outer.get(k).copied();
+    }
+    let mut at = k - outer.len();
+    for r in holes {
+        if at < r.len() {
+            return Some(r[at]);
+        }
+        at -= r.len();
+    }
+    None
+}
+
+impl Model {
+    /// The triangles and corner values of one face, or None when it cannot be triangulated (it is left as it is).
+    fn gather_face(&self, fid: Id, lanes: &Lanes) -> Option<FaceGather> {
+        let f = &self.faces[&fid];
+        let ring: Vec<Id> = f.outer.iter().chain(f.holes.iter().flatten()).copied().collect();
+        let pts: Vec<DVec3> = ring.iter().map(|v| self.vertices[v].p).collect();
+        let normal = crate::geom::newell(&pts[..f.outer.len()]);
+        let local: Vec<[usize; 3]> = if f.holes.is_empty() && f.outer.len() == 3 {
+            vec![[0, 1, 2]]
+        } else {
+            if normal == DVec3::ZERO {
+                return None;
+            }
+            let (u, v) = crate::geom::basis(normal);
+            let flat: Vec<f64> = crate::geom::to2d(&pts, u, v).iter().flat_map(|p| [p.x, p.y]).collect();
+            if flat.iter().any(|x| !x.is_finite()) {
+                return None;
+            }
+            let mut at = f.outer.len();
+            let holes: Vec<usize> = f
+                .holes
+                .iter()
+                .map(|h| {
+                    let s = at;
+                    at += h.len();
+                    s
+                })
+                .collect();
+            let Ok(Ok(t)) = std::panic::catch_unwind(|| earcutr::earcut(&flat, &holes, 2)) else { return None };
+            t.chunks_exact(3)
+                .map(|c| {
+                    let (a, b, d) = (pts[c[0]], pts[c[1]], pts[c[2]]);
+                    if (b - a).cross(d - a).dot(normal) < 0.0 { [c[0], c[2], c[1]] } else { [c[0], c[1], c[2]] }
+                })
+                .collect()
+        };
+        if local.is_empty() || local.iter().any(|t| t[0] == t[1] || t[1] == t[2] || t[0] == t[2] || ring[t[0]] == ring[t[1]] || ring[t[1]] == ring[t[2]] || ring[t[0]] == ring[t[2]]) {
+            return None;
+        }
+        let flags = (f.uv.as_ref().is_some_and(|u| u.fits(f) && u.sane()) as u8) | ((f.uv2.as_ref().is_some_and(|u| u.fits(f) && u.sane()) as u8) << 1) | ((f.vcol.as_ref().is_some_and(|u| u.fits(f) && u.sane()) as u8) << 2);
+        let mut attr = Vec::with_capacity(ring.len() * lanes.stride);
+        if lanes.stride > 0 {
+            for k in 0..ring.len() {
+                let mut pair = |on: bool, values: Option<[f32; 2]>| {
+                    if on {
+                        attr.extend(values.unwrap_or([0.0, 0.0]));
+                    }
+                };
+                pair(lanes.uv, f.uv.as_ref().and_then(|u| ring_value(&u.outer, &u.holes, k)));
+                pair(lanes.uv2, f.uv2.as_ref().and_then(|u| ring_value(&u.outer, &u.holes, k)));
+                if lanes.vcol {
+                    attr.extend(f.vcol.as_ref().and_then(|c| ring_value(&c.outer, &c.holes, k)).unwrap_or([1.0; 4]));
+                }
+            }
+        }
+        Some(FaceGather { ring, pts, local, flags, own: if f.tex.is_some() { fid } else { 0 }, normal: normal.normalize_or_zero(), attr })
     }
 }
