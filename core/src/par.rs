@@ -25,6 +25,20 @@ pub fn background(job: impl FnOnce() + Send + 'static) -> Option<std::thread::Jo
     Some(std::thread::spawn(job))
 }
 
+/// Let go of `value` (a big model, say) on another thread, so the caller doesn't wait for it. At most one such thread runs at
+/// a time: a new one waits for the last to finish first, so a burst of calls can't pile up threads, or models waiting to be
+/// freed. A thread that can't start lets go of `value` right here.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn drop_later<T: Send + 'static>(value: T) {
+    use std::sync::Mutex;
+    static LAST: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(h) = last.take() {
+        let _ = h.join();
+    }
+    *last = std::thread::Builder::new().spawn(move || drop(value)).ok();
+}
+
 #[cfg(target_arch = "wasm32")]
 mod web {
     use std::marker::PhantomData;
@@ -69,10 +83,14 @@ mod web {
         job();
         None
     }
+
+    pub fn drop_later<T: Send + 'static>(value: T) {
+        drop(value);
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use web::{background, scope, with_big_stack};
+pub use web::{background, drop_later, scope, with_big_stack};
 
 // ---- data-parallel helpers (#31) ----------------------------------------------------------------------------------
 //
@@ -335,5 +353,32 @@ mod tests {
     fn a_worker_panic_reaches_the_caller() {
         let v: Vec<u32> = (0..100).collect();
         with_threads(4, || map(&v, 5, |x| if *x == 77 { panic!("boom") } else { *x }));
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod drop_later_tests {
+    use std::sync::{atomic::{AtomicUsize, Ordering}, Arc};
+
+    struct Counted(Arc<AtomicUsize>);
+    impl Drop for Counted {
+        fn drop(&mut self) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// A burst of let-go calls (a delta each) leaves nothing behind, and never has more than one dropper running: each call
+    /// waits for the one before it, so by the last call all but the newest are done.
+    #[test]
+    fn a_burst_of_drops_is_all_dropped_one_at_a_time() {
+        let done = Arc::new(AtomicUsize::new(0));
+        for _ in 0..40 {
+            super::drop_later(Counted(done.clone()));
+        }
+        assert!(done.load(Ordering::SeqCst) >= 39, "each call waited for the one before it");
+        super::drop_later(Counted(done.clone()));
+        super::drop_later(());
+        assert_eq!(done.load(Ordering::SeqCst), 41);
     }
 }

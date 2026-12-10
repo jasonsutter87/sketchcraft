@@ -122,6 +122,19 @@ pub fn escape_html(s: &str) -> String {
     o
 }
 
+/// JSON text that stays inert wherever it ends up: `<`, `>`, `&` and the two line separators (which older scripts take for
+/// a line end inside a string) as \u escapes. They can only be inside a string, where the escape means the same.
+fn script_safe(json: &str) -> String {
+    let mut o = String::with_capacity(json.len());
+    for c in json.chars() {
+        match c {
+            '<' | '>' | '&' | '\u{2028}' | '\u{2029}' => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o
+}
+
 fn stamp(bytes: &[u8]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -208,7 +221,7 @@ pub fn build(model: &Model, req: &Request, files: &[(String, String)]) -> Result
         "pictures": pictures.iter().map(|p| b64.encode(p)).collect::<Vec<_>>(),
     });
     let count = pictures.len();
-    let model_js = format!("window.{GLOBAL}={};\n", serde_json::to_string(&data)?);
+    let model_js = format!("window.{GLOBAL}={};\n", script_safe(&serde_json::to_string(&data)?));
 
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     for name in ASSET_NAMES {
@@ -257,6 +270,18 @@ mod tests {
         assert_eq!(clean_title("  \u{7}My\nroom  "), "Myroom");
         assert_eq!(clean_title(" \t"), "SketchCraft model");
         assert_eq!(clean_title(&"x".repeat(500)).chars().count(), MAX_TITLE_CHARS);
+    }
+
+    #[test]
+    fn hostile_names_cannot_leave_their_string_in_model_js() {
+        let hostile = "</script><img src=x onerror=alert(1)>\" \\ \u{2028}\u{2029} &amp;";
+        let text = script_safe(&json!({"scenes": [{"name": clean_title(hostile)}], "title": hostile}).to_string());
+        for bad in ["<", ">", "&", "\u{2028}", "\u{2029}"] {
+            assert!(!text.contains(bad), "{bad:?} in {text}");
+        }
+        // what the page reads back is the same text
+        let back: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(back["title"], json!(hostile));
     }
 
     #[test]

@@ -1627,7 +1627,7 @@ impl Live {
                     let next = crate::scene::SceneCache { seq, model: self.engine.model.clone(), layout };
                     // (the old model is let go on its own thread: dropping a big one took as long as the delta)
                     if let Some(old) = cache.replace(next) {
-                        crate::par::background(move || drop(old));
+                        crate::par::drop_later(old);
                     }
                     *same = Some(stamp_now(seq));
                     return bulk.encode(s);

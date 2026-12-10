@@ -22,6 +22,7 @@ impl Engine {
                 json!({})
             }
             Command::Group { ids, name } => {
+                m.check_unlocked(&ids)?;
                 let n = name.unwrap_or_else(|| format!("Group {}", m.groups.len() + 1));
                 json!({"group": m.group(&ids, n)?})
             }
@@ -157,6 +158,8 @@ impl Engine {
                 json!({"component": def, "cuts": cuts})
             }
             Command::Edit { id } => {
+                // going inside a locked group or component to draw there is editing it
+                m.check_unlocked(&[id])?;
                 if m.groups.contains_key(&id) {
                     m.active_group = Some(id); // new geometry and lines go inside the group
                     return Ok(json!({"editing_group": id}));
@@ -174,7 +177,10 @@ impl Engine {
                 }
                 json!({})
             }
-            Command::Explode { id } => json!({"group": m.with_deadline(self_untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.explode(id))?}),
+            Command::Explode { id } => {
+                m.check_unlocked(&[id])?;
+                json!({"group": m.with_deadline(self_untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.explode(id))?})
+            }
             Command::Components => json!({"components": m.definitions.iter().map(|(id, d)| json!({
                 "id": id, "name": d.name, "faces": d.model.faces.len(),
                 "placed": m.instances.values().filter(|i| i.def == *id).count(),

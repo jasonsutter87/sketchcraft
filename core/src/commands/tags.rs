@@ -422,6 +422,7 @@ impl Engine {
                 json!({})
             }
             Command::Soften { ids, soft, coplanar } => {
+                m.check_unlocked(&ids)?;
                 let n = if coplanar { m.soften_coplanar() } else { m.soften(&ids, soft)? };
                 json!({"edges": n})
             }

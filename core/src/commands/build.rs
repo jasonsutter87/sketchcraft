@@ -31,8 +31,14 @@ impl Engine {
             }
             Command::TerrainFromContours { ids, spacing } => json!({"group": m.terrain_from_contours(&ids, spacing)?}),
             Command::TerrainGrid { at, width, depth, spacing } => json!({"group": m.terrain_grid(v3(at), width, depth, spacing)?}),
-            Command::Smoove { group, at, radius, height } => json!({"moved": m.smoove(group, v3(at), radius, height)?}),
-            Command::Stamp { group, face, offset } => json!({"moved": m.stamp(group, face, offset)?}),
+            Command::Smoove { group, at, radius, height } => {
+                m.check_unlocked(&[group])?;
+                json!({"moved": m.smoove(group, v3(at), radius, height)?})
+            }
+            Command::Stamp { group, face, offset } => {
+                m.check_unlocked(&[group])?;
+                json!({"moved": m.stamp(group, face, offset)?})
+            }
             Command::Drape { group, ids } => json!({"lines": m.drape(group, &ids)?}),
             Command::Wall { points, thickness, height, closed } => json!({"group": m.build_part(Part::Wall { points, thickness, height, closed })?.0}),
             Command::PartInfo { group } => m.part_info(group)?,

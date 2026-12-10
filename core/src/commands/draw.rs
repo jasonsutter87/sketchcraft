@@ -135,7 +135,10 @@ impl Engine {
                 v
             }
             // not under the net: an outward offset on a solid makes a ledge around the face, open at its rim by design
-            Command::Offset { face, distance } => json!({"face": m.offset(face, distance)?}),
+            Command::Offset { face, distance } => {
+                m.check_unlocked(&[face])?;
+                json!({"face": m.offset(face, distance)?})
+            }
             Command::FollowMe { face, align, points, edges, around } => {
                 let (path, closed) = if let Some(p) = points {
                     let pts: Vec<DVec3> = p.into_iter().map(v3).collect();
@@ -158,6 +161,7 @@ impl Engine {
             }
             Command::Loft(req) => m.loft_command(req)?,
             Command::Pushpull { face, distance, toward } => {
+                m.check_unlocked(&[face])?;
                 let distance = match toward {
                     Some(t) if m.normal(face).dot(v3(t)) < 0.0 => -distance,
                     _ => distance,
@@ -192,6 +196,7 @@ impl Engine {
                 json!({})
             }
             Command::Reverse { ids } => {
+                m.check_unlocked(&ids)?;
                 let faces = m.faces_of(&ids)?;
                 for f in &faces {
                     m.faces.get_mut(f).unwrap().reverse();
