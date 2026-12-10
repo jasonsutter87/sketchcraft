@@ -3,6 +3,7 @@
 // have a newer version are offered an update, or updated by themselves when the person turned that on and the update
 // adds no web addresses. A failed check says nothing: plugins work offline and never need an account. /try skips it all.
 import { inWasm } from "./engine";
+import { PLUGINS_UI } from "./pluginsui";
 import { installEntry, loadLibrary, type InstallSteps, type LibEntry, type Library } from "./pluginlibrary";
 
 const CHECK_KEY = "sketchcraft.plugins.checkUpdates";
@@ -27,7 +28,8 @@ const write = (key: string, value: string) => {
 };
 
 /** The daily check is on unless the person turned it off (and never in the browser version). */
-export const checkEnabled = (): boolean => !inWasm && read(CHECK_KEY) !== "off";
+/** Off in the browser build, and where plugin screens are hidden (Android). */
+export const checkEnabled = (): boolean => PLUGINS_UI && !inWasm && read(CHECK_KEY) !== "off";
 export const setCheckEnabled = (on: boolean) => write(CHECK_KEY, on ? "on" : "off");
 /** Updating by itself is off unless the person turned it on. */
 export const autoEnabled = (): boolean => read(AUTO_KEY) === "on";
