@@ -407,6 +407,8 @@ pub enum Command {
     /// Put groups/components on a tag (layer); null tag removes it.
     Tag { ids: Vec<Id>, tag: Option<String> },
     TagVisible { tag: String, visible: bool },
+    /// Lock a tag: what is on it can't be edited, moved or deleted (#558); `locked: false` unlocks it.
+    TagLock { tag: String, locked: bool },
     /// A tag's color (for Color by tag); null clears it.
     TagColor { tag: String, color: Option<[f32; 3]> },
     /// A tag's line weight (paper mm, 0.05 to 2; 0 clears it), line style (solid, dashed, hidden, center, or a line

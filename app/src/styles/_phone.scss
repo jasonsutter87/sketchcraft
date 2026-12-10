@@ -327,6 +327,24 @@
         display: grid;
         opacity: 1;
       }
+
+      /* a tag's row is its eye, lock and more: all there, since a finger has no hover to bring them out */
+      &.tag-row .rowbtn {
+        display: grid;
+        opacity: 1;
+      }
+    }
+
+    .tag-row .swatch-in {
+      @include grid-center-box($tap-row);
+    }
+
+    .tag-preset {
+      @include size($tap-row - 8px);
+    }
+
+    .tag-picker {
+      height: $tap-row - 8px;
     }
 
     .swatch-in {

@@ -15,6 +15,8 @@ export function autoTagColor(tag: string): [number, number, number] {
 }
 
 export const ACCENT = 0x6b5cff;
+/** The red of what would be erased, and of a selection on a locked tag */
+export const WARN_RED = 0xe5484d;
 const EDGE_COLOR = 0x23252d;
 
 /** Clear color, line color, and whether the ground grid shows, per background. */

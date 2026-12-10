@@ -483,6 +483,9 @@ pub struct Model {
     /// a color per tag (for Color by tag)
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty", deserialize_with = "unit_range::colours")]
     pub tag_colors: BTreeMap<String, [f32; 3]>,
+    /// Tags whose groups and components are locked: they can't be edited, moved or deleted until the tag is unlocked (#558)
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub locked_tags: BTreeSet<String>,
     #[serde(default)]
     pub definitions: BTreeMap<Id, Definition>,
     #[serde(default)]
@@ -2195,6 +2198,9 @@ impl Model {
             let g = if self.groups.contains_key(id) {
                 Some(*id)
             } else if let Some(i) = self.instances.get(id) {
+                if self.tag_locked(&i.tag) {
+                    bail!("{} is on the locked tag {}: unlock the tag first", i.name, i.tag.as_deref().unwrap_or_default());
+                }
                 i.parent
             } else if let Some(f) = self.faces.get(id) {
                 f.group
@@ -3111,9 +3117,14 @@ impl Model {
         out
     }
 
-    /// Is this group, or anything it sits inside, locked? (Its name, if so.)
+    /// Is this group, or anything it sits inside, locked, by its own lock or by its tag's? (Its name, if so.)
     pub fn locked_by(&self, gid: Option<Id>) -> Option<String> {
-        self.ancestors(gid).into_iter().filter_map(|g| self.groups.get(&g)).find(|g| g.locked).map(|g| g.name.clone())
+        self.ancestors(gid).into_iter().filter_map(|g| self.groups.get(&g)).find(|g| g.locked || self.tag_locked(&g.tag)).map(|g| g.name.clone())
+    }
+
+    /// Is this tag locked? (No tag: no.)
+    pub fn tag_locked(&self, tag: &Option<String>) -> bool {
+        tag.as_ref().is_some_and(|t| self.locked_tags.contains(t))
     }
 
     /// Put groups and placements inside `parent` (None: top level).
@@ -3654,7 +3665,7 @@ impl Model {
         let groups: usize = self.groups.values().map(|g| 110 + jl(&g.name) + g.tag.as_ref().map_or(0, |t| jl(t))).sum();
         let insts: usize = self.instances.values().map(|i| 420 + jl(&i.name) + i.tag.as_ref().map_or(0, |t| jl(t)) + attr_json(&i.attrs)).sum();
         let defs: usize = self.definitions.values().map(|d| 160 + jl(&d.name) + d.source.as_ref().map_or(0, |t| jl(t)) + attr_json(&d.attrs) + d.model.size_estimate()).sum();
-        let tags: usize = self.tags.keys().chain(self.tag_colors.keys()).map(|k| jl(k) + 40).sum();
+        let tags: usize = self.tags.keys().chain(self.tag_colors.keys()).chain(self.locked_tags.iter()).map(|k| jl(k) + 40).sum();
         let photo: usize = self.photo_points.iter().map(|p| 40 + jl(&p.name) + p.marks.keys().map(|k| jl(k) + 50).sum::<usize>()).sum();
         256 + self.vertices.len() * 120 + self.edges.len() * 80 + faces + mats + clouds + views + anns + groups + insts + defs + tags + photo
             + self.guides.len() * 150

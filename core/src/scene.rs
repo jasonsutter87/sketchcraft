@@ -816,6 +816,7 @@ fn rest_of_scene(root: &Model, ctx: Option<u32>, m: &Model, t: glam::DMat4, text
         "editTransform": t.to_cols_array(),
         "tags": root.tags,
         "tagColors": root.tag_colors,
+        "lockedTags": root.locked_tags,
         // the model's guides, and while a component is open, its own (made
         // inside it, kept in its coordinates) placed where it is
         "guides": root.guides.iter().map(|g| json!({"id": g.id, "p": g.p.to_array(), "dir": g.dir.map(|d| d.to_array())}))

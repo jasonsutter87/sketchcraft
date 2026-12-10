@@ -1418,7 +1418,7 @@ impl Engine {
                 Command::SameAs { .. } | Command::Entities { .. } | Command::Resize { .. } | Command::SetAxes { .. } | Command::AlignAxes { .. }
             ) => self.run_groups(c),
             c @ (
-                Command::Hide { .. } | Command::Unhide { .. } | Command::Tag { .. } | Command::TagVisible { .. } |
+                Command::Hide { .. } | Command::Unhide { .. } | Command::Tag { .. } | Command::TagVisible { .. } | Command::TagLock { .. } |
                 Command::TagColor { .. } | Command::RenameTag { .. } | Command::SetParent { .. } |
                 Command::TagStyle { .. } | Command::EdgeStyle { .. } | Command::HatchPattern { .. } | Command::HatchPatterns { .. } |
                 Command::Lock { .. } | Command::Soften { .. } | Command::Rename { .. } | Command::Opacity { .. } |

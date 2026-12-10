@@ -280,6 +280,8 @@ export interface Scene {
   tags: Record<string, boolean>;
   /** a color per tag (Color by tag) */
   tagColors: Record<string, [number, number, number]>;
+  /** the tags that are locked: what is on them can't be edited, moved or deleted */
+  lockedTags?: string[];
   /** line weight and style per tag (drawing sheets and the model view) */
   tagStyles?: Record<string, TagStyleInfo>;
   guides: GuideInfo[];

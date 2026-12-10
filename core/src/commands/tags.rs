@@ -368,6 +368,14 @@ impl Engine {
                 m.tags.insert(tag, visible);
                 json!({})
             }
+            Command::TagLock { tag, locked } => {
+                if locked {
+                    m.locked_tags.insert(tag);
+                } else {
+                    m.locked_tags.remove(&tag);
+                }
+                json!({})
+            }
             Command::TagColor { tag, color } => {
                 match color {
                     Some(c) => m.tag_colors.insert(tag, c),
@@ -385,6 +393,9 @@ impl Engine {
                 }
                 if let Some(c) = m.tag_colors.remove(&tag) {
                     m.tag_colors.insert(to.clone(), c);
+                }
+                if m.locked_tags.remove(&tag) {
+                    m.locked_tags.insert(to.clone());
                 }
                 if let Some(s) = m.drafting.tag_styles.remove(&tag) {
                     m.drafting.tag_styles.insert(to.clone(), s);
