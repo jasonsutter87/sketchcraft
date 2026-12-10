@@ -14,7 +14,7 @@ use glam::{DMat4, DQuat, DVec3};
 use std::sync::Arc;
 
 /// The models the benchmark knows by name, smallest first.
-pub const NAMES: [&str; 14] = ["nested-small", "nested-200k", "house", "flat-150k", "nested-1m", "nested-2m", "nested-8m", "flat-500k", "site-1k", "site-10k", "scan-20k", "scan-2m", "sharp-20k", "sharp-2m"];
+pub const NAMES: [&str; 15] = ["nested-small", "nested-200k", "interior-220k", "house", "flat-150k", "nested-1m", "nested-2m", "nested-8m", "flat-500k", "site-1k", "site-10k", "scan-20k", "scan-2m", "sharp-20k", "sharp-2m"];
 
 /// A small seeded generator (splitmix64): the same seed gives the same numbers on every machine.
 pub struct Rng(u64);
@@ -333,6 +333,73 @@ pub fn house(seed: u64, nx: usize, ny: usize, storeys: usize) -> Model {
     m
 }
 
+/// What the interior of #559 is made of: rooms, the furniture groups in each, the parts of a piece, the tags, and the
+/// component placements. About 220,000 faces in 210 groups (nested three deep) with 180 definitions placed 2,000 times.
+const INTERIOR_ROOMS: usize = 10;
+const INTERIOR_PIECES: usize = 5;
+const INTERIOR_PARTS: usize = 3;
+const INTERIOR_BOXES: usize = 250;
+const INTERIOR_DEFINITIONS: usize = 180;
+const INTERIOR_PLACED: usize = 2_000;
+const INTERIOR_TAGS: [&str; 6] = ["Walls", "Furniture", "Lights", "Plants", "Decor", "Floors"];
+
+/// A furnished interior like the SketchUp file of #559 (a 223,589-face interior with 181 component definitions and many
+/// nested groups): each room is a group holding furniture groups that hold part groups, every part a heap of small
+/// boxes, in tags, with small component definitions placed all over it. The same seed gives the same model.
+pub fn interior(seed: u64) -> Model {
+    interior_sized(seed, INTERIOR_ROOMS, INTERIOR_BOXES)
+}
+
+/// `interior` with `rooms` rooms and `boxes` boxes in each part (a test's smaller one).
+pub fn interior_sized(seed: u64, rooms: usize, boxes: usize) -> Model {
+    let mut rng = Rng::new(seed);
+    let mut m = Model::default();
+    let defs: Vec<Id> = (0..INTERIOR_DEFINITIONS)
+        .map(|k| {
+            let mut part = Model::default();
+            {
+                let mut mesh = Mesh::new(&mut part, None);
+                let s = rng.range(0.05, 0.3);
+                add_box(&mut mesh, DVec3::ZERO, DVec3::new(s, s, s));
+            }
+            define(&mut m, &format!("Item {k}"), part)
+        })
+        .collect();
+    let side = (rooms as f64).sqrt().ceil() as usize;
+    for r in 0..rooms {
+        let origin = DVec3::new((r % side) as f64 * 10.0, (r / side) as f64 * 10.0, 0.0);
+        let room = m.begin_group(format!("Room {r}"));
+        for p in 0..INTERIOR_PIECES {
+            let piece = m.begin_group(format!("Piece {r}.{p}"));
+            for q in 0..INTERIOR_PARTS {
+                let part = m.begin_group(format!("Part {r}.{p}.{q}"));
+                {
+                    let mut mesh = Mesh::new(&mut m, Some(part));
+                    for _ in 0..boxes {
+                        let at = origin + DVec3::new(rng.range(0.0, 9.0), rng.range(0.0, 9.0), rng.range(0.0, 2.5));
+                        add_box(&mut mesh, at, at + DVec3::new(0.05, 0.05, 0.05));
+                    }
+                }
+                m.groups.get_mut(&part).unwrap().tag = Some(INTERIOR_TAGS[(r + p + q) % INTERIOR_TAGS.len()].into());
+                m.active_group = Some(piece);
+            }
+            m.active_group = Some(room);
+        }
+        m.active_group = None;
+    }
+    for k in 0..INTERIOR_PLACED {
+        let id = m.new_id();
+        let at = DVec3::new(rng.range(0.0, 40.0), rng.range(0.0, 40.0), rng.range(0.0, 2.5));
+        let mut i = place(&mut m, defs[k % defs.len()], &mut rng, at, true);
+        i.tag = Some(INTERIOR_TAGS[k % INTERIOR_TAGS.len()].into());
+        m.instances.insert(id, i);
+    }
+    for t in INTERIOR_TAGS {
+        m.tags.insert(t.into(), true);
+    }
+    m
+}
+
 /// A benchmark model by name (see `NAMES`).
 pub fn by_name(name: &str, seed: u64) -> Option<Model> {
     Some(match name {
@@ -340,6 +407,7 @@ pub fn by_name(name: &str, seed: u64) -> Option<Model> {
         "nested-small" => nested(seed, &[10, 10], 20),
         // 200,000 expanded: what a UI test can open in a few seconds
         "nested-200k" => nested(seed, &[10, 10], 100),
+        "interior-220k" => interior(seed),
         "house" => house(seed, 6, 5, 2),
         // 150,000 faces: the size #332 measured
         "flat-150k" => flat(seed, 274),

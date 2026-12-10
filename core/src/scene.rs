@@ -982,8 +982,37 @@ fn same_definition(a: &crate::model::Definition, b: &crate::model::Definition) -
     std::sync::Arc::ptr_eq(&a.model, &b.model) && a.name == b.name && a.attrs == b.attrs && a.source == b.source && a.cuts == b.cuts && a.face_me == b.face_me
 }
 
+/// What a change of groups and tags does to what is drawn (#559): the groups that were shown and are hidden now or the
+/// other way round (a tag turned off or on, a group hidden, moved into another), and the tags whose visibility changed.
+/// A placement or a component that uses one of those tags is drawn again. None when the change is more than that (a
+/// tag a group is in changes how its lines are styled, when lines are styled by tag).
+fn shown_changes(old: &Model, now: &Model) -> Option<(std::collections::HashSet<u32>, std::collections::HashSet<String>)> {
+    use std::collections::HashSet;
+    if old.groups == now.groups && old.tags == now.tags {
+        return Some((HashSet::new(), HashSet::new()));
+    }
+    let tags: HashSet<String> = old.tags.keys().chain(now.tags.keys()).filter(|t| old.tag_visible(&Some((*t).clone())) != now.tag_visible(&Some((*t).clone()))).cloned().collect();
+    let mut groups: HashSet<u32> = HashSet::new();
+    for (id, g) in &now.groups {
+        let Some(o) = old.groups.get(id) else { continue };
+        if o.tag != g.tag && !now.drafting.tag_styles.is_empty() {
+            return None;
+        }
+        if old.group_visible(Some(*id)) != now.group_visible(Some(*id)) {
+            groups.insert(*id);
+        }
+    }
+    Some((groups, tags))
+}
+
+/// Does a component draw something in one of `tags` (a group or a placement in it, at any depth)?
+fn uses_tags(root: &Model, def: &crate::model::Definition, tags: &std::collections::HashSet<String>) -> bool {
+    let tagged = |t: &Option<String>| t.as_ref().is_some_and(|t| tags.contains(t));
+    def.model.groups.values().any(|g| tagged(&g.tag)) || def.model.instances.values().any(|i| tagged(&i.tag)) || def.model.instances.values().any(|i| root.definitions.get(&i.def).is_some_and(|d| uses_tags(root, d, tags)))
+}
+
 /// The most chunks one delta redraws; past it the scene is sent whole.
-const MAX_DIRTY_CHUNKS: usize = 256;
+const MAX_DIRTY_CHUNKS: usize = 1024;
 
 /// Put a chunk's new size in the list of triangles: in place when it is the same size, else the old place is taken out and
 /// the chunk goes at the end. Every change is a `[at, remove, insert]` for the page to do in the order given.
@@ -1057,10 +1086,11 @@ fn append(dst: &mut Tris, src: Tris) {
 pub fn delta(cache: &SceneCache, now: &Model) -> Option<(Value, Bulk, Layout)> {
     use std::collections::{BTreeSet, HashSet};
     let old = &cache.model;
-    if !delta_model_ok(now) || old.groups != now.groups || old.tags != now.tags || old.materials != now.materials || old.drafting != now.drafting {
+    if !delta_model_ok(now) || old.materials != now.materials || old.drafting != now.drafting {
         return None;
     }
-    if now.expanded_triangles().ok().is_none_or(|n| n > MAX_SCENE_TRIANGLES) {
+    let (shown, shown_tags) = shown_changes(old, now)?;
+    if now.expanded_triangles().ok().is_none_or(|n| n > MAX_SCENE_TRIANGLES) || now.over_corner_budget() {
         return None;
     }
     // a scene with instanced components is sent whole (its placements are not chunks of the lists)
@@ -1068,8 +1098,11 @@ pub fn delta(cache: &SceneCache, now: &Model) -> Option<(Value, Bulk, Layout)> {
         return None;
     }
     let mut moved: HashSet<u32> = HashSet::new();
-    diff_maps(&old.vertices, &now.vertices, |i, _, _| {
-        moved.insert(i);
+    // (a point that only went into another group, or out of one, has not moved)
+    diff_maps(&old.vertices, &now.vertices, |i, o, n| {
+        if o.zip(n).is_none_or(|(o, n)| o.p != n.p) {
+            moved.insert(i);
+        }
     });
     // faces
     let (mut face_remove, mut face_add, mut face_blocks): (BTreeSet<u32>, BTreeSet<u32>, BTreeSet<u32>) = Default::default();
@@ -1089,12 +1122,18 @@ pub fn delta(cache: &SceneCache, now: &Model) -> Option<(Value, Bulk, Layout)> {
             }
         }
     });
-    if !moved.is_empty() {
+    if !moved.is_empty() || !shown.is_empty() {
         for (&id, f) in &now.faces {
             if f.loops().any(|l| l.iter().any(|v| moved.contains(v))) {
                 face_remove.insert(id);
                 face_add.insert(id);
                 face_blocks.insert(id / BLOCK);
+            } else if f.group.is_some_and(|g| shown.contains(&g)) {
+                // shown or hidden now: its triangles come or go (its row in the list of faces is the same)
+                face_blocks.insert(id / BLOCK);
+                for l in f.loops() {
+                    pairs.extend(crate::model::pairs(l).map(|(a, b)| (a.min(b), a.max(b))));
+                }
             }
         }
     }
@@ -1109,9 +1148,11 @@ pub fn delta(cache: &SceneCache, now: &Model) -> Option<(Value, Bulk, Layout)> {
         }
         edge_blocks.insert(id / BLOCK);
     });
-    if !moved.is_empty() || !pairs.is_empty() {
+    if !moved.is_empty() || !pairs.is_empty() || !shown.is_empty() {
         for (&id, e) in &now.edges {
-            if !moved.is_empty() && (moved.contains(&e.a) || moved.contains(&e.b)) {
+            if e.group.is_some_and(|g| shown.contains(&g)) {
+                edge_blocks.insert(id / BLOCK);
+            } else if !moved.is_empty() && (moved.contains(&e.a) || moved.contains(&e.b)) {
                 edge_remove.insert(id);
                 edge_add.insert(id);
                 edge_blocks.insert(id / BLOCK);
@@ -1128,8 +1169,14 @@ pub fn delta(cache: &SceneCache, now: &Model) -> Option<(Value, Bulk, Layout)> {
     });
     let mut changed: HashSet<u32> = HashSet::new();
     for (id, d) in &now.definitions {
-        if !old.definitions.get(id).is_some_and(|o| same_definition(o, d)) {
+        if !old.definitions.get(id).is_some_and(|o| same_definition(o, d)) || (!shown_tags.is_empty() && uses_tags(now, d, &shown_tags)) {
             changed.insert(*id);
+        }
+    }
+    // placements that are shown or hidden now: their own tag, or the group they are in
+    for (id, i) in &now.instances {
+        if i.tag.as_ref().is_some_and(|t| shown_tags.contains(t)) || i.parent.is_some_and(|g| shown.contains(&g)) {
+            insts.insert(*id);
         }
     }
     for id in old.definitions.keys() {

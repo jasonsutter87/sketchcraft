@@ -1591,6 +1591,8 @@ export default {
   "app.matched": "Afgestemd. Model over de foto; draai om weg te gaan, klik op \"{name}\" in Weergaven om terug te komen.",
   "app.didntWork": "Dat werkte niet",
   "app.working": "Bezig…",
+  "app.undone": "Ongedaan gemaakt",
+  "app.redone": "Opnieuw uitgevoerd",
   "app.undid": "Een wijziging van {origin} ongedaan gemaakt",
   "app.redid": "Een wijziging van {origin} opnieuw uitgevoerd",
   "app.cantSave": "Kon je model niet opslaan: {error}",

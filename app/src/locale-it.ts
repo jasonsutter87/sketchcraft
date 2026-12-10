@@ -1591,6 +1591,8 @@ export default {
   "app.matched": "Abbinata. Modella sopra la foto; orbita per uscire, fai clic su \"{name}\" in Viste per tornare.",
   "app.didntWork": "Non ha funzionato",
   "app.working": "In corso…",
+  "app.undone": "Annullato",
+  "app.redone": "Ripristinato",
   "app.undid": "Annullata una modifica di {origin}",
   "app.redid": "Ripristinata una modifica di {origin}",
   "app.cantSave": "Impossibile salvare il modello: {error}",

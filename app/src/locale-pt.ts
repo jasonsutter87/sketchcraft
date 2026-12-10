@@ -1591,6 +1591,8 @@ export default {
   "app.matched": "Combinada. Modele sobre a foto; orbite para sair e clique em \"{name}\" em Vistas para voltar.",
   "app.didntWork": "Isso não funcionou",
   "app.working": "Trabalhando…",
+  "app.undone": "Desfeito",
+  "app.redone": "Refeito",
   "app.undid": "Desfeita uma alteração de {origin}",
   "app.redid": "Refeita uma alteração de {origin}",
   "app.cantSave": "Não foi possível salvar seu modelo: {error}",

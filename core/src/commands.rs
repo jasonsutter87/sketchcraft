@@ -1093,6 +1093,9 @@ impl Engine {
         // step back to a model that isn't the one on disk
         let is_open = matches!(cmd, Command::Open { .. });
         let mutates = cmd.mutates() || is_env;
+        // Edit and Close only move where the person works: no copy of the model for Undo, no checks of the model, no step (#559: on a
+        // big model the copy alone took a good part of a second)
+        let moves_work_only = matches!(cmd, Command::Edit { .. } | Command::Close);
         if mutates {
             self.refused = None;
         }
@@ -1103,12 +1106,12 @@ impl Engine {
             }
         }
         // everything needed to put things back as they were
-        let saved = mutates.then(|| (self.model.clone(), self.ctx, self.names.clone(), self.undo.len()));
+        let saved = (mutates && !moves_work_only).then(|| (self.model.clone(), self.ctx, self.names.clone(), self.undo.len()));
         // Undo and Redo replace the model too: what kept drawings it reaches is worked out from the model before
         let pre_step = (matches!(cmd, Command::Undo | Command::Redo) && !self.drawings.is_empty()).then(|| self.model.clone());
         let count_before = self.model.entity_count();
-        let bytes_before = if mutates { self.model.size_estimate() } else { 0 };
-        let text_before = if mutates { self.model.text_bytes() } else { 0 };
+        let bytes_before = if mutates && !moves_work_only { self.model.size_estimate() } else { 0 };
+        let text_before = if mutates && !moves_work_only { self.model.text_bytes() } else { 0 };
         let oversize_before = self.oversize;
         // how much one command may add: the person's importers and terrain may use up to the model's total; everything
         // else (repeat commands such as `array`, and anything an agent or a plugin runs) is held to MAX_GROWTH
@@ -1139,7 +1142,7 @@ impl Engine {
                     self.anim_at = None;
                 }
                 // dimensions on sheets follow what the command did, in the same undo step (see `anchors`)
-                if mutates && !is_new && !is_open {
+                if mutates && !moves_work_only && !is_new && !is_open {
                     self.settle_anchors();
                 }
                 v["ok"] = json!(true);
@@ -1162,7 +1165,7 @@ impl Engine {
         };
         match outcome {
             Ok(Ok((v, push_undo))) => {
-                if mutates {
+                if mutates && !moves_work_only {
                     // a model over the geometry limit (opened that way) may only get smaller; one command may not add more than MAX_GROWTH
                     let count = self.model.entity_count();
                     let bytes = self.model.size_estimate();

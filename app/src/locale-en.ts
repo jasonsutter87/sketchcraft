@@ -1590,6 +1590,8 @@ export default {
   "app.matched": "Matched. Model over the photo; orbit to leave, click \"{name}\" in Views to come back.",
   "app.didntWork": "That didn't work",
   "app.working": "Working…",
+  "app.undone": "Undone",
+  "app.redone": "Redone",
   "app.undid": "Undid a change by {origin}",
   "app.redid": "Redid a change by {origin}",
   "app.cantSave": "Couldn't save your model: {error}",
