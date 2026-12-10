@@ -3322,4 +3322,10 @@ export default {
   "web.page.broken": "Diese Seite konnte ihr Modell nicht lesen.",
   "web.page.noGl": "Diese Seite braucht WebGL, das dieser Browser oder dieses Gerät nicht hat.",
   "web.page.credit": "Erstellt mit SketchCraft",
+  "web.controls": "Bedienelemente auf der Seite",
+  "web.page.view": "Ansicht",
+  "web.page.views": "Standardansichten",
+  "web.page.look": "Darstellung",
+  "web.page.section": "Schnitt",
+  "web.page.sectionPick": "Schnittebene",
 };

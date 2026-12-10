@@ -2,13 +2,39 @@
 // viewer's files are the app's own build (viewer/, vite.viewer.config.ts); the language of its few words is the app's.
 import pageTemplate from "./viewer/page.html?raw";
 import type { Cam, Styles } from "./Viewport";
+import type { PageControl } from "./viewer/page";
 
 /** where the viewer's files are served from (built by vite from src/viewer, see vite.config.ts) */
 const VIEWER_DIR = `${import.meta.env.BASE_URL}export-viewer/`;
 /** the files the engine takes (core/src/webexport.rs ASSET_NAMES), less index.html, which is the template here */
 const VIEWER_FILES = ["viewer.js", "viewer.css"] as const;
 /** the words on the page: its template's slot, and the message that fills it */
-export const PAGE_WORDS = { fit: "web.page.fit", spin: "web.page.spin", scenes: "web.page.scenes", broken: "web.page.broken", noGl: "web.page.noGl", credit: "web.page.credit" } as const;
+export const CONTROL_LABELS: Record<PageControl, string> = {
+  iso: "menu.view.iso",
+  top: "menu.view.top",
+  front: "menu.view.front",
+  right: "menu.view.right",
+  xray: "menu.xray",
+  parallel: "app.t.parallel",
+  shadows: "menu.shadows",
+  edges: "menu.edges",
+  backEdges: "menu.backEdges",
+  sections: "web.page.section",
+};
+export const PAGE_WORDS = {
+  fit: "web.page.fit",
+  spin: "web.page.spin",
+  scenes: "web.page.scenes",
+  broken: "web.page.broken",
+  noGl: "web.page.noGl",
+  credit: "web.page.credit",
+  view: "web.page.view",
+  views: "web.page.views",
+  look: "web.page.look",
+  sectionPick: "web.page.sectionPick",
+  // each control's name, as the app's own view bar calls it
+  ...CONTROL_LABELS,
+} as const;
 
 export type PageBackground = "model" | NonNullable<Styles["background"]>;
 export interface WebOptions {
@@ -16,6 +42,8 @@ export interface WebOptions {
   autoRotate: boolean;
   /** the saved scene the page opens on; empty: the view the window has now */
   start: string;
+  /** the controls the page shows (viewer/page.ts PAGE_CONTROLS) */
+  controls: PageControl[];
 }
 
 export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -51,6 +79,7 @@ export function webCommand(o: { path: string; title: string; options: WebOptions
     background: o.options.background === "model" ? undefined : o.options.background,
     auto_rotate: o.options.autoRotate,
     start: o.options.start || undefined,
+    controls: o.options.controls,
     style: pageStyle(o.styles),
     camera: o.camera,
     assets: Object.entries(o.assets).map(([name, data]) => ({ name, data })),

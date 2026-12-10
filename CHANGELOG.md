@@ -12,6 +12,9 @@ What changed in each SketchCraft release, newest first. The format follows
   auto-rotate of your choice, and a page title from the model name. Put it on any static host (Netlify Drop, GitHub Pages) and
   share the link. It opens straight from disk too. SketchCraft never uploads or hosts anything, the page loads only its own
   files, and the model carries nothing about where it came from.
+  The page also has view controls, which you pick in the export dialog (Refs #641): Iso, Top, Front and Right with a smooth
+  camera move, X-ray, Parallel, Shadows, Edges and Back edges, and the model's saved section planes with their cut fills, on or
+  off and which one when there are several (view only: no planes can be moved or added). On a phone they fold into one View menu.
 
 ### Changed
 - **Big models: opening a group, a tag turned off and a group taken apart are much lighter.** Going into a group or out of
@@ -19,6 +22,13 @@ What changed in each SketchCraft release, newest first. The format follows
   visit to a group). A tag turned off or on, a group or component taken apart, a group hidden or moved, and the Undo of each
   now reach the view as what changed, not the whole model again (a 225,000-face interior sent 105 MB for a tag; it sends
   about 3 MB). On a slow Undo or Redo a short **Undone** / **Redone** note shows beside the Working sign. Refs #559.
+- **Android: plugins are hidden.** The phone app no longer shows File › Plugins, Manage plugins, Install from file… or the plugin
+  library (one switch, `HIDE_PLUGINS_ON_ANDROID` in `pluginsui.ts`, turns them back on). The built-ins, Cut list and Map region,
+  are at the end of the Tools menu. Desktop and the browser build are unchanged. Refs #508.
+
+### Fixed
+- **Phones: a submenu replaces its menu.** Opening File › Plugins (or any submenu) on a phone drew it over the File menu with
+  both showing; now only the submenu and its Back row show, upright and sideways. Computers still cascade. Refs #508.
 
 ## [0.3.17] - 2026-12-07
 

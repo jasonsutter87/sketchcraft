@@ -8,14 +8,15 @@ import { BACKGROUNDS, bgLabel } from "./menumodel";
 import { bytes } from "./restoreclean";
 import { Sheet, SheetHead } from "./sheet";
 import type { Cam, Styles } from "./Viewport";
-import { folderName, PAGE_WORDS, viewerAssets, webCommand, type PageBackground, type WebOptions } from "./webexport";
+import { PAGE_CONTROLS, DEFAULT_PAGE_CONTROLS } from "./viewer/page";
+import { CONTROL_LABELS, folderName, PAGE_WORDS, viewerAssets, webCommand, type PageBackground, type WebOptions } from "./webexport";
 
 /** the folder's name beside its model's: "Desk lamp web page" */
 const FOLDER_SUFFIX = "web page";
 
 export function WebExportDialog({ scene, styles, camera, base, onClose, onToast }: { scene: Scene; styles: Styles; camera: () => Cam; base: string; onClose: () => void; onToast: (text: string, bad?: boolean) => void }) {
   const { t, language } = useLocale();
-  const [options, setOptions] = useState<WebOptions>({ background: "model", autoRotate: false, start: "" });
+  const [options, setOptions] = useState<WebOptions>({ background: "model", autoRotate: false, start: "", controls: [...DEFAULT_PAGE_CONTROLS] });
   const [size, setSize] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -99,6 +100,15 @@ export function WebExportDialog({ scene, styles, camera, base, onClose, onToast 
         <span>{t("web.autoRotate")}</span>
         <input type="checkbox" checked={options.autoRotate} onChange={(e) => setOptions({ ...options, autoRotate: e.target.checked })} data-testid="web-rotate" />
       </label>
+      <fieldset className="web-controls" data-testid="web-controls">
+        <legend>{t("web.controls")}</legend>
+        {PAGE_CONTROLS.filter((c) => c !== "sections" || !!scene.sections?.length).map((c) => (
+          <label key={c} className="web-control">
+            <input type="checkbox" checked={options.controls.includes(c)} onChange={(e) => setOptions({ ...options, controls: PAGE_CONTROLS.filter((x) => (x === c ? e.target.checked : options.controls.includes(x))) })} data-testid={`web-control-${c}`} />
+            <span>{t(CONTROL_LABELS[c])}</span>
+          </label>
+        ))}
+      </fieldset>
       {!empty && (
         <p className="muted web-size" data-testid="web-size">
           {size == null ? t("web.sizing") : t("web.size").replace("{size}", () => bytes(size))}

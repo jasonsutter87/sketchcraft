@@ -3322,4 +3322,10 @@ export default {
   "web.page.broken": "Deze pagina kon haar model niet lezen.",
   "web.page.noGl": "Deze pagina heeft WebGL nodig, dat deze browser of dit apparaat niet heeft.",
   "web.page.credit": "Gemaakt met SketchCraft",
+  "web.controls": "Knoppen op de pagina",
+  "web.page.view": "Weergave",
+  "web.page.views": "Standaardaanzichten",
+  "web.page.look": "Weergaveopties",
+  "web.page.section": "Doorsnede",
+  "web.page.sectionPick": "Snijvlak",
 };

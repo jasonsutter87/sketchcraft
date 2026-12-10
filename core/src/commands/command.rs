@@ -586,6 +586,9 @@ pub enum Command {
         style: Option<Value>,
         #[serde(default)]
         camera: Option<Value>,
+        /// the controls the page shows (see `webexport::CONTROLS`); none: the default set
+        #[serde(default)]
+        controls: Option<Vec<String>>,
         assets: Vec<WebAsset>,
         #[serde(default)]
         dry_run: bool,

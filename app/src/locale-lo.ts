@@ -3321,4 +3321,10 @@ export default {
   "web.page.broken": "ໜ້ານີ້ອ່ານໂມເດວຂອງມັນບໍ່ໄດ້.",
   "web.page.noGl": "ໜ້ານີ້ຕ້ອງການ WebGL ແຕ່ບຣາວເຊີ ຫຼື ອຸປະກອນນີ້ບໍ່ມີ.",
   "web.page.credit": "ສ້າງດ້ວຍ SketchCraft",
+  "web.controls": "ຕົວຄວບຄຸມໃນໜ້າ",
+  "web.page.view": "ມຸມມອງ",
+  "web.page.views": "ມຸມມອງມາດຕະຖານ",
+  "web.page.look": "ການສະແດງ",
+  "web.page.section": "ຮອຍຕັດ",
+  "web.page.sectionPick": "ໜ້າພຽງຕັດ",
 };

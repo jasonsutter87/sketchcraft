@@ -335,6 +335,26 @@
 
 // File > Export > Web page
 .web-export {
+  .web-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin: 8px 0 0;
+    padding: 6px 10px 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: $radius-sm;
+
+    legend {
+      padding: 0 4px;
+    }
+
+    .web-control {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+  }
+
   .web-size {
     margin: 4px 0 0;
   }

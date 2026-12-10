@@ -3322,4 +3322,10 @@ export default {
   "web.page.broken": "Halaman ini tidak bisa membaca modelnya.",
   "web.page.noGl": "Halaman ini butuh WebGL, yang tidak dimiliki browser atau perangkat ini.",
   "web.page.credit": "Dibuat dengan SketchCraft",
+  "web.controls": "Kontrol di halaman",
+  "web.page.view": "Tampilan",
+  "web.page.views": "Tampilan standar",
+  "web.page.look": "Pengaturan tampilan",
+  "web.page.section": "Potongan",
+  "web.page.sectionPick": "Bidang potongan",
 };
