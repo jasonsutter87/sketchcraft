@@ -9,9 +9,11 @@ import { spliceList, type Ops } from "./scenedelta";
  * header (JSON: the scene without its big arrays, and a table of those), then the arrays as little-endian numbers, each
  * on a multiple of 8 bytes counted from the first multiple of 8 after the header. The big arrays become typed arrays
  * over the same buffer: no copying, and no parsing of millions of numbers as text. The model's faces and edges
- * (`faces`, `edgeList`) come as columns (see `Bulk::encode`) and are made into the same lists of objects the JSON holds.
+ * (`faces`, `edgeList`) come as columns (see `Bulk::encode`) and are made into the same lists of objects the JSON holds;
+ * `pickLists: false` (a page that only looks, which never picks) leaves them empty, so a hostile file's columns can't make
+ * millions of objects.
  */
-export function decodeScene(buf: ArrayBuffer, prev?: Scene): Scene {
+export function decodeScene(buf: ArrayBuffer, prev?: Scene, { pickLists = true }: { pickLists?: boolean } = {}): Scene {
   const dv = new DataView(buf);
   if (buf.byteLength < 8 || dv.getUint32(0, false) !== 0x53434e31) throw new Error("the engine's scene is not in a form this page knows");
   const hlen = dv.getUint32(4, true);
@@ -19,6 +21,8 @@ export function decodeScene(buf: ArrayBuffer, prev?: Scene): Scene {
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hlen))) as { scene: Record<string, unknown>; arrays: { name: string; type: string; offset: number; length: number }[]; materials: string[]; drafts: [number, EdgeDraft][] };
   const base = Math.ceil((8 + hlen) / 8) * 8;
   const scene = head.scene;
+  // maps keyed by a name from the model (a tag "constructor" or "__proto__"): looked up as data, never as Object's own members
+  for (const k of NAMED_MAPS) if (scene[k] && typeof scene[k] === "object") scene[k] = Object.assign(Object.create(null), scene[k]);
   const col: Record<string, ArrayLike<number>> = {};
   for (const a of head.arrays) {
     const at = base + a.offset;
@@ -33,7 +37,7 @@ export function decodeScene(buf: ArrayBuffer, prev?: Scene): Scene {
     else scene[a.name] = list;
   }
   const none = (v: number) => (v < 0 ? null : v);
-  const faceId = col["faces:id"] ?? [];
+  const faceId = pickLists ? (col["faces:id"] ?? []) : [];
   const { "faces:normal": fn, "faces:start": fs, "faces:outer": fo, "faces:group": fg, "faces:area": fa, "faces:material": fm, "faces:hidden": fh } = col;
   // the columns say how many faces there are and where each one's corners are: they must agree before they are walked
   const nf = faceId.length;
@@ -51,7 +55,7 @@ export function decodeScene(buf: ArrayBuffer, prev?: Scene): Scene {
     faces[i] = { id: faceId[i], normal: [fn[i * 3], fn[i * 3 + 1], fn[i * 3 + 2]], outer, group: none(fg[i]), area: fa[i], material: fm[i] < 0 ? null : head.materials[fm[i]], hidden: fh[i] === 1 };
   }
   scene.faces = faces;
-  const edgeId = col["edges:id"] ?? [];
+  const edgeId = pickLists ? (col["edges:id"] ?? []) : [];
   const { "edges:ab": ea, "edges:v": ev, "edges:group": eg, "edges:curve": ec, "edges:flags": ef } = col;
   const ne = edgeId.length;
   if (ne > 0 && [[ea, 6], [ev, 2], [eg, 1], [ec, 1], [ef, 1]].some(([c, k]) => !c || (c as ArrayLike<number>).length < ne * (k as number))) throw new Error("the engine's scene has lines that do not add up");
@@ -59,7 +63,7 @@ export function decodeScene(buf: ArrayBuffer, prev?: Scene): Scene {
   for (let i = 0; i < edgeId.length; i++) {
     edgeList[i] = { seam: (ef[i] & 2) !== 0, draft: null, id: edgeId[i], a: [ea[i * 6], ea[i * 6 + 1], ea[i * 6 + 2]], b: [ea[i * 6 + 3], ea[i * 6 + 4], ea[i * 6 + 5]], va: ev[i * 2], vb: ev[i * 2 + 1], soft: (ef[i] & 1) !== 0, group: none(eg[i]), curve: none(ec[i]) };
   }
-  for (const [i, d] of head.drafts) {
+  for (const [i, d] of pickLists ? head.drafts : []) {
     if (!Number.isInteger(i) || i < 0 || i >= edgeList.length) throw new Error("the engine's scene has a line style for a line that is not there");
     edgeList[i].draft = d;
   }
@@ -69,6 +73,9 @@ export function decodeScene(buf: ArrayBuffer, prev?: Scene): Scene {
   attachInstanced(scene);
   return scene as unknown as Scene;
 }
+
+/** the scene's maps keyed by names the model chose (tags), which must not reach Object.prototype's members */
+const NAMED_MAPS = ["tags", "tagColors", "tagStyles"];
 
 type Typed = Float32Array | Uint32Array | Int32Array | Uint16Array;
 /** the faces or edges of `prev` less the ones with ids in `remove`, with `rows` (sorted by id) put in where they belong */

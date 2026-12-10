@@ -93,7 +93,7 @@ function start() {
   const scenes = new Map<number, Scene>();
   const sceneOf = (picture: number) => {
     let s = scenes.get(picture);
-    if (!s) scenes.set(picture, (s = decodeScene(bytesOf(page.pictures[picture]))));
+    if (!s) scenes.set(picture, (s = decodeScene(bytesOf(page.pictures[picture]), undefined, { pickLists: false })));
     return s;
   };
   let built: Built | null = null;
