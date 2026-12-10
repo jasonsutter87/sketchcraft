@@ -177,7 +177,7 @@ impl Engine {
                         .unwrap_or_else(|| "SketchUp model".into())
                 });
                 // the person's own pick may be a big model (#549); an agent's or a plugin's keeps the tighter limits
-                let r = if self.untrusted { crate::skp::import(m, &bytes, v3(at), &label)? } else { crate::skp::import_person_file(m, &bytes, v3(at), &label)? };
+                let r = crate::skp::import_owned(m, bytes, v3(at), &label, !self.untrusted)?;
                 // opened as the model: the wrapper goes, what was in it lands where SketchUp had it
                 let group = if top_level {
                     m.ungroup(r.group)?;
