@@ -1495,6 +1495,8 @@ export default {
   "vp.clickTriEdge": "Klik tepi di antara dua segitiga.",
   "vp.clickKnife": "Klik permukaan, atau tepi atau sudutnya, untuk memulai potongan.",
   "vp.clickInsetFace": "Klik permukaan untuk di-inset.",
+  "vp.closedPart": "Sisi ini ada di dalam komponen '{name}'. Klik dua kali untuk membukanya, lalu gunakan alat ini.",
+  "vp.closedPartUnnamed": "Sisi ini ada di dalam komponen. Klik dua kali untuk membukanya, lalu gunakan alat ini.",
   "vp.clickLoopEdge": "Klik tepi yang melintasi jalur permukaan bersisi empat.",
   "vp.loopCount": "{n} loop pada klik berikutnya",
   "vp.loopAt": "Satu loop pada {t} sepanjang tepi",

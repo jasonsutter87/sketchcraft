@@ -1495,6 +1495,8 @@ export default {
   "vp.clickTriEdge": "Haz clic en una arista entre dos triángulos.",
   "vp.clickKnife": "Haz clic en una cara, o en una de sus aristas o esquinas, para empezar el corte.",
   "vp.clickInsetFace": "Haz clic en una cara para insertarla hacia dentro.",
+  "vp.closedPart": "Esta cara está dentro del componente «{name}». Haz doble clic para abrirlo y usa luego esta herramienta.",
+  "vp.closedPartUnnamed": "Esta cara está dentro de un componente. Haz doble clic para abrirlo y usa luego esta herramienta.",
   "vp.clickLoopEdge": "Haz clic en una arista que cruce una franja de caras de cuatro lados.",
   "vp.loopCount": "{n} bucles en el próximo clic",
   "vp.loopAt": "Un bucle a {t} a lo largo de la arista",

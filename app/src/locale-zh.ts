@@ -1495,6 +1495,8 @@ export default {
   "vp.clickTriEdge": "请点击两个三角形之间的边。",
   "vp.clickKnife": "请点击一个面，或它的边或角，开始切割。",
   "vp.clickInsetFace": "请点击要内插的面。",
+  "vp.closedPart": "这个面在组件“{name}”里面。双击打开它，然后再用这个工具。",
+  "vp.closedPartUnnamed": "这个面在组件里面。双击打开它，然后再用这个工具。",
   "vp.clickLoopEdge": "请点击横跨一条四边形面条带的边。",
   "vp.loopCount": "下次点击插入 {n} 条循环边",
   "vp.loopAt": "沿边在 {t} 处插入一条循环边",

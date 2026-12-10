@@ -1495,6 +1495,8 @@ export default {
   "vp.clickTriEdge": "Klik op een rand tussen twee driehoeken.",
   "vp.clickKnife": "Klik op een vlak, of op een rand of hoek ervan, om de snede te beginnen.",
   "vp.clickInsetFace": "Klik op een vlak om in te zetten.",
+  "vp.closedPart": "Dit vlak zit in het component '{name}'. Dubbelklik om het te openen en gebruik dan dit gereedschap.",
+  "vp.closedPartUnnamed": "Dit vlak zit in een component. Dubbelklik om het te openen en gebruik dan dit gereedschap.",
   "vp.clickLoopEdge": "Klik op een rand die over een strook vierhoekige vlakken loopt.",
   "vp.loopCount": "{n} lussen bij de volgende klik",
   "vp.loopAt": "Eén lus op {t} langs de rand",

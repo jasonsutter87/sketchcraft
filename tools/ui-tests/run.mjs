@@ -73,6 +73,7 @@ const SUITES = [
   ['feel-loft', 'tools/ui-tests/feel-loft.mjs', 300],
   ['tags-panel', 'tools/ui-tests/tags-panel.mjs', 300],
   ['tags-panel-phone', 'tools/ui-tests/tags-panel-phone.mjs', 300],
+  ['closed-component-hint', 'tools/ui-tests/closed-component-hint.mjs', 300],
   ['face-dimensions', 'tools/ui-tests/face-dimensions.mjs', 300],
   ['flipbook', 'tools/ui-tests/flipbook.mjs', 300],
   ['copy-along-path', 'tools/ui-tests/copy-along-path.mjs', 300],

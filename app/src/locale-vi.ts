@@ -1495,6 +1495,8 @@ export default {
   "vp.clickTriEdge": "Nhấp vào một cạnh giữa hai tam giác.",
   "vp.clickKnife": "Nhấp vào một mặt, hoặc cạnh hay góc của nó, để bắt đầu cắt.",
   "vp.clickInsetFace": "Nhấp vào một mặt để thụt vào.",
+  "vp.closedPart": "Mặt này nằm trong thành phần '{name}'. Nhấp đúp để mở nó, rồi dùng công cụ này.",
+  "vp.closedPartUnnamed": "Mặt này nằm trong một thành phần. Nhấp đúp để mở nó, rồi dùng công cụ này.",
   "vp.clickLoopEdge": "Nhấp vào một cạnh chạy ngang một dải mặt bốn cạnh.",
   "vp.loopCount": "{n} vòng ở lần nhấp tiếp theo",
   "vp.loopAt": "Một vòng tại {t} dọc theo cạnh",

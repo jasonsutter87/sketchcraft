@@ -1495,6 +1495,8 @@ export default {
   "vp.clickTriEdge": "Klicken Sie auf eine Kante zwischen zwei Dreiecken.",
   "vp.clickKnife": "Klicke auf eine Fläche oder eine ihrer Kanten oder Ecken, um den Schnitt zu beginnen.",
   "vp.clickInsetFace": "Klicke auf eine Fläche, um sie nach innen zu versetzen.",
+  "vp.closedPart": "Diese Fläche liegt in der Komponente „{name}“. Doppelklicke sie, um sie zu öffnen, und nutze dann dieses Werkzeug.",
+  "vp.closedPartUnnamed": "Diese Fläche liegt in einer Komponente. Doppelklicke sie, um sie zu öffnen, und nutze dann dieses Werkzeug.",
   "vp.clickLoopEdge": "Klicke auf eine Kante, die quer über einen Streifen aus Vierecken läuft.",
   "vp.loopCount": "{n} Schleifen beim nächsten Klick",
   "vp.loopAt": "Eine Schleife bei {t} entlang der Kante",

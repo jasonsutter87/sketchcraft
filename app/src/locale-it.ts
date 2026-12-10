@@ -1495,6 +1495,8 @@ export default {
   "vp.clickTriEdge": "Fai clic su uno spigolo tra due triangoli.",
   "vp.clickKnife": "Fai clic su una faccia, o su un suo spigolo o angolo, per iniziare il taglio.",
   "vp.clickInsetFace": "Fai clic su una faccia da inserire verso l’interno.",
+  "vp.closedPart": "Questa faccia è dentro il componente «{name}». Fai doppio clic per aprirlo, poi usa questo strumento.",
+  "vp.closedPartUnnamed": "Questa faccia è dentro un componente. Fai doppio clic per aprirlo, poi usa questo strumento.",
   "vp.clickLoopEdge": "Fai clic su uno spigolo che attraversa una striscia di facce a quattro lati.",
   "vp.loopCount": "{n} loop al prossimo clic",
   "vp.loopAt": "Un loop a {t} lungo lo spigolo",

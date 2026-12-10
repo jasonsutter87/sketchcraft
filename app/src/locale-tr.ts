@@ -1495,6 +1495,8 @@ export default {
   "vp.clickTriEdge": "İki üçgen arasındaki bir kenara tıklayın.",
   "vp.clickKnife": "Kesmeye başlamak için bir yüzeye veya bir kenarına ya da köşesine tıklayın.",
   "vp.clickInsetFace": "İç ofset için bir yüzeye tıklayın.",
+  "vp.closedPart": "Bu yüzey '{name}' bileşeninin içinde. Açmak için çift tıklayın, sonra bu aracı kullanın.",
+  "vp.closedPartUnnamed": "Bu yüzey bir bileşenin içinde. Açmak için çift tıklayın, sonra bu aracı kullanın.",
   "vp.clickLoopEdge": "Dört kenarlı yüzeylerden oluşan bir şeridi boydan boya geçen bir kenara tıklayın.",
   "vp.loopCount": "Sonraki tıklamada {n} halka",
   "vp.loopAt": "Kenar boyunca {t} noktasında bir halka",

@@ -1495,6 +1495,8 @@ export default {
   "vp.clickTriEdge": "Clique em uma aresta entre dois triângulos.",
   "vp.clickKnife": "Clique em uma face, ou em uma aresta ou canto dela, para começar o corte.",
   "vp.clickInsetFace": "Clique em uma face para inseri-la para dentro.",
+  "vp.closedPart": "Esta face está dentro do componente '{name}'. Clique duas vezes para abri-lo e depois use esta ferramenta.",
+  "vp.closedPartUnnamed": "Esta face está dentro de um componente. Clique duas vezes para abri-lo e depois use esta ferramenta.",
   "vp.clickLoopEdge": "Clique em uma aresta que atravessa uma faixa de faces de quatro lados.",
   "vp.loopCount": "{n} loops no próximo clique",
   "vp.loopAt": "Um loop a {t} ao longo da aresta",
