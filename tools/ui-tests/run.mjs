@@ -42,6 +42,7 @@ const SUITES = [
   ['import-sketchcraft', 'tools/ui-tests/import-sketchcraft.mjs', 300],
   ['big-nested', 'tools/ui-tests/big-nested.mjs', 300],
   ['big-model-actions', 'tools/ui-tests/big-model-actions.mjs', 300],
+  ['view-jump', 'tools/ui-tests/view-jump.mjs', 180],
   ['instancing', 'tools/ui-tests/instancing.mjs', 300],
   ['simplify', 'tools/ui-tests/simplify.mjs', 300],
   ['builtin-materials', 'tools/ui-tests/builtin-materials.mjs', 120],

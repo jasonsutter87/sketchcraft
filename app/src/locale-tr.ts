@@ -1591,6 +1591,8 @@ export default {
   "app.matched": "Eşleşti. Model fotoğrafın üzerinde; çıkmak için yörüngede döndürün, geri dönmek için Görünümler'de \"{name}\" öğesine tıklayın.",
   "app.didntWork": "Bu işe yaramadı",
   "app.working": "Çalışıyor…",
+  "app.undone": "Geri alındı",
+  "app.redone": "Yinelendi",
   "app.undid": "{origin} tarafından yapılan bir değişiklik geri alındı",
   "app.redid": "{origin} tarafından yapılan bir değişiklik yinelendi",
   "app.cantSave": "Modeliniz kaydedilemedi: {error}",

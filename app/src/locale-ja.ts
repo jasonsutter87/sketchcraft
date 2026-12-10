@@ -1591,6 +1591,8 @@ export default {
   "app.matched": "一致しました。写真の上でモデリングできます。オービットで離れ、「ビュー」の「{name}」をクリックすると戻れます。",
   "app.didntWork": "うまくいきませんでした",
   "app.working": "処理中…",
+  "app.undone": "元に戻しました",
+  "app.redone": "やり直しました",
   "app.undid": "{origin} による変更を取り消しました",
   "app.redid": "{origin} による変更をやり直しました",
   "app.cantSave": "モデルを保存できませんでした：{error}",

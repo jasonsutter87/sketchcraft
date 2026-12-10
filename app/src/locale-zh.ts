@@ -1591,6 +1591,8 @@ export default {
   "app.matched": "已匹配。可在照片上建模；环绕即可离开，在“视图”中点击“{name}”即可返回。",
   "app.didntWork": "操作未成功",
   "app.working": "处理中…",
+  "app.undone": "已撤销",
+  "app.redone": "已重做",
   "app.undid": "已撤销 {origin} 所做的更改",
   "app.redid": "已重做 {origin} 所做的更改",
   "app.cantSave": "无法保存您的模型：{error}",

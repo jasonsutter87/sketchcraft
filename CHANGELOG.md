@@ -6,6 +6,13 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **Big models: opening a group, a tag turned off and a group taken apart are much lighter.** Going into a group or out of
+  it no longer copies the model for Undo or counts as an undo step (so the first Undo takes back your last change, not a
+  visit to a group). A tag turned off or on, a group or component taken apart, a group hidden or moved, and the Undo of each
+  now reach the view as what changed, not the whole model again (a 225,000-face interior sent 105 MB for a tag; it sends
+  about 3 MB). On a slow Undo or Redo a short **Undone** / **Redone** note shows beside the Working sign. Refs #559.
+
 ## [0.3.17] - 2026-12-07
 
 ### Added

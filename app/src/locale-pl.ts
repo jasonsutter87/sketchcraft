@@ -1591,6 +1591,8 @@ export default {
   "app.matched": "Dopasowano. Model na zdjęciu; obróć widok, aby wyjść, kliknij \"{name}\" w Widokach, aby wrócić.",
   "app.didntWork": "To nie zadziałało",
   "app.working": "Pracuję…",
+  "app.undone": "Cofnięto",
+  "app.redone": "Ponowiono",
   "app.undid": "Cofnięto zmianę wprowadzoną przez: {origin}",
   "app.redid": "Ponowiono zmianę wprowadzoną przez: {origin}",
   "app.cantSave": "Nie udało się zapisać modelu: {error}",

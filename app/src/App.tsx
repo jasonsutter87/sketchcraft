@@ -509,13 +509,17 @@ function ModelingApp() {
 
   const runInner = useCallback(
     async (cmd: Record<string, unknown>): Promise<Reply> => {
+      const started = performance.now();
       const r = await exec(cmd);
+      const stepping = cmd.cmd === "undo" || cmd.cmd === "redo";
       if (!r.ok) say(r.error ?? trRef.current("app.didntWork"), true);
-      else if ((cmd.cmd === "undo" || cmd.cmd === "redo") && typeof r.origin === "string" && r.origin !== "you") say(trRef.current(cmd.cmd === "undo" ? "app.undid" : "app.redid").replace("{origin}", () => String(r.origin)));
+      else if (stepping && typeof r.origin === "string" && r.origin !== "you") say(trRef.current(cmd.cmd === "undo" ? "app.undid" : "app.redid").replace("{origin}", () => String(r.origin)));
       else if (r.save_error) say(trRef.current("app.cantSave").replace("{error}", () => String(String(r.save_error))), true);
       else if (Array.isArray(r.skipped_pictures) && r.skipped_pictures.length) say(skippedText(r.skipped_pictures as string[], trRef.current), true);
       else if (groupRepairOf(r)) say(groupRepairNotice(trRef.current, groupRepairOf(r)!, cmd.cmd === "insert_file" ? "part" : cmd.cmd === "restore_backup" ? "backup" : "file"), true);
       await refresh();
+      // a slow one (a big model's) says it ran: the picture changes late, and nothing else shows that the key was taken (#559)
+      if (r.ok && stepping && !r.save_error && (typeof r.origin !== "string" || r.origin === "you") && performance.now() - started > BUSY_AFTER_MS) say(trRef.current(cmd.cmd === "undo" ? "app.undone" : "app.redone"));
       return r;
     },
     [refresh, say]
