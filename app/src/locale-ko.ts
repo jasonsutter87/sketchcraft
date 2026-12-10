@@ -1495,6 +1495,8 @@ export default {
   "vp.clickTriEdge": "삼각형 두 개 사이의 모서리를 클릭하세요.",
   "vp.clickKnife": "면, 또는 면의 모서리나 꼭짓점을 클릭하여 자르기를 시작하세요.",
   "vp.clickInsetFace": "인셋할 면을 클릭하세요.",
+  "vp.closedPart": "이 면은 컴포넌트 '{name}' 안에 있습니다. 더블클릭해서 연 다음 이 도구를 사용하세요.",
+  "vp.closedPartUnnamed": "이 면은 컴포넌트 안에 있습니다. 더블클릭해서 연 다음 이 도구를 사용하세요.",
   "vp.clickLoopEdge": "사각형 면의 띠를 가로지르는 모서리를 클릭하세요.",
   "vp.loopCount": "다음 클릭에 루프 {n}개",
   "vp.loopAt": "모서리를 따라 {t} 지점에 루프 하나",

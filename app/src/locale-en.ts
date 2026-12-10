@@ -1494,6 +1494,8 @@ export default {
   "vp.clickTriEdge": "Click an edge between two triangles.",
   "vp.clickKnife": "Click a face, or an edge or corner of one, to start the cut.",
   "vp.clickInsetFace": "Click a face to inset.",
+  "vp.closedPart": "This face is inside the component '{name}'. Double-click it to open it, then use this tool.",
+  "vp.closedPartUnnamed": "This face is inside a component. Double-click it to open it, then use this tool.",
   "vp.clickLoopEdge": "Click an edge that runs across a strip of four-sided faces.",
   "vp.loopCount": "{n} loops on the next click",
   "vp.loopAt": "One loop at {t} along the edge",

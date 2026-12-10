@@ -47,6 +47,7 @@ import { combine, EMPTY, selIds, selMode, toggle, type Sel } from "./selection";
 import { formatLength, parseLengths } from "./units";
 import { autoTagColor, ACCENT, BACKGROUNDS, hasSky, skyDome, tintSky } from "./viewport/colors";
 import { hexNumber, loadSelectionStyle, onSelectionStyle } from "./selectionstyle";
+import { closedPartOf, FACE_TOOLS } from "./viewport/closedpart";
 import { FrameWatch } from "./viewport/framewatch";
 import { FrameGovernor, LIVE_BASE_EXPOSURE, LIVE_PRESETS, effectiveQuality, exposureOf, liveFill, liveStyles, qualityOf, type LiveStats } from "./viewport/live";
 import { LiveRig, LiveSky } from "./viewport/liverig";
@@ -2071,6 +2072,21 @@ export default function Viewport(props: Props) {
       }
     }
     return { face, owner, point: hit.point.clone(), distance: hit.distance, tri: hit.object === T.pickMesh ? hit.faceIndex! : undefined, sheet };
+  }
+
+  /** The words for a face tool that landed on a closed component (#562), or null when the pick is no such thing. */
+  function closedPartNote(h: Pick | null): string | null {
+    const s = h && live.current.scene;
+    const part = s && closedPartOf(s, h);
+    if (!part) return null;
+    return part.name ? tl("vp.closedPart").replace("{name}", () => part.name) : tl("vp.closedPartUnnamed");
+  }
+
+  /** A face tool's click that found no face: a closed component gets the way in, anything else the tool's own words (or silence). */
+  function explainClosed(h: Pick | null, L: Live, otherwise?: string) {
+    const note = closedPartNote(h);
+    if (note) L.onToast(note, true);
+    else if (otherwise) L.onToast(tl(otherwise), true);
   }
 
   /** A corner of loose geometry (or of the open group) under the cursor, for
@@ -4600,6 +4616,10 @@ export default function Viewport(props: Props) {
         if (L.tool === "insertloop") hoverLoop(he);
         const h = he == null ? pick(e) : null;
         const id = h ? h.owner : null;
+        // a face tool over a closed component: say why a click does nothing, on the highlighted component
+        const note = FACE_TOOLS.has(L.tool) ? closedPartNote(h) : null;
+        if (note) setHint({ ...toScreen2(h!.point), label: note, kind: "face" });
+        else if (FACE_TOOLS.has(L.tool) && !st.current.op) setHint(null);
         if (L.tool === "wallpull" || L.tool === "room") lookAtWall(h?.face ? h.owner : null, h?.point);
         if (L.tool === "room") {
           const p = roomPoint(e);
@@ -4776,7 +4796,7 @@ export default function Viewport(props: Props) {
       st.current.op = { t: "arc", a: sn.p, b: null, n: drawNormal(sn), bulge: 0, cur: sn.p };
       return;
     };
-    const downPush = async ({ e, op, sel }: DownArgs) => {
+    const downPush = async ({ e, L, op, sel }: DownArgs) => {
       const again = st.current.last?.t === "push" ? st.current.last : null;
       // double-click: same distance as last time. The first press of it has already started a push (click-move-click),
       // so that one, still untouched, is dropped for the repeat.
@@ -4790,7 +4810,7 @@ export default function Viewport(props: Props) {
       }
       if (op?.t === "push") return void (await commitPush()); // click-move-click
       const h = pick(e);
-      if (!h?.face) return;
+      if (!h?.face) return explainClosed(h, L);
       // a face among several picked ones: they all go (#315); as one block, with Shift each along its own normal, with Option
       // joined along shared normals (#28)
       const several = sel.faces.length > 1 && sel.faces.includes(h.face.id);
@@ -4801,7 +4821,7 @@ export default function Viewport(props: Props) {
     const downWallPull = async ({ e, L, op }: DownArgs) => {
       if (op?.t === "wallpull") return void (await commitWallPull()); // click-move-click
       const h = pick(e);
-      if (!h?.face) return;
+      if (!h?.face) return explainClosed(h, L);
       const r = await exec({ cmd: "wall_info", face: h.face.id, at: arr(h.point) });
       if (!r.ok) return L.onToast(r.error ?? tl("vp.cantPullWall"), true);
       const plan = r as unknown as WallPlan;
@@ -4834,16 +4854,17 @@ export default function Viewport(props: Props) {
     const downInset = async ({ e, L, op, sel }: DownArgs) => {
       if (op?.t === "inset") return void (await commitInset());
       const h = pick(e);
-      if (!h?.face) return L.onToast(tl("vp.clickInsetFace"), true);
+      if (!h?.face) return explainClosed(h, L, "vp.clickInsetFace");
       // the picked faces when the clicked one is among them, else just that face; Option/Alt: each face on its own
       const faces = sel.faces.includes(h.face.id) ? sel.faces : [h.face.id];
       st.current.op = { t: "inset", face: h.face, faces, start: h.point.clone(), d: 0, individual: e.altKey };
       return;
     };
-    const downOffset = async ({ e, op }: DownArgs) => {
+    const downOffset = async ({ e, L, op }: DownArgs) => {
       if (op?.t === "offset") return void (await commitOffset());
       const h = pick(e);
       if (h?.face) st.current.op = { t: "offset", face: h.face, start: h.point.clone(), d: 0 };
+      else explainClosed(h, L);
       return;
     };
     const downFollowme = async ({ e, L, sel, op }: DownArgs) => {
@@ -4863,7 +4884,7 @@ export default function Viewport(props: Props) {
         return;
       }
       const h = pick(e);
-      if (!h?.face) return;
+      if (!h?.face) return explainClosed(h, L);
       if (sel.edges.length) await run({ cmd: "follow_me", face: h.face.id, edges: sel.edges });
       else if (sel.faces.length === 1 && sel.faces[0] !== h.face.id) await run({ cmd: "follow_me", face: h.face.id, around: sel.faces[0] });
       else {
@@ -5032,7 +5053,7 @@ export default function Viewport(props: Props) {
     };
     const downRoof = async ({ e, L }: DownArgs) => {
       const h = pick(e);
-      if (!h?.face) return L.onToast(tl("vp.clickFlatTop"), true);
+      if (!h?.face) return explainClosed(h, L, "vp.clickFlatTop");
       const b = L.build;
       await run({ cmd: "roof", face: h.face.id, kind: b.roofKind, pitch: b.roofPitch, overhang: b.roofOverhang });
       return;
