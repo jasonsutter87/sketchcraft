@@ -3328,4 +3328,6 @@ export default {
   "web.page.look": "Pengaturan tampilan",
   "web.page.section": "Potongan",
   "web.page.sectionPick": "Bidang potongan",
+  "web.page.plan": "Denah",
+  "web.page.floors": "Lantai",
 };

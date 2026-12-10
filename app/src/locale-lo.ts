@@ -3327,4 +3327,6 @@ export default {
   "web.page.look": "ການສະແດງ",
   "web.page.section": "ຮອຍຕັດ",
   "web.page.sectionPick": "ໜ້າພຽງຕັດ",
+  "web.page.plan": "ແຜນຜັງ",
+  "web.page.floors": "ຊັ້ນ",
 };

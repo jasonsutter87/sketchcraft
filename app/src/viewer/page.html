@@ -20,6 +20,10 @@
 <button type="button" data-control="front">{{front}}</button>
 <button type="button" data-control="right">{{right}}</button>
 </div>
+<div class="group" role="group" aria-label="{{plan}}" data-control="plan" hidden>
+<button type="button" id="plan" aria-pressed="false">{{plan}}</button>
+<span id="floors" class="floors" role="group" aria-label="{{floors}}" hidden data-floor-1="{{floor1}}" data-floor-2="{{floor2}}" data-floor-3="{{floor3}}" data-floor-4="{{floor4}}" data-floor-5="{{floor5}}" data-floor-n="{{floorN}}"></span>
+</div>
 <div class="group" role="group" aria-label="{{look}}">
 <button type="button" data-control="xray" aria-pressed="false">{{xray}}</button>
 <button type="button" data-control="parallel" aria-pressed="false">{{parallel}}</button>

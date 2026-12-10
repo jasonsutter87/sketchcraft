@@ -83,8 +83,8 @@ check(/Folder size: [\d.]+ [KM]B/.test(sizeText), `the dialog shows the folder s
 check((await p.getByTestId('web-background').locator('option').count()) === 8, 'the background list: as in the model, and the seven backgrounds');
 check((await p.getByTestId('web-start').locator('option').allTextContents()).join('|') === 'The current view|Overview|Tower only|Close on block', 'the start list: the current view and each saved scene');
 check(/never uploads/.test((await dialog.textContent()) ?? ''), 'the dialog says SketchCraft never uploads anything');
-const DEFAULT_ON = ['iso', 'top', 'front', 'right', 'xray', 'parallel', 'shadows', 'edges'];
-const checked = async () => (await Promise.all(['iso', 'top', 'front', 'right', 'xray', 'parallel', 'shadows', 'edges', 'backEdges'].map(async (c) => ((await p.getByTestId(`web-control-${c}`).isChecked()) ? c : null)))).filter(Boolean);
+const DEFAULT_ON = ['iso', 'top', 'front', 'right', 'plan', 'xray', 'parallel', 'shadows', 'edges'];
+const checked = async () => (await Promise.all(['iso', 'top', 'front', 'right', 'plan', 'xray', 'parallel', 'shadows', 'edges', 'backEdges'].map(async (c) => ((await p.getByTestId(`web-control-${c}`).isChecked()) ? c : null)))).filter(Boolean);
 check((await checked()).join() === DEFAULT_ON.join(), `the dialog offers the controls, the views and the usual switches on (${await checked()})`);
 check((await p.getByTestId('web-control-sections').count()) === 0, 'a model with no section planes is not offered section cuts');
 await p.getByTestId('web-background').selectOption('night');
@@ -139,7 +139,7 @@ await p.locator('.sheet.ask input').press('Enter');
 await dialog.waitFor({ state: 'detached', timeout: 20000 });
 const folder2 = path.join(out2, `${MODEL} web page`);
 const page2 = fs.existsSync(path.join(folder2, 'model.js')) ? fs.readFileSync(path.join(folder2, 'model.js'), 'utf8') : '';
-check(/"controls":\["iso","top","front","right","xray","parallel","shadows","edges","backEdges","sections"\]/.test(page2) && /"name":"Floor plan"[^]*"name":"Wall cut"/.test(page2), 'the page lists the chosen controls, and the active section before the other');
+check(/"controls":\["iso","top","front","right","plan","xray","parallel","shadows","edges","backEdges","sections"\]/.test(page2) && /"name":"Floor plan"[^]*"name":"Wall cut"/.test(page2), 'the page lists the chosen controls, and the active section before the other');
 
 // ---- the folder, served the way a static host serves it
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };

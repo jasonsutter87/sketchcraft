@@ -3328,4 +3328,6 @@ export default {
   "web.page.look": "การแสดงผล",
   "web.page.section": "ภาคตัด",
   "web.page.sectionPick": "ระนาบภาคตัด",
+  "web.page.plan": "แปลน",
+  "web.page.floors": "ชั้น",
 };

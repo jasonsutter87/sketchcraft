@@ -357,6 +357,9 @@ pub(crate) fn today() -> String {
     format!("{yr:04}-{mo:02}-{d:02}")
 }
 
+/// How far above a floor its plan is cut (4 ft): through the doors and windows, under the upper cabinets.
+pub const PLAN_CUT_HEIGHT: f64 = 1.22;
+
 /// The floors of a building: heights of big upward faces (slabs, floors,
 /// the ground) where a cut 4 ft above actually goes through something.
 pub fn floor_levels(m: &Model) -> Vec<f64> {
@@ -382,7 +385,7 @@ pub fn floor_levels(m: &Model) -> Vec<f64> {
     let mut levels: Vec<f64> = Vec::new();
     for (z, _) in zs {
         if levels.last().map_or(true, |l| z - l > 1.8) {
-            let cut_at = z + 1.22;
+            let cut_at = z + PLAN_CUT_HEIGHT;
             if cut_at < hi.z && m.section(glam::DVec3::new(0.0, 0.0, cut_at), glam::DVec3::new(0.0, 0.0, -1.0)).map_or(false, |c| !c.regions.is_empty()) {
                 levels.push(z);
             }
@@ -458,10 +461,10 @@ pub(crate) fn set_specs(m: &Model, sheet: &str, extra_notes: &[String], o: &SetO
     // plans are sized by what the cuts go through, not the whole site
     let (mut px, mut py) = (0.0f64, 0.0f64);
     for z in &levels {
-        if let Ok(c) = m.section(glam::DVec3::new(0.0, 0.0, z + 1.22), glam::DVec3::new(0.0, 0.0, -1.0)) {
+        if let Ok(c) = m.section(glam::DVec3::new(0.0, 0.0, z + PLAN_CUT_HEIGHT), glam::DVec3::new(0.0, 0.0, -1.0)) {
             let mut pts: Vec<_> = c.segments.iter().flat_map(|(a, b)| [*a, *b]).collect();
             pts.extend(dims_on_floor(m, *z).into_iter().map(|(x, y)| DVec3::new(x, y, 0.0)));
-            pts.extend(plan_extras(m, *z, z + 1.22, true).reach.into_iter().map(|(x, y)| DVec3::new(x, y, 0.0)));
+            pts.extend(plan_extras(m, *z, z + PLAN_CUT_HEIGHT, true).reach.into_iter().map(|(x, y)| DVec3::new(x, y, 0.0)));
             if let Some(first) = pts.first() {
                 let (l, h) = pts.iter().fold((*first, *first), |(l, h), p| (l.min(*p), h.max(*p)));
                 px = px.max(h.x - l.x);
@@ -476,7 +479,7 @@ pub(crate) fn set_specs(m: &Model, sheet: &str, extra_notes: &[String], o: &SetO
         .enumerate()
         .map(|(i, z)| ViewportSpec {
             view: "top".into(),
-            cut: Some(z + 1.22),
+            cut: Some(z + PLAN_CUT_HEIGHT),
             floor: Some(*z),
             scale: Some(plan_scale.clone()),
             label: Some(format!("{}  {} plan", i + 1, ordinal(i))),
@@ -526,7 +529,7 @@ pub(crate) fn set_specs(m: &Model, sheet: &str, extra_notes: &[String], o: &SetO
                 .map(|c| c.regions.iter().filter(|r| !r.holes.is_empty()).map(|r| crate::geom::area(&r.outer)).fold(0.0, f64::max))
                 .unwrap_or(0.0)
         };
-        let a = [2.4, 2.3, 2.5, 1.22].iter().map(|h| area_at(*h)).find(|a| *a > 0.0).unwrap_or(0.0);
+        let a = [2.4, 2.3, 2.5, PLAN_CUT_HEIGHT].iter().map(|h| area_at(*h)).find(|a| *a > 0.0).unwrap_or(0.0);
         total += a;
         notes.push(format!("{}   {}", ordinal(i).to_uppercase(), fmt_area(a)));
     }

@@ -3327,4 +3327,6 @@ export default {
   "web.page.look": "Display",
   "web.page.section": "Section cut",
   "web.page.sectionPick": "Section plane",
+  "web.page.plan": "Plan",
+  "web.page.floors": "Floors",
 };

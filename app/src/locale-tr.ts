@@ -3328,4 +3328,6 @@ export default {
   "web.page.look": "Ekran",
   "web.page.section": "Kesit",
   "web.page.sectionPick": "Kesit düzlemi",
+  "web.page.plan": "Kat planı",
+  "web.page.floors": "Katlar",
 };

@@ -140,6 +140,20 @@ body {
     }
   }
 
+  // a plan's floors, beside the Plan button while a plan shows
+  .floors {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    margin-left: 2px;
+    padding-left: 3px;
+    border-left: 1px solid $viewer-edge;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
   button {
     @include pill;
   }
