@@ -1,5 +1,5 @@
 //! Doors and windows keep a Wall-tool wall a closed solid: three doors at the foot, any door in a closed wall,
-//! and openings brought into overlap by move, duplicate or array and then a rebuild (R0311-R2-01..03).
+//! and openings brought into overlap by duplicate or array (a move onto another is refused) and then a rebuild (R0311-R2-01..03).
 
 use glam::DVec3;
 use serde_json::{json, Value};
@@ -142,7 +142,8 @@ fn after_rebuild(e: &mut Engine, g: u64, set: Value) {
 #[test]
 fn move_then_rebuild_does_not_corrupt_the_wall() {
     let (mut e, g, ids) = two_windows();
-    ok(&mut e, json!({"cmd": "move", "ids": [ids[1]], "by": [-2.2, 0, 0]}));
+    ok(&mut e, json!({"cmd": "move", "ids": [ids[1]], "by": [-1.0, 0, 0]}));
+    assert!(solid(&mut e), "the move itself recut the wall");
     after_rebuild(&mut e, g, json!({"thickness": 0.3}));
 }
 
@@ -163,8 +164,9 @@ fn array_then_rebuild_does_not_corrupt_the_wall() {
 #[test]
 fn a_rebuild_says_which_openings_it_left_out() {
     let (mut e, g, ids) = two_windows();
-    ok(&mut e, json!({"cmd": "move", "ids": [ids[1]], "by": [-2.2, 0, 0]}));
+    // a copy lands on the first window (a move onto it would be refused)
+    ok(&mut e, json!({"cmd": "duplicate", "ids": [ids[1]], "by": [-2.5, 0, 0]}));
     let r = ok(&mut e, json!({"cmd": "rebuild", "group": g, "set": {"thickness": 0.3}}));
-    assert_eq!(r["openings"], 1, "{r}");
+    assert_eq!(r["openings"], 2, "{r}");
     assert_eq!(r["openings_overlapping"], 1, "{r}");
 }

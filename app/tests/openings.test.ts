@@ -41,7 +41,7 @@ describe.skipIf(!bin)("Openings", () => {
     });
   });
 
-  it("centres a grid of rough openings at a gap: holes with no components, then frames each bay", async () => {
+  it("centres a grid of rough openings at a gap: hidden rough components, then frames each bay", async () => {
     const g = await wall(5, 3);
     const op = loadPlugin("openings", engine);
     await op.commands["openings-punch"](

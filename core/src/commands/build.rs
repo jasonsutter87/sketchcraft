@@ -37,8 +37,8 @@ impl Engine {
             Command::Wall { points, thickness, height, closed } => json!({"group": m.build_part(Part::Wall { points, thickness, height, closed })?.0}),
             Command::PartInfo { group } => m.part_info(group)?,
             Command::Opening { kind, host, at, width, height, sill } => {
-                if kind != "door" && kind != "window" {
-                    bail!("kind is door or window");
+                if !matches!(kind.as_str(), "door" | "window" | "rough") {
+                    bail!("kind is door, window or rough");
                 }
                 m.keep_closed(|m| m.place_opening(&kind, host, v3(at), width, height, sill))?
             }

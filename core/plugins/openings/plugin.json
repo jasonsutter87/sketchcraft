@@ -1,7 +1,7 @@
 {
   "name": "Openings",
-  "version": "1.0.0",
-  "requires": "0.3.17",
+  "version": "1.0.1",
+  "requires": "0.3.18",
   "author": "SketchCraft",
   "description": "Punch windows, doors, garage doors and rough openings into a wall: a row or a grid by count, spread evenly or centred at a gap, with sill and head heights. Then frame the wall: plates and studs at your spacing, and round every opening a header, king and jack studs, a sill and cripples, each its own part so Cut list counts the lumber. One Undo per run.",
   "commands": [

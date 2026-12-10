@@ -165,7 +165,13 @@ impl Engine {
                 let ids = m.keep_closed(|m| m.pushpull(face, distance))?;
                 json!({"face": ids[0], "created": &ids[1..]})
             }
-            Command::Move { ids, by } => json!({"moved": m.translate(&ids, v3(by))?}),
+            // a door or window that cuts takes its hole with it: its wall (if the Wall tool made it) is cut again (#608)
+            Command::Move { ids, by } => m.keep_closed(|m| {
+                let walls = m.walls_cut_by(&ids);
+                let moved = m.translate(&ids, v3(by))?;
+                m.recut_walls(&walls)?;
+                Ok(json!({"moved": moved}))
+            })?,
             Command::Rotate { ids, center, axis, angle, copies: 0 } => json!({"moved": m.rotate(&ids, v3(center), v3(axis), angle)?}),
             Command::Rotate { ids, center, axis, angle, copies } => json!({"ids": m.with_deadline(untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.rotate_array(&ids, v3(center), v3(axis), angle, copies))?}),
             Command::Scale { ids, center, factor } => {
@@ -179,7 +185,10 @@ impl Engine {
             Command::Duplicate { ids, by } => json!({"ids": m.with_deadline(untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.duplicate(&ids, v3(by)))?}),
             Command::Array { ids, by, count } => json!({"ids": m.with_deadline(untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.array(&ids, v3(by), count))?}),
             Command::Delete { ids } => {
+                let walls = m.walls_cut_by(&ids);
                 m.with_deadline(untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.delete(&ids))?;
+                // the hole a deleted door or window cut is filled again
+                m.keep_closed(|m| m.recut_walls(&walls))?;
                 json!({})
             }
             Command::Reverse { ids } => {
