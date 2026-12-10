@@ -236,6 +236,9 @@ pub fn install(id: &str, preview: bool, replace: bool) -> Result<Value> {
     if about["version"] != e["version"] {
         bail!("the plugin library lists {} {} but its download is version {}, so it wasn't installed", short(id), e["version"].as_str().unwrap_or("?"), short(about["version"].as_str().unwrap_or("?")));
     }
+    if let Some(extra) = hosts_not_listed(&about, &e) {
+        bail!("{} would download from {}, which the plugin library's entry doesn't list, so it wasn't installed", e["name"].as_str().unwrap_or(id), short(&extra));
+    }
     let mut out = if preview { about } else { crate::plugins::install(&bytes, Some(&name), &crate::plugins::InstallOpts { preview: false, replace })? };
     if !preview {
         note_from_library(id);
@@ -243,6 +246,14 @@ pub fn install(id: &str, preview: bool, replace: bool) -> Result<Value> {
     out["tier"] = e["tier"].clone();
     out["library"] = json!(true);
     Ok(out)
+}
+
+/// The first web address the downloaded plugin's own plugin.json names (`about["network"]`) that the library's entry doesn't.
+/// The entry's list is what the person is shown, and what decides whether an update may go in by itself, so the zip may not
+/// name more than it (a zip that did could add hosts without the question being asked).
+fn hosts_not_listed(about: &Value, entry: &Value) -> Option<String> {
+    let listed: Vec<&str> = entry["hosts"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    about["network"].as_array()?.iter().filter_map(Value::as_str).find(|h| !listed.contains(h)).map(String::from)
 }
 
 /// Picture `n` of `id` (from the library, kept after the first look) as a data: URL the page can show.
@@ -319,6 +330,18 @@ mod tests {
         assert!(d.ends_with("aend"));
         v["description"] = json!("b".repeat(900));
         assert_eq!(entry(&v).unwrap()["description"].as_str().unwrap().len(), 600);
+    }
+
+    #[test]
+    fn a_zip_may_not_name_hosts_the_entry_does_not() {
+        let mut v = good();
+        v["hosts"] = json!(["tile.openstreetmap.org"]);
+        let e = entry(&v).unwrap();
+        assert_eq!(hosts_not_listed(&json!({"network": ["tile.openstreetmap.org"]}), &e), None);
+        assert_eq!(hosts_not_listed(&json!({"network": []}), &e), None);
+        assert_eq!(hosts_not_listed(&json!({"network": ["tile.openstreetmap.org", "evil.example.com"]}), &e).as_deref(), Some("evil.example.com"));
+        // an entry that lists none: any host in the zip is a new one
+        assert_eq!(hosts_not_listed(&json!({"network": ["a.example.com"]}), &entry(&good()).unwrap()).as_deref(), Some("a.example.com"));
     }
 
     #[test]

@@ -309,6 +309,8 @@ impl Model {
     /// rebuilt and keeps its holes as they were. A component moved onto another opening is refused.
     pub(crate) fn recut_walls(&mut self, walls: &BTreeSet<Id>) -> Result<()> {
         for &wall in walls {
+            // a locked wall (or one on a locked tag) keeps its holes: moving a door out of it is refused
+            self.check_unlocked(&[wall])?;
             if self.part_info(wall)?["edited"] == true {
                 continue;
             }
