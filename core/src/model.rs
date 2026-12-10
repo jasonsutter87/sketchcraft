@@ -3122,6 +3122,13 @@ impl Model {
         self.ancestors(gid).into_iter().filter_map(|g| self.groups.get(&g)).find(|g| g.locked || self.tag_locked(&g.tag)).map(|g| g.name.clone())
     }
 
+    /// The name of something locked anywhere in the model (a locked group, or a group or placement on a locked tag), for a
+    /// command that changes the whole model at once.
+    pub fn any_locked(&self) -> Option<String> {
+        let group = self.groups.values().find(|g| g.locked || self.tag_locked(&g.tag)).map(|g| g.name.clone());
+        group.or_else(|| self.instances.values().find(|i| self.tag_locked(&i.tag)).map(|i| i.name.clone()))
+    }
+
     /// Is this tag locked? (No tag: no.)
     pub fn tag_locked(&self, tag: &Option<String>) -> bool {
         tag.as_ref().is_some_and(|t| self.locked_tags.contains(t))

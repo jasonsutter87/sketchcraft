@@ -40,6 +40,10 @@ fn edits(g: u64, face: u64, edge: u64) -> Vec<Value> {
         json!({"cmd": "edit", "id": g}),
         json!({"cmd": "move", "ids": [g], "by": [1, 0, 0]}),
         json!({"cmd": "delete", "ids": [g]}),
+        // found by the 0.3.18 gate (R0318-E01): the whole model's resize, walls raised from it, its name
+        json!({"cmd": "resize", "factor": 3}),
+        json!({"cmd": "raise_walls", "group": g}),
+        json!({"cmd": "rename", "id": g, "name": "x"}),
     ]
 }
 
@@ -80,7 +84,7 @@ fn a_locked_component_cannot_be_exploded_or_opened() {
     let inst = c["instance"].as_u64().or(c["id"].as_u64()).unwrap();
     ok(&mut e, json!({"cmd": "tag", "ids": [inst], "tag": "T"}));
     ok(&mut e, json!({"cmd": "tag_lock", "tag": "T", "locked": true}));
-    assert_all_refused(&mut e, vec![json!({"cmd": "explode", "id": inst}), json!({"cmd": "edit", "id": inst}), json!({"cmd": "move", "ids": [inst], "by": [1, 0, 0]})]);
+    assert_all_refused(&mut e, vec![json!({"cmd": "explode", "id": inst}), json!({"cmd": "edit", "id": inst}), json!({"cmd": "move", "ids": [inst], "by": [1, 0, 0]}), json!({"cmd": "make_unique", "id": inst}), json!({"cmd": "rename", "id": inst, "name": "x"}), json!({"cmd": "resize", "factor": 2})]);
     ok(&mut e, json!({"cmd": "tag_lock", "tag": "T", "locked": false}));
     ok(&mut e, json!({"cmd": "explode", "id": inst}));
 }

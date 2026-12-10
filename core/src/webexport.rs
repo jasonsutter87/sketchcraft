@@ -27,6 +27,11 @@ pub const GLOBAL: &str = "SKETCHCRAFT_PAGE";
 const MAX_ASSET_BYTES: usize = 4 << 20;
 /// The most saved scenes that may show something other than the model as it is (each is another copy of the geometry).
 const MAX_SCENE_PICTURES: usize = 12;
+/// The most the pictures of a page may weigh together: past it, a scene shows the model as it is (about 85 MB of
+/// `model.js`, which a browser still opens).
+const MAX_PICTURE_BYTES: usize = 64 << 20;
+/// The most the model's own picture may weigh: past it, no browser page holds it well.
+const MAX_BASE_PICTURE_BYTES: usize = 192 << 20;
 const MAX_TITLE_CHARS: usize = 120;
 const FOV_RANGE: std::ops::RangeInclusive<f64> = 5.0..=120.0;
 /// The most section planes a page carries (each holds its cut's triangles).
@@ -179,6 +184,11 @@ fn plans(model: &Model) -> Vec<Value> {
         .collect()
 }
 
+/// Is there room in the page for one more picture of `next` bytes? (`MAX_PICTURE_BYTES` for them all)
+fn room_for(pictures: &[Vec<u8>], next: usize) -> bool {
+    pictures.iter().map(Vec::len).sum::<usize>() + next <= MAX_PICTURE_BYTES
+}
+
 /// A title for the tab: no control characters, not too long.
 fn clean_title(t: &str) -> String {
     let t: String = t.chars().filter(|c| !c.is_control()).take(MAX_TITLE_CHARS).collect();
@@ -253,6 +263,9 @@ pub fn build(model: &Model, req: &Request, files: &[(String, String)]) -> Result
 
     // the picture of the model as it is, then one for each saved scene that shows something else
     let mut pictures: Vec<Vec<u8>> = vec![scene::viewer_bytes(model)];
+    if pictures[0].len() > MAX_BASE_PICTURE_BYTES {
+        bail!("the model is too big for a web page ({} MB of drawing; the most is {} MB): simplify it or hide what doesn't need showing", pictures[0].len() >> 20, MAX_BASE_PICTURE_BYTES >> 20);
+    }
     let mut seen: HashMap<u64, usize> = HashMap::from([(stamp(&pictures[0]), 0)]);
     let (mut scenes, mut left_out) = (Vec::new(), 0);
     for v in &model.views {
@@ -261,7 +274,7 @@ pub fn build(model: &Model, req: &Request, files: &[(String, String)]) -> Result
         let bytes = scene::viewer_bytes(&shown);
         let picture = match seen.get(&stamp(&bytes)).copied().filter(|&i| pictures[i] == bytes) {
             Some(i) => i,
-            None if pictures.len() > MAX_SCENE_PICTURES => {
+            None if pictures.len() > MAX_SCENE_PICTURES || !room_for(&pictures, bytes.len()) => {
                 left_out += 1;
                 0
             }
@@ -351,6 +364,14 @@ pub fn write(page: &Page, path: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scene_picture_past_the_page_budget_is_left_to_the_model_as_it_is() {
+        // found by the 0.3.18 gate (R0318-E02): 13 copies of a big model made a 1 GB page
+        let half = vec![vec![0u8; MAX_PICTURE_BYTES / 2]];
+        assert!(room_for(&half, MAX_PICTURE_BYTES / 2));
+        assert!(!room_for(&half, MAX_PICTURE_BYTES / 2 + 1));
+    }
 
     #[test]
     fn titles_are_escaped_and_trimmed() {

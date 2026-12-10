@@ -427,6 +427,9 @@ impl Engine {
                 json!({"edges": n})
             }
             Command::Rename { id, name } => {
+                if !m.definitions.contains_key(&id) {
+                    m.check_unlocked(&[id])?;
+                }
                 if let Some(g) = m.groups.get_mut(&id) {
                     g.name = name;
                 } else if let Some(i) = m.instances.get_mut(&id) {

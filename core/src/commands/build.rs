@@ -10,6 +10,7 @@ impl Engine {
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
             Command::RaiseWalls { group, height, max_thickness, sill, head } => {
+                m.check_unlocked(&[group])?;
                 let r = crate::dxf::raise_walls_with(m, group, height, max_thickness, sill, head)?;
                 json!({"walls": r.walls, "windows": r.windows, "layers": r.layers})
             }
