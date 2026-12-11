@@ -25,6 +25,8 @@ export const NON_MODEL: ReadonlySet<string> = new Set([
 const HISTORY = new Set(["undo", "redo"]);
 /** Commands that replace the model or bring a file into it: only the host has the file, so the host sends everyone the whole model after. */
 const REPLACES = /^(new|open|restore_backup|insert_file|add_location|import_[a-z0-9_]+)$/;
+/** Commands the engine counts as changing the model that really write a file on this machine (the person's alone): a guest's is refused like any file, with or without a path in it. */
+const WRITES_FILES = new Set(["anim_export"]);
 /** Commands that look only when asked to (a dry run, a preview, reading a plugin's data). */
 const looksWhen = (cmd: Cmd): boolean =>
   (["fix_model", "decimate"].includes(String(cmd.cmd)) && cmd.dry_run === true) ||
@@ -58,7 +60,7 @@ export function decide(role: Role, cmd: Cmd): Decision {
   if (HISTORY.has(name)) return role === "host" ? { route: "share", how: "snapshot" } : { route: "refuse", why: "history" };
   if (!isModelChange(cmd)) return { route: "local" };
   const size = JSON.stringify(cmd).length;
-  const bulky = hasFilePath(cmd) || REPLACES.test(name);
+  const bulky = hasFilePath(cmd) || REPLACES.test(name) || WRITES_FILES.has(name);
   if (role === "host") return { route: "share", how: bulky || size > OP_FRAME_BYTES ? "snapshot" : "op" };
   if (bulky) return { route: "refuse", why: "file" };
   return size > MAX_CMD_BYTES ? { route: "refuse", why: "big" } : { route: "forward" };

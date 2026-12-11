@@ -123,9 +123,9 @@ export interface Person {
   color: string;
 }
 
-/** A person from the server's welcome or presence message. */
+/** A person from the server's welcome or presence message. The server's own id is never a person (partyparrot lets a client pick any id, and the id marks what the server itself says). */
 export function parsePerson(v: unknown): Person | null {
-  if (!isObj(v) || typeof v.userId !== "string" || !ULID_RE.test(v.userId)) return null;
+  if (!isObj(v) || typeof v.userId !== "string" || !ULID_RE.test(v.userId) || v.userId === SERVER_SENTINEL) return null;
   return { userId: v.userId, name: cleanName(v.displayName), color: cleanColor(v.color) };
 }
 

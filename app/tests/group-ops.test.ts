@@ -133,6 +133,16 @@ describe("staying under the server's rate", () => {
     expect(OUT_BURST).toBeLessThanOrEqual(40);
   });
 
+  it("says how many frames of each kind wait", () => {
+    const o = new Outbox(0);
+    o.push(1, "piece");
+    o.push(1, "piece");
+    o.push(0, "command");
+    expect([o.waiting(0), o.waiting(1)]).toEqual([1, 2]);
+    o.drain(0);
+    expect([o.waiting(0), o.waiting(1)]).toEqual([0, 0]);
+  });
+
   it("refuses more when the line is too long", () => {
     const o = new Outbox(0);
     for (let i = 0; i < OUT_QUEUE_MAX; i++) expect(o.push(1, "x")).toBe(true);

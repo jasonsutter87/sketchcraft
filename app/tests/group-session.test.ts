@@ -3,6 +3,7 @@ import { GroupSession, RoomError, FORWARD_TIMEOUT_MS, type Deps, type ReplyLike,
 import { MAX_BUILDERS, roomIdFor } from "../src/group/code";
 import { Clock, MAX_ROOM_NAME, envelope, newUlid, nudge, type Cmd } from "../src/group/wire";
 import { decide } from "../src/group/filter";
+import { packSnapshot } from "../src/group/snapshot";
 
 // ---- a small stand-in for partyparrot: rooms, welcome, presence, relay of nudges and cursors (not the sender), as its spec says ----
 class FakeServer {
@@ -91,6 +92,8 @@ class Time {
 class Engine {
   model: Cmd[] = [];
   ran: { cmd: string; label: string }[] = [];
+  /** how many times the whole model was asked for */
+  texts = 0;
   async runShared(cmd: Cmd, label: string): Promise<ReplyLike> {
     this.ran.push({ cmd: String(cmd.cmd), label });
     if (cmd.cmd === "boom") return { ok: false, error: "no such thing" };
@@ -124,7 +127,7 @@ function member(name: string, role: "host" | "guest", roomName = "Test room"): M
     now: () => time.now,
     timers: { every: time.every, after: time.after },
     runShared: (cmd, label) => e.runShared(cmd, label),
-    modelText: async () => JSON.stringify(e.model),
+    modelText: async () => (e.texts++, JSON.stringify(e.model)),
     openModel: async (text) => ((e.model = JSON.parse(text)), { ok: true }),
     changed: () => void m.changed++,
     t: (key) => key,
@@ -132,6 +135,13 @@ function member(name: string, role: "host" | "guest", roomName = "Test room"): M
   };
   m.s = new GroupSession({ server: "ws://x", code: CODE, roomId, role, name, color: "#3D8AFF", roomName }, deps);
   return m;
+}
+
+/** `n` random bytes as base64 text: a model's worth that does not pack small (getRandomValues takes 64 KB at a time) */
+function incompressible(n: number): string {
+  const bytes = new Uint8Array(n);
+  for (let at = 0; at < n; at += 65_536) crypto.getRandomValues(bytes.subarray(at, at + 65_536));
+  return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
 }
 
 /** wait (moving time) for something that answers later */
@@ -315,6 +325,22 @@ describe("shared edits", () => {
     expect(host.e.ran.length).toBe(ran);
   });
 
+  it("makes the host decide again: a hand-made request for a look, a file, Undo or a new model is never run or shared", async () => {
+    const { host, ana } = await start();
+    const mallory = await rawGuest();
+    const hand = [{ cmd: "info" }, { cmd: "export_view_dxf" }, { cmd: "export_web", file_only: true }, { cmd: "undo" }, { cmd: "redo" }, { cmd: "new" }, { cmd: "import_obj", text: "v 0 0 0" }, { cmd: "anim_export" }, { cmd: "model_text" }];
+    hand.forEach((cmd, i) => mallory.send("req", { rid: i, cmd }));
+    await time.step(1200);
+    expect(host.e.ran).toEqual([]); // the host's engine was never even asked
+    expect(ana.e.model).toEqual([]);
+    const answers = mallory.got.flatMap((m) => (m.payload?.prop === "op" ? m.payload.value.res : []));
+    expect(answers).toHaveLength(hand.length);
+    expect(answers.every((a: { ok: boolean }) => a.ok === false)).toBe(true);
+    // the sequence was not used up by them either: the next real command is number 1
+    await answered(run(ana, { cmd: "rect", at: 1 }));
+    await time.until(() => host.e.model.length === 1 && ana.e.model.length === 1);
+  });
+
   it("gives a guest a clear refusal for Undo, and runs nothing", async () => {
     const { ana } = await start();
     const r = await run(ana, { cmd: "undo" });
@@ -431,6 +457,65 @@ describe("late joiners and lost messages", () => {
     await time.step(400);
     expect(ana.e.model).toEqual([]);
   });
+});
+
+describe("who may say what", () => {
+  const sentinel = "0".repeat(26);
+
+  it("ignores a presence message that the server did not send, so nobody can make the host look gone", async () => {
+    const { host, ana } = await start();
+    const mallory = await rawGuest();
+    const toAna = server.rooms.get(roomId)!.get(ana.s.selfId)!.socket;
+    // a peer's frame of type presence (the server would never relay one): the host leaving, and a made-up person joining
+    server.send(toAna, "presence", mallory.id, { userId: host.s.selfId, displayName: "Host", color: "#3D8AFF", joined: false });
+    server.send(toAna, "presence", mallory.id, { userId: newUlid(), displayName: "Ghost", color: "#3D8AFF", joined: true });
+    await time.step(300);
+    expect(ana.s.view().phase).toBe("live");
+    expect(ana.s.view().people.map((p) => p.name)).not.toContain("Ghost");
+  });
+
+  it("does not list anyone who calls themselves by the server's own id", async () => {
+    const { ana } = await start();
+    const toAna = server.rooms.get(roomId)!.get(ana.s.selfId)!.socket;
+    server.send(toAna, "presence", sentinel, { userId: sentinel, displayName: "Server", color: "#3D8AFF", joined: true });
+    await time.step(300);
+    expect(ana.s.view().people.map((p) => p.name)).not.toContain("Server");
+  });
+
+  it("keeps trusting the first host after a reconnect, and leaves when the host is gone, instead of trusting whoever is first", async () => {
+    const { host, ana } = await start();
+    const mallory = await rawGuest();
+    await run(host, { cmd: "rect", at: 1 });
+    await time.until(() => ana.e.model.length === 1);
+    // the host drops out of the room without the guest hearing; the guest's own connection then breaks and comes back
+    server.rooms.get(roomId)!.delete(host.s.selfId);
+    const socket = server.rooms.get(roomId)!.get(ana.s.selfId)!.socket;
+    socket.onclose?.({});
+    await time.step(1100);
+    // the first one in the room is now Mallory: a model from her must not be taken
+    const pieces = await packSnapshot(JSON.stringify([{ cmd: "rect", at: 666 }]));
+    pieces.forEach((data, i) => mallory.send("snap", { to: sentinel, sid: "evil0000", i, n: pieces.length, data, seq: 0, room: "x" }));
+    await time.until(() => ana.s.view().phase === "closed");
+    expect(ana.e.model).toEqual([{ cmd: "rect", at: 1 }]);
+  });
+});
+
+describe("a guest that keeps asking for the model", () => {
+  it("does not get the model queued again while the last is still being sent, so the host's commands are never crowded out", async () => {
+    const { host, ana } = await start();
+    // a model that does not pack small: about 100 pieces, eight seconds of the server's rate
+    host.e.model.push({ cmd: "text", note: incompressible(3_600_000) });
+    const mallory = await rawGuest();
+    for (let i = 0; i < 14; i++) {
+      mallory.send("need", { why: "join" });
+      await time.step(3100);
+      await run(host, { cmd: "rect", at: i });
+    }
+    // the host's last command still reached the other guest within a second or two, though a model was being sent all along
+    await time.until(() => ana.e.model.some((c) => c.at === 13), 1500);
+    // 14 asks in 43 seconds, while one model takes eight seconds to send: the host packed a new one only when the last had gone
+    expect(host.e.texts).toBeLessThan(9);
+  }, 120_000);
 });
 
 describe("people leaving", () => {

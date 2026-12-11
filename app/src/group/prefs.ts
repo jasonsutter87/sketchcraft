@@ -5,10 +5,12 @@ import { cleanColor, cleanName, PALETTE } from "./wire";
 export const DEFAULT_SERVER = "ws://localhost:8787";
 const KEYS = { server: "sketchcraft.group.server", name: "sketchcraft.group.name", color: "sketchcraft.group.color" } as const;
 const MAX_SERVER_CHARS = 200;
+/** The only hosts a plain `ws://` is allowed for (the app's content security policy lists the same): anything else must be `wss://`, so a room's traffic is never sent in the clear across a network. */
+const PLAIN_WS_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1"]);
 
 /**
- * The server address as the app will use it, or null when it is not one: `ws://` or `wss://` (a pasted `http://` or
- * `https://` becomes the matching one), a host, no password in it, no query. A trailing slash is dropped.
+ * The server address as the app will use it, or null when it is not one: `wss://`, or `ws://` for this machine only (a
+ * pasted `http://` or `https://` becomes the matching one), a host, no password in it, no query. A trailing slash is dropped.
  */
 export function cleanServer(raw: string): string | null {
   const text = String(raw).trim();
@@ -20,6 +22,7 @@ export function cleanServer(raw: string): string | null {
     return null;
   }
   if (!["ws:", "wss:"].includes(url.protocol) || !url.hostname || url.username || url.password || url.search || url.hash) return null;
+  if (url.protocol === "ws:" && !PLAIN_WS_HOSTS.has(url.hostname)) return null;
   return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`;
 }
 

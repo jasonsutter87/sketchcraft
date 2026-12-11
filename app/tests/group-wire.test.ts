@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Clock, MAX_CMD_BYTES, MAX_FRAME_BYTES, cleanColor, cleanName, envelope, newUlid, nudge, parseApp, parseCmd, parseCursor, parseEnvelope, parsePerson, selectionPayload, ULID_RE } from "../src/group/wire";
+import { Clock, MAX_CMD_BYTES, MAX_FRAME_BYTES, cleanColor, cleanName, envelope, newUlid, nudge, parseApp, parseCmd, parseCursor, parseEnvelope, parsePerson, selectionPayload, SERVER_SENTINEL, ULID_RE } from "../src/group/wire";
 
 const room = newUlid();
 const me = newUlid();
@@ -108,6 +108,8 @@ describe("presence on the wire", () => {
   it("reads a person, or nobody", () => {
     expect(parsePerson({ userId: me, displayName: "Ana", color: "#FF8A3D" })).toEqual({ userId: me, name: "Ana", color: "#FF8A3D" });
     expect(parsePerson({ userId: "nope", displayName: "Ana" })).toBeNull();
+    // the server's own id marks what the server says: no person may wear it (partyparrot lets a client choose any id)
+    expect(parsePerson({ userId: SERVER_SENTINEL, displayName: "Server" })).toBeNull();
     expect(parsePerson(null)).toBeNull();
   });
 

@@ -264,7 +264,8 @@ export class GroupSession {
       if (!env) return;
       this.clock.receive(env.t[0]);
       if (!welcomed) {
-        if (env.type !== "welcome") return;
+        // only the server says welcome: a person's frame of that type is not it
+        if (env.type !== "welcome" || env.from !== SERVER_SENTINEL) return;
         const verdict = this.welcome(env.payload, resuming);
         if (verdict) return bad(verdict);
         welcomed = true;
@@ -286,7 +287,10 @@ export class GroupSession {
     } else {
       if (others.length === 0) return "no-room";
       if (others.length >= MAX_BUILDERS && !resuming) return "full";
-      this.hostId = others[0].userId;
+      // the host is the first one in the room; a copy that reconnects keeps who it took for the host, and leaves when that person is gone
+      const host = resuming && this.hostId ? others.find((p) => p.userId === this.hostId) : others[0];
+      if (!host) return "no-room";
+      this.hostId = host.userId;
     }
     const you: Peer = { ...this.me, host: this.role === "host", you: true };
     const list: Peer[] = others.map((p) => ({ ...p, host: p.userId === this.hostId, you: false }));
@@ -399,6 +403,8 @@ export class GroupSession {
   private onFrame(env: ReturnType<typeof parseEnvelope> & object): void {
     switch (env.type) {
       case "presence":
+        // who is here is the server's word alone
+        if (env.from !== SERVER_SENTINEL) return;
         return this.presence(env.payload);
       case "cursor": {
         const c = parseCursor(env.payload);
@@ -488,6 +494,11 @@ export class GroupSession {
   // ---- host: running what guests ask ----
   private request(from: Ulid, rid: number, cmd: Cmd): void {
     const who = this.people.find((p) => p.userId === from);
+    // the guest's own check (`gate`) is only a courtesy: the host decides again, so a hand-made request for Undo, a file or a look is refused here
+    if (decide("guest", cmd).route !== "forward") {
+      this.batcher.answer({ to: from, rid, ok: false, seq: 0, error: this.deps.t("group.err.refused") });
+      return;
+    }
     const waiting = this.queued.get(from) ?? 0;
     if (!who || waiting >= MAX_QUEUED_PER_GUEST) {
       this.batcher.answer({ to: from, rid, ok: false, seq: 0, error: this.deps.t("group.err.busy") });
@@ -518,7 +529,9 @@ export class GroupSession {
   // ---- the model, whole ----
   /** Someone needs the model. A person gets one at most every few seconds (a copy that keeps asking cannot flood the room): a sooner ask waits its turn. */
   private wantSnapshot(to: Ulid): void {
-    const wait = SNAP_COOLDOWN_MS - (this.deps.now() - (this.lastSnap.get(to) ?? -Infinity));
+    // a model still being sent is not queued again (a copy that keeps asking would fill the queue, and with it lose the commands behind it)
+    const sending = this.out.waiting(1) > 0 ? SNAP_COOLDOWN_MS : 0;
+    const wait = Math.max(sending, SNAP_COOLDOWN_MS - (this.deps.now() - (this.lastSnap.get(to) ?? -Infinity)));
     if (wait > 0) {
       if (!this.deferred.has(to)) {
         this.deferred.add(to);
