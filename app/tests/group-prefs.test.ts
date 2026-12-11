@@ -8,8 +8,13 @@ describe("cleanServer", () => {
     expect(cleanServer("wss://parrot.example.com/rooms/")).toBe("wss://parrot.example.com/rooms");
   });
   it("turns a pasted http address into the matching websocket one", () => {
-    expect(cleanServer("http://192.168.1.5:8787")).toBe("ws://192.168.1.5:8787");
+    expect(cleanServer("http://localhost:8787")).toBe("ws://localhost:8787");
     expect(cleanServer("https://parrot.example.com")).toBe("wss://parrot.example.com");
+  });
+  it("allows a plain ws:// only for this machine: any other server must be wss://", () => {
+    expect(cleanServer("ws://127.0.0.1:5543")).toBe("ws://127.0.0.1:5543");
+    for (const bad of ["ws://192.168.1.5:8787", "ws://parrot.example.com", "http://parrot.example.com", "ws://localhost.example.com", "ws://127.0.0.1.example.com"]) expect(cleanServer(bad), bad).toBeNull();
+    expect(cleanServer("wss://192.168.1.5:8787")).toBe("wss://192.168.1.5:8787");
   });
   it("refuses anything else, and addresses with a password, query or fragment", () => {
     for (const bad of ["", "localhost:8787", "ftp://x.com", "file:///etc/passwd", "javascript:alert(1)", "ws://user:pw@host", "ws://host?x=1", "ws://host#f", "ws://", "x".repeat(300)]) expect(cleanServer(bad), bad).toBeNull();

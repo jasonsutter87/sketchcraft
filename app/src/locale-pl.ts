@@ -3377,7 +3377,7 @@ export default {
   "group.dlg.err.noRoom": "Nie ma pokoju o tym kodzie.",
   "group.dlg.err.taken": "Nie udało się utworzyć pokoju. Spróbuj ponownie.",
   "group.dlg.err.closed": "Jesteś już w pokoju.",
-  "group.dlg.err.server": "To nie jest adres serwera. Zaczyna się od ws:// lub wss://.",
+  "group.dlg.err.server": "To nie jest adres serwera. Zaczyna się od wss:// (ws:// tylko dla tego komputera).",
   "group.dlg.err.name": "Wpisz swoje imię.",
   "group.bar.connecting": "Łączenie…",
   "group.bar.loading": "Pobieranie modelu…",

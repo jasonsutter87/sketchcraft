@@ -3377,7 +3377,7 @@ export default {
   "group.dlg.err.noRoom": "没有使用该代码的房间。",
   "group.dlg.err.taken": "无法创建房间，请重试。",
   "group.dlg.err.closed": "你已经在一个房间里。",
-  "group.dlg.err.server": "这不是服务器地址。它应以 ws:// 或 wss:// 开头。",
+  "group.dlg.err.server": "这不是服务器地址。它应以 wss:// 开头（ws:// 仅限本机）。",
   "group.dlg.err.name": "请输入你的名字。",
   "group.bar.connecting": "正在连接…",
   "group.bar.loading": "正在获取模型…",

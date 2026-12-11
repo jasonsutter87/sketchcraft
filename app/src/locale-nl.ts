@@ -3377,7 +3377,7 @@ export default {
   "group.dlg.err.noRoom": "Er is geen ruimte met die code.",
   "group.dlg.err.taken": "Ruimte maken is mislukt. Probeer het opnieuw.",
   "group.dlg.err.closed": "Je zit al in een ruimte.",
-  "group.dlg.err.server": "Dat is geen serveradres. Het begint met ws:// of wss://.",
+  "group.dlg.err.server": "Dat is geen serveradres. Het begint met wss:// (ws:// alleen voor deze computer).",
   "group.dlg.err.name": "Typ je naam.",
   "group.bar.connecting": "Verbinden…",
   "group.bar.loading": "Model ophalen…",

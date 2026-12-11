@@ -22,6 +22,11 @@ export class Outbox {
     return this.queues[0].length + this.queues[1].length;
   }
 
+  /** How many frames of this priority wait. */
+  waiting(priority: Priority): number {
+    return this.queues[priority].length;
+  }
+
   /** Queue a frame (`0` before `1`). false when the queue is full. */
   push(priority: Priority, frame: string): boolean {
     if (this.length >= OUT_QUEUE_MAX) return false;

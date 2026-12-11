@@ -3377,7 +3377,7 @@ export default {
   "group.dlg.err.noRoom": "Bu koda sahip bir oda yok.",
   "group.dlg.err.taken": "Oda oluşturulamadı. Tekrar deneyin.",
   "group.dlg.err.closed": "Zaten bir odadasınız.",
-  "group.dlg.err.server": "Bu bir sunucu adresi değil. ws:// veya wss:// ile başlar.",
+  "group.dlg.err.server": "Bu bir sunucu adresi değil. wss:// ile başlar (ws:// yalnızca bu bilgisayar için).",
   "group.dlg.err.name": "Adınızı yazın.",
   "group.bar.connecting": "Bağlanılıyor…",
   "group.bar.loading": "Model alınıyor…",

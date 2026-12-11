@@ -3377,7 +3377,7 @@ export default {
   "group.dlg.err.noRoom": "そのコードのルームはありません。",
   "group.dlg.err.taken": "ルームを作れませんでした。もう一度お試しください。",
   "group.dlg.err.closed": "すでにルームに入っています。",
-  "group.dlg.err.server": "サーバーアドレスではありません。ws:// または wss:// で始まります。",
+  "group.dlg.err.server": "サーバーアドレスではありません。wss:// で始まります（ws:// はこのコンピューターのみ）。",
   "group.dlg.err.name": "名前を入力してください。",
   "group.bar.connecting": "接続中…",
   "group.bar.loading": "モデルを取得中…",

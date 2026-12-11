@@ -3377,7 +3377,7 @@ export default {
   "group.dlg.err.noRoom": "그 코드의 방이 없습니다.",
   "group.dlg.err.taken": "방을 만들 수 없습니다. 다시 시도하세요.",
   "group.dlg.err.closed": "이미 방에 있습니다.",
-  "group.dlg.err.server": "서버 주소가 아닙니다. ws:// 또는 wss://로 시작해야 합니다.",
+  "group.dlg.err.server": "서버 주소가 아닙니다. wss://로 시작해야 합니다(ws://는 이 컴퓨터에서만).",
   "group.dlg.err.name": "이름을 입력하세요.",
   "group.bar.connecting": "연결 중…",
   "group.bar.loading": "모델을 받는 중…",

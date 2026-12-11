@@ -3376,7 +3376,7 @@ export default {
   "group.dlg.err.noRoom": "There is no room with that code.",
   "group.dlg.err.taken": "Couldn't make a room. Try again.",
   "group.dlg.err.closed": "You are already in a room.",
-  "group.dlg.err.server": "That isn't a server address. It starts with ws:// or wss://.",
+  "group.dlg.err.server": "That isn't a server address. It starts with wss:// (ws:// only for this computer).",
   "group.dlg.err.name": "Type your name.",
   "group.bar.connecting": "Connecting…",
   "group.bar.loading": "Getting the model…",
