@@ -103,6 +103,27 @@ fn writes_a_folder_of_four_files_with_a_picture_for_each_different_scene() {
 }
 
 #[test]
+fn the_model_file_alone_is_the_same_data_as_plain_json_and_needs_no_viewer_files() {
+    let mut e = model_with_scenes();
+    let dir = scratch("jsononly");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("room.json");
+    // no assets given: the data file does not need them
+    let r = run(&mut e, json!({"cmd": "export_web", "path": file.to_str().unwrap(), "title": "My room", "file_only": true}));
+    let names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, ["room.json"]);
+    assert_eq!(r["bytes"].as_u64().unwrap(), std::fs::metadata(&file).unwrap().len());
+    let data: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(data["format"], 2, "the viewer checks this number");
+    assert_eq!(data["title"], "My room");
+    assert_eq!(data["pictures"].as_array().unwrap().len(), 2);
+    // a folder is not a place for a file
+    let msg = fails(&mut e, json!({"cmd": "export_web", "path": dir.to_str().unwrap(), "file_only": true}));
+    assert!(msg.contains("folder"), "{msg}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn a_picture_carries_the_drawing_and_nothing_that_says_where_it_came_from() {
     let mut e = model_with_scenes();
     let dir = scratch("clean");

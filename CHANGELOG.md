@@ -7,6 +7,13 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Online viewer, steps 1 and 2 of #652.** File > Export > Web page now also offers **Model file only (for the online
+  viewer)**: one `.json` file with the model (the data `model.js` carries, plus its `format` number) for a hosted viewer
+  that loads it from any https link (`#src=`) or a file you drop on it, never uploading a local file. The viewer shell
+  builds with `npm run build:viewer` into a static folder for trysketchcraft.com/view/ (deploying it comes separately).
+  The shell always shows whose model it is, never lets the model rename the tab or add a link, fetches data only (no
+  script), refuses non-https, loopback, private-network and other special hosts, and caps size and time. The folder
+  export is unchanged and still opens offline. CORS notes for GitHub, S3 and R2: `docs/dev/online-viewer.md`.
 - **File > Build with friends… (step 1 of #673).** Build one model together, live, through a partyparrot server you run
   (<https://github.com/jasonsutter87/partyparrot>: `bun run src/server.ts`, or its Docker image; set
   `PARTYPARROT_MAX_USERS_PER_ROOM=6`). **Create a room** and share its six-letter code, or **join** with a code and a name;
