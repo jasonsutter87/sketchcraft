@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { loadTrayOn, loadTrayOpen, saveTrayOn } from "./tray";
 import { applySkin, readSkin, SKINS, store, type Skin } from "./skins";
+import { loadFollow, MODE_KEY, systemIsDark, systemSkinId, watchSystemDark } from "./systemtheme";
 import { cleanEdits, toolAfterSwitch, WORKSPACES, withEdits, type Layout, type LeftTab, type WorkspaceEdits, type WorkspaceId } from "./workspace";
 import type { Styles, Tool } from "./Viewport";
 
@@ -36,11 +37,29 @@ export function useLook({ tool, chooseTool, setStyles, setTab }: {
   setTab: (t: Tab) => void;
 }) {
   // skin and workspace, remembered between launches
-  const [skin, setSkinState] = useState<Skin>(rememberedSkin);
+  const [picked, setSkinState] = useState<Skin>(rememberedSkin);
+  // "Follow system": wear the light or dark built-in to match the OS, live (a new install starts this way)
+  const [follow, setFollowState] = useState(() => loadFollow(store.get));
+  const [systemDark, setSystemDark] = useState(systemIsDark);
+  useEffect(() => {
+    return watchSystemDark(setSystemDark);
+  }, []);
+  const skin = follow ? SKINS.find((s) => s.id === systemSkinId(systemDark)) ?? picked : picked;
   useEffect(() => {
     applySkin(skin);
   }, [skin]);
+  const setFollow = (on: boolean) => {
+    setFollowState(on);
+    store.set(MODE_KEY, on ? "system" : "manual");
+    // turning it off keeps the skin you were seeing
+    if (!on) {
+      setSkinState(skin);
+      store.set("sketchcraft.skin", skin.id);
+    }
+  };
   const wearSkin = (s: Skin, useBackdrop: boolean) => {
+    setFollowState(false);
+    store.set(MODE_KEY, "manual");
     setSkinState(s);
     store.set("sketchcraft.skin", s.id);
     store.set("sketchcraft.skinData", JSON.stringify(s));
@@ -91,5 +110,5 @@ export function useLook({ tool, chooseTool, setStyles, setTab }: {
     const next = toolAfterSwitch(w, tool);
     if (next !== tool) chooseTool(next);
   };
-  return { skin, setSkinState, wearSkin, wsId, setWsId, wsEdits, setWsEdits, layout, setLayoutState, setLayout, ws, editWs, switchWs, tray, setTray, trayOpen, setTrayOpen };
+  return { skin, setSkinState, wearSkin, follow, setFollow, wsId, setWsId, wsEdits, setWsEdits, layout, setLayoutState, setLayout, ws, editWs, switchWs, tray, setTray, trayOpen, setTrayOpen };
 }

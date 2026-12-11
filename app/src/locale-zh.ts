@@ -2536,6 +2536,8 @@ export default {
   "appearance.sub": "SketchCraft 的外观：颜色、布局和图标。",
   "appearance.theme": "主题",
   "appearance.theme.hint": "点击即可应用（附带其布局）。编辑任意主题即可创建你自己的。",
+  "appearance.follow": "跟随系统",
+  "appearance.follow.hint": "根据你的电脑显示浅色或深色，并即时切换。浅色使用 Classic，深色使用 Midnight。",
   "appearance.editcolors": "编辑颜色…",
   "appearance.layout": "布局",
   "appearance.layout.side": "垂直工具栏",

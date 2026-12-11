@@ -2536,6 +2536,8 @@ export default {
   "appearance.sub": "Jak wygląda SketchCraft: jego kolory, układ i ikony.",
   "appearance.theme": "Motyw",
   "appearance.theme.hint": "Kliknij jeden, aby go założyć (przynosi swój układ). Edytuj dowolny, aby zrobić własny.",
+  "appearance.follow": "Zgodnie z systemem",
+  "appearance.follow.hint": "Jasny lub ciemny, tak jak w komputerze, ze zmianą na żywo. Jasny używa Classic, ciemny używa Midnight.",
   "appearance.editcolors": "Edytuj kolory…",
   "appearance.layout": "Układ",
   "appearance.layout.side": "Narzędzia pionowo",

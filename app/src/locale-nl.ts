@@ -2536,6 +2536,8 @@ export default {
   "appearance.sub": "Hoe SketchCraft eruitziet: de kleuren, indeling en pictogrammen.",
   "appearance.theme": "Thema",
   "appearance.theme.hint": "Klik op een thema om het te dragen (het brengt zijn indeling mee). Bewerk er een om je eigen te maken.",
+  "appearance.follow": "Systeem volgen",
+  "appearance.follow.hint": "Licht of donker zoals je computer, met direct wisselen. Licht draagt Classic, donker draagt Midnight.",
   "appearance.editcolors": "Kleuren bewerken…",
   "appearance.layout": "Indeling",
   "appearance.layout.side": "Verticaal gereedschap",

@@ -2535,6 +2535,8 @@ export default {
   "appearance.sub": "ຮູບຮ່າງໜ້າຕາຂອງ SketchCraft: ສີສັນ, ການຈັດວາງ ແລະ ໄອຄອນ.",
   "appearance.theme": "ຮູບແບບສີສັນ",
   "appearance.theme.hint": "ກົດເລືອກເພື່ອໃຊ້ງານ (ຈະມາກັບການຈັດວາງຂອງມັນ). ແກ້ໄຂອັນໃດກໍໄດ້ເພື່ອສ້າງເປັນຂອງຕົນເອງ.",
+  "appearance.follow": "ຕາມລະບົບ",
+  "appearance.follow.hint": "ສະຫວ່າງ ຫຼື ມືດ ຕາມຄອມພິວເຕີຂອງທ່ານ ແລະປ່ຽນທັນທີ. ສະຫວ່າງໃຊ້ Classic, ມືດໃຊ້ Midnight.",
   "appearance.editcolors": "ແກ້ໄຂສີສັນ…",
   "appearance.layout": "ການຈັດວາງ",
   "appearance.layout.side": "ເຄື່ອງມືແນວຕັ້ງ",

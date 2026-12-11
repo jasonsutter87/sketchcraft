@@ -2536,6 +2536,8 @@ export default {
   "appearance.sub": "หน้าตาของ SketchCraft: สี เลย์เอาต์ และไอคอน",
   "appearance.theme": "ธีม",
   "appearance.theme.hint": "คลิกหนึ่งธีมเพื่อใช้ (พร้อมเลย์เอาต์ของมัน) แก้ไขธีมใดก็ได้เพื่อสร้างของคุณเอง",
+  "appearance.follow": "ตามระบบ",
+  "appearance.follow.hint": "สว่างหรือมืดตามคอมพิวเตอร์ของคุณ และสลับทันที โหมดสว่างใช้ Classic โหมดมืดใช้ Midnight",
   "appearance.editcolors": "แก้ไขสี…",
   "appearance.layout": "เลย์เอาต์",
   "appearance.layout.side": "เครื่องมือแนวตั้ง",

@@ -2535,6 +2535,8 @@ export default {
   "appearance.sub": "How SketchCraft looks: its colors, layout and icons.",
   "appearance.theme": "Theme",
   "appearance.theme.hint": "Click one to wear it (it brings its layout). Edit any to make your own.",
+  "appearance.follow": "Follow system",
+  "appearance.follow.hint": "Light or dark to match your computer, switching live. Light wears Classic, dark wears Midnight.",
   "appearance.editcolors": "Edit colors…",
   "appearance.layout": "Layout",
   "appearance.layout.side": "Vertical tools",

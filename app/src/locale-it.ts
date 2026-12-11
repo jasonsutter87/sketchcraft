@@ -2536,6 +2536,8 @@ export default {
   "appearance.sub": "Come appare SketchCraft: colori, disposizione e icone.",
   "appearance.theme": "Tema",
   "appearance.theme.hint": "Fai clic su uno per indossarlo (porta con sé la sua disposizione). Modificane uno per crearne uno tuo.",
+  "appearance.follow": "Segui il sistema",
+  "appearance.follow.hint": "Chiaro o scuro come il tuo computer, con cambio immediato. Chiaro usa Classic, scuro usa Midnight.",
   "appearance.editcolors": "Modifica colori…",
   "appearance.layout": "Disposizione",
   "appearance.layout.side": "Strumenti verticali",

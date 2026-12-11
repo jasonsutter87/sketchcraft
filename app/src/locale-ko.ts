@@ -2536,6 +2536,8 @@ export default {
   "appearance.sub": "SketchCraft의 모습: 색상, 레이아웃, 아이콘.",
   "appearance.theme": "테마",
   "appearance.theme.hint": "클릭하여 적용하세요 (레이아웃도 함께 적용됨). 편집하여 나만의 테마를 만들 수 있습니다.",
+  "appearance.follow": "시스템 설정 따르기",
+  "appearance.follow.hint": "컴퓨터 설정에 맞춰 라이트와 다크를 즉시 전환합니다. 라이트는 Classic, 다크는 Midnight를 사용합니다.",
   "appearance.editcolors": "색상 편집…",
   "appearance.layout": "레이아웃",
   "appearance.layout.side": "세로 도구",
