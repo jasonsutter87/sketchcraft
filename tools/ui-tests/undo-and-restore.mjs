@@ -18,6 +18,13 @@ const bin = process.env.SKETCHCRAFT_BIN ?? path.join(ROOT, 'target/release/sketc
 const shots = process.env.SHOT_DIR ?? fs.mkdtempSync(path.join(os.tmpdir(), 'sc-shots-'));
 fs.mkdirSync(shots, { recursive: true });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms = 8000) => {
+  for (let t = 0; t < ms; t += 150) {
+    if (await fn()) return true;
+    await wait(150);
+  }
+  return false;
+};
 
 const b = await launch();
 const p = await (await b.newContext({ locale: 'en-US', viewport: { width: 1280, height: 800 } })).newPage();
@@ -48,16 +55,16 @@ other([{ cmd: 'rect', from: [10, 0, 0], to: [14, 4, 0] }, { cmd: 'rect', from: [
 // the page polls and picks up the other program's save
 await p.waitForFunction(async () => true);
 await wait(2200);
-check(JSON.stringify(await lefts()) === '[0,10,20]', 'the page shows its own rectangle and the other program\'s two');
+check(await until(async () => JSON.stringify(await lefts()) === '[0,10,20]'), 'the page shows its own rectangle and the other program\'s two');
 await p.locator('.viewport canvas').click({ position: { x: 5, y: 5 } }).catch(() => {});
 await p.keyboard.press('Control+z');
 await wait(800);
-check(JSON.stringify(await lefts()) === '[10,20]', 'Ctrl+Z took back only the person\'s rectangle; the other program\'s two stay');
+check(await until(async () => JSON.stringify(await lefts()) === '[10,20]'), 'Ctrl+Z took back only the person\'s rectangle; the other program\'s two stay');
 const onDisk = JSON.parse(fs.readFileSync(doc, 'utf8'));
 check(Object.keys(onDisk.faces).length === 2, 'and the file on disk still has theirs');
 await p.keyboard.press('Control+Shift+z');
 await wait(800);
-check(JSON.stringify(await lefts()) === '[0,10,20]', 'redo brings the person\'s rectangle back, theirs untouched');
+check(await until(async () => JSON.stringify(await lefts()) === '[0,10,20]'), 'redo brings the person\'s rectangle back, theirs untouched');
 
 // R5-BRN-001: the same on ordinary (non-round) numbers: a rectangle at odd coordinates, turned by 33.3 degrees,
 // then another program saves; Ctrl+Z takes back the turn, Ctrl+Shift+Z does it again
@@ -68,14 +75,14 @@ const turned = await lefts();
 await wait(1200);
 other([{ cmd: 'rect', from: [50, 0, 0], to: [54, 4, 0] }]);
 await wait(2200);
-check(JSON.stringify(await lefts()) === JSON.stringify([...turned, 50]), 'odd-number model: the page picked up the other program\'s rectangle');
+check(await until(async () => JSON.stringify(await lefts()) === JSON.stringify([...turned, 50])), 'odd-number model: the page picked up the other program\'s rectangle');
 await p.locator('.viewport canvas').click({ position: { x: 5, y: 5 } }).catch(() => {});
 await p.keyboard.press('Control+z');
 await wait(800);
-check(JSON.stringify(await lefts()) === '[5,50]', `odd-number model: Ctrl+Z took back the turn only (${JSON.stringify(await lefts())})`);
+check(await until(async () => JSON.stringify(await lefts()) === '[5,50]'), `odd-number model: Ctrl+Z took back the turn only (${JSON.stringify(await lefts())})`);
 await p.keyboard.press('Control+Shift+z');
 await wait(800);
-check(JSON.stringify(await lefts()) === JSON.stringify([...turned, 50].sort((a, c) => a - c)), 'odd-number model: redo turns it again');
+check(await until(async () => JSON.stringify(await lefts()) === JSON.stringify([...turned, 50].sort((a, c) => a - c))), 'odd-number model: redo turns it again');
 
 // ---- Restore from backup ---------------------------------------------------------------
 await X({ cmd: 'new' });
@@ -86,20 +93,21 @@ await X({ cmd: 'rect', from: [30, 0, 0], to: [34, 4, 0] });
 await wait(16000);
 await X({ cmd: 'new' });
 await wait(300);
-check((await lefts()).length === 0, 'New leaves an empty model');
+check(await until(async () => (await lefts()).length === 0), 'New leaves an empty model');
 await p.locator('[role=menubar] button[data-menu="file"]').click();
 await p.locator('[data-action="file.restore"]').click();
 await p.waitForSelector('[role=dialog][aria-label="Restore from backup"]');
 await wait(500);
+await until(async () => (await p.locator('.restore-row').allInnerTexts()).some((r) => /before New/.test(r)));
 const rows = await p.locator('.restore-row').allInnerTexts();
 check(rows.some((r) => /before New/.test(r)), `the dialog lists a "before New" backup (${rows.length} rows)`);
 await p.screenshot({ path: path.join(shots, 'restore-dialog.png') });
 await p.locator('.restore-row', { hasText: 'before New' }).first().getByRole('button', { name: 'Restore' }).click();
 await wait(1000);
-check(JSON.stringify(await lefts()) === '[30]', `Restore put the model back (${JSON.stringify(await lefts())}; rows: ${JSON.stringify(rows)})`);
+check(await until(async () => JSON.stringify(await lefts()) === '[30]'), `Restore put the model back (${JSON.stringify(await lefts())}; rows: ${JSON.stringify(rows)})`);
 await p.keyboard.press('Control+z');
 await wait(800);
-check((await lefts()).length === 0, 'Ctrl+Z takes the restore back (one step)');
+check(await until(async () => (await lefts()).length === 0), 'Ctrl+Z takes the restore back (one step)');
 // Shift+S finds it too
 await p.locator('body').click({ position: { x: 5, y: 400 } }).catch(() => {});
 await p.keyboard.press('Shift+S');

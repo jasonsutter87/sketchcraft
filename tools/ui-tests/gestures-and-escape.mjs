@@ -10,6 +10,13 @@ if (!process.env.SKETCHCRAFT_DOC) {
   process.exit(2);
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms = 6000) => {
+  for (let t = 0; t < ms; t += 150) {
+    if (await fn()) return true;
+    await wait(150);
+  }
+  return false;
+};
 let failed = 0;
 const check = (ok, what) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`);
@@ -91,20 +98,22 @@ const selectedTitle = (p) => p.locator('.section-title', { hasText: /selected|^F
   const [gx, gy] = await screen(p, [2, 2, 0]);
   await p.mouse.dblclick(gx, gy);
   await wait(800);
-  check((await pageScene(p)).activeGroup === g, 'a double-click opens the group');
+  check(await until(async () => (await pageScene(p)).activeGroup === g), 'a double-click opens the group');
   const [ox, oy] = await screen(p, [10, -6, 0]);
   await p.mouse.dblclick(ox, oy);
   await wait(800);
-  check((await pageScene(p)).activeGroup == null, 'a double-click outside closes it');
+  check(await until(async () => (await pageScene(p)).activeGroup == null), 'a double-click outside closes it');
   const [fx, fy] = await screen(p, [10, 2, 0]);
   await p.mouse.dblclick(fx, fy);
   await wait(800);
+  await until(async () => /^5 selected/.test(await selectedTitle(p)));
   const two = await selectedTitle(p);
   check(/^5 selected/.test(two), `a double-click selects the face and its edges (${two})`);
   await p.mouse.click(ox, oy);
   await wait(300);
   await p.mouse.click(fx, fy, { clickCount: 3 });
   await wait(800);
+  await until(async () => Number((await selectedTitle(p)).split(' ')[0]) > 5);
   const three = await selectedTitle(p);
   check(/^(\d+) selected/.test(three) && Number(three.split(' ')[0]) > 5, `a triple-click selects everything connected (${three})`);
   // push/pull: pull once, then a double-click on another face repeats the distance
@@ -139,25 +148,25 @@ const selectedTitle = (p) => p.locator('.section-title', { hasText: /selected|^F
   ]) {
     await click();
     await wait(400);
-    check(await sheetOpen(p), `${name} opens`);
+    check(await until(() => sheetOpen(p)), `${name} opens`);
     await p.keyboard.press('Escape');
     await wait(300);
-    check(!(await sheetOpen(p)), `Escape closes ${name}`);
+    check(await until(async () => !(await sheetOpen(p))), `Escape closes ${name}`);
   }
   await p.getByRole('menuitem', { name: 'File', exact: true }).click();
   await wait(300);
-  check((await p.getByRole('menu', { name: 'File' }).count()) === 1, 'the File menu opens');
+  check(await until(async () => (await p.getByRole('menu', { name: 'File' }).count()) === 1), 'the File menu opens');
   await p.keyboard.press('Escape');
   await wait(300);
-  check((await p.getByRole('menu', { name: 'File' }).count()) === 0, 'Escape closes the File menu');
+  check(await until(async () => (await p.getByRole('menu', { name: 'File' }).count()) === 0), 'Escape closes the File menu');
   await p.getByRole('menuitem', { name: 'File', exact: true }).click();
   await p.getByRole('menuitem', { name: /^Plugins/ }).click();
   await p.getByRole('menuitem', { name: /Manage plugins/ }).click();
   await wait(400);
-  check(await sheetOpen(p), 'the Plugins dialog opens');
+  check(await until(() => sheetOpen(p)), 'the Plugins dialog opens');
   await p.keyboard.press('Escape');
   await wait(300);
-  check(!(await sheetOpen(p)), 'Escape closes the Plugins dialog');
+  check(await until(async () => !(await sheetOpen(p))), 'Escape closes the Plugins dialog');
   // a dialog's Escape doesn't also act on the model: Escape inside a group editing session keeps it
   const f = (await X(p, { cmd: 'rect', from: [0, 0, 0], to: [4, 4, 0] })).face;
   const g = (await X(p, { cmd: 'group', ids: [f] })).group;
@@ -304,12 +313,12 @@ const selectedTitle = (p) => p.locator('.section-title', { hasText: /selected|^F
   };
   await p.locator('.views').getByRole('button', { name: 'Plan', exact: true }).click();
   await wait(1200);
-  check((await active()) != null, 'Plan cuts the model');
+  check(await until(async () => (await active()) != null), 'Plan cuts the model');
   if (process.env.SHOT_DIR) await p.screenshot({ path: `${process.env.SHOT_DIR}/floor-plan-cut.png` });
   check((await p.locator('.section-ctl', { hasText: 'Floor plan cut at' }).count()) === 1, 'the views bar says it is a floor plan cut');
   check((await p.locator('.section-ctl button', { hasText: 'Floor plan ✕' }).count()) === 1, 'and its remove button says so');
   await swipe();
-  check((await active()) == null, 'orbiting out of the plan view removes the cut');
+  check(await until(async () => (await active()) == null), 'orbiting out of the plan view removes the cut');
   check((await p.locator('.section-ctl').count()) === 0, 'and the cut controls go');
   check((await p.locator('.toast', { hasText: 'Floor plan cut removed' }).count()) > 0, 'and a note says why');
   // a cut of your own stays, even through the top view

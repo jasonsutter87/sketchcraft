@@ -55,6 +55,7 @@ await story('Loft a vase from three circles, then edit it', async () => {
   await wait(400);
   await p.getByTestId('cb-tab-attributes').click(); // Entity Info is under the Channel Box's Attributes tab
   const edit = p.getByRole('button', { name: 'Edit loft…' });
+  await edit.waitFor({ timeout: 5000 }).catch(() => {});
   check((await edit.count()) === 1, 'Entity Info offers Edit loft… on the loft');
   await edit.click();
   await wait(500);

@@ -163,6 +163,7 @@ try {
   await submit();
   await until(async () => (await parts()).length > 0);
   await wait(800);
+  await until(async () => (await parts()).filter((q) => q.name === 'Countertop').length === 1 && (await parts()).filter((q) => q.name === 'Back').length === 3);
   const made = await parts();
   check(made.filter((q) => q.name === 'Countertop').length === 1 && made.filter((q) => q.name === 'Back').length === 3, `3 base cabinets and a countertop (${made.length} boards)`);
   // too many boxes is refused before anything is built

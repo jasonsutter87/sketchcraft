@@ -18,6 +18,13 @@ if (!process.env.SKETCHCRAFT_DOC) {
 const shots = process.env.SHOT_DIR ?? fs.mkdtempSync(path.join(os.tmpdir(), 'sc-shots-'));
 fs.mkdirSync(shots, { recursive: true });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms = 6000) => {
+  for (let t = 0; t < ms; t += 150) {
+    if (await fn()) return true;
+    await wait(150);
+  }
+  return false;
+};
 let failed = 0;
 const check = (ok, what) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`);
@@ -66,7 +73,7 @@ check((await button.textContent())?.includes('Hatch'), 'with no hatch it says "H
 check(((await button.getAttribute('title')) ?? '').includes('cut walls'), 'its tooltip says what a hatch does');
 await button.click();
 await wait(400);
-check((await patternMenu.count()) === 1, 'clicking it opens the editor with a pattern menu');
+check(await until(async () => (await patternMenu.count()) === 1), 'clicking it opens the editor with a pattern menu');
 const hint = await p.locator('.hatch-editor .hint').first().textContent();
 check(/cut walls in plans and sections/.test(hint ?? ''), `the editor explains itself ("${hint}")`);
 const options = await patternMenu.locator('option').allTextContents();
@@ -75,9 +82,11 @@ check(['None (solid fill)', 'diagonal', 'brick', 'concrete', 'insulation'].every
 await patternMenu.selectOption('brick');
 await wait(700);
 let h = await hatchOf();
+await until(async () => (await hatchOf())?.pattern === 'brick' && (await scene()).tagStyles?.Walls?.cut?.fill === 'hatch');
+h = await hatchOf();
 check(h?.pattern === 'brick' && (await scene()).tagStyles?.Walls?.cut?.fill === 'hatch', `picking brick sets the tag's hatch (${JSON.stringify(h)})`);
 const swatch = button.locator('svg.hatch-swatch[data-pattern="brick"] path');
-check((await swatch.count()) === 1 && ((await swatch.getAttribute('d')) ?? '').length > 20, 'the button now shows a brick swatch');
+check(await until(async () => (await swatch.count()) === 1 && ((await swatch.getAttribute('d')) ?? '').length > 20), 'the button now shows a brick swatch');
 check((await p.locator('.hatch-editor svg.hatch-swatch[data-pattern="brick"] path').count()) === 1, 'and the editor a bigger preview');
 
 // colour, weight, scale, angle, scale mode
@@ -95,6 +104,7 @@ await angleBox.press('Enter');
 await wait(600);
 await p.getByLabel('Hatch scale mode of tag Walls').selectOption('model');
 await wait(700);
+await until(async () => { const x = await hatchOf(); return x?.color === '#cc0000' && x?.weight_mm === 0.35 && x?.scale === 50 && x?.angle === 30 && x?.scale_mode === 'model'; });
 h = await hatchOf();
 check(h?.color === '#cc0000' && h?.weight_mm === 0.35 && h?.scale === 50 && h?.angle === 30 && h?.scale_mode === 'model', `colour, weight, scale, angle and scale mode all reach the model (${JSON.stringify(h)})`);
 const stroke = await p.locator('.hatch-editor svg.hatch-swatch path').first().getAttribute('stroke');

@@ -218,6 +218,7 @@ await tool('wallpull');
 await click([-3.05, 0, 2.7]);
 await typed('-9');
 await wait(400);
+await p.locator('.toast', { hasText: /can't pull that far/i }).first().waitFor({ timeout: 4000 }).catch(() => {});
 const why = await toast();
 check(/can't pull that far/i.test(why), `a pull that would flip the room inside out is refused with a reason (${why.replace(/\s+/g, ' ').slice(0, 100)})`);
 check(shape(await scene()) === before, 'and the model is unchanged');

@@ -113,28 +113,34 @@ const tip = (await toilet.first().getAttribute('title')) ?? '';
 check(/Toilet, 0\.38 × 0\.70 × 0\.78 m \(15 × 28 × 31 in\)/.test(tip), `a tile's tooltip gives its name and size (${tip.slice(0, 70)})`);
 await toilet.first().scrollIntoViewIfNeeded();
 await wait(1500); // thumbnails arrive one at a time
+await toilet.first().locator('img.thumb').waitFor({ timeout: 8000 }).catch(() => {});
 const thumb = await toilet.first().locator('img.thumb').count();
 check(thumb === 1, 'the tile has a thumbnail picture');
 
 // searching finds fixtures by name and by room
 await p.locator('.lib-search[placeholder="Search components"]').fill('bed');
 await wait(300);
+await section.locator('.tile.comp', { hasText: 'Toilet' }).waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
 const beds = (await section.locator('.tile-name').allInnerTexts()).map((t) => t.trim());
 check(['Queen bed', 'King bed', 'Twin bed'].every((n) => beds.includes(n)) && !beds.includes('Toilet'), `searching "bed" finds the three beds, and their room (${beds.join(', ')})`);
 await p.locator('.lib-search[placeholder="Search components"]').fill('queen');
 await wait(300);
+await p.waitForFunction((n) => document.querySelectorAll('details.fixtures .tile.comp').length === n, 1).catch(() => {});
 check((await section.locator('.tile.comp').count()) === 1, 'searching "queen" leaves one tile');
 await p.locator('.lib-search[placeholder="Search components"]').fill('laundry');
 await wait(300);
+await p.waitForFunction(() => [...document.querySelectorAll('details.fixtures .tile-name')].map((e) => e.textContent.trim()).join() === 'Washer,Dryer').catch(() => {});
 const laundry = (await section.locator('.tile-name').allInnerTexts()).map((t) => t.trim());
 check(laundry.join() === 'Washer,Dryer', `searching a room name finds its fixtures (${laundry.join(', ')})`);
 await p.locator('.lib-search[placeholder="Search components"]').fill('toilet');
 await wait(300);
+await p.waitForFunction((n) => document.querySelectorAll('details.fixtures .tile.comp').length === n, 1).catch(() => {});
 check((await section.locator('.tile.comp').count()) === 1, 'searching "toilet" leaves one tile');
 
 // ---- place it: near the south wall it sits back against it ----------------------------------------------------------
 await section.locator('.tile.comp').first().locator('.tile-hit').click();
 await wait(300);
+await p.locator('.mode-pill', { hasText: 'Placing Toilet' }).waitFor({ timeout: 5000 }).catch(() => {});
 check((await p.locator('.mode-pill').innerText().catch(() => '')).includes('Placing Toilet'), 'the tile starts placing');
 await move([2.5, 0.35, 0]);
 const hint = await p.locator('.snap').innerText({ timeout: 1500 }).catch(() => '');

@@ -48,19 +48,31 @@ const open = async (ctx) => {
   await wait(600);
   return p;
 };
+// wait until the menus on screen stop moving: the same number of them, in the same places, on three looks in a row
+// (a submenu slides in over its parent, and a click on the parent while it does lands on the submenu)
+const menusStill = async (p) => {
+  let last = '';
+  let same = 0;
+  for (let t = 0; t < 5000 && same < 3; t += 100) {
+    const now = await p.evaluate(() => JSON.stringify([...document.querySelectorAll('.menubar-menu')].map((m) => [m.className, ...Object.values(m.getBoundingClientRect().toJSON())])));
+    same = now === last ? same + 1 : 0;
+    last = now;
+    await wait(100);
+  }
+};
 const menu = async (p, top, item) => {
   await p.locator('.topbar button', { hasText: /^Menu$/ }).click();
-  // the menu can open where it was left, with a submenu sliding in over the top list: go back to the top list unless
-  // it is already the one wanted
-  await wait(350);
-  const sub = p.locator('.menubar-menu.sub');
-  if ((await sub.count()) && (await sub.first().getAttribute('aria-label')) === top) {
-    await p.locator('.menubar-menu:not(.top) button', { hasText: new RegExp(`^${item}`) }).first().click();
-    await wait(400);
-    return;
+  await p.locator('.menubar-menu.top').waitFor();
+  await menusStill(p);
+  // the menu can open where it was left, with a submenu over the top list: back out of every submenu to the top list
+  while (await p.locator('.menubar-menu.sub').count()) {
+    const before = await p.locator('.menubar-menu').count();
+    await p.locator('.menubar-menu .mi-back').last().click();
+    await p.waitForFunction((n) => document.querySelectorAll('.menubar-menu').length < n, before);
+    await menusStill(p);
   }
-  if (await sub.count()) await sub.first().locator('button', { hasText: /Back/ }).click();
   await p.locator('.menubar-menu.top button', { hasText: new RegExp(`^${top}`) }).click();
+  await menusStill(p);
   await p.locator('.menubar-menu:not(.top) button', { hasText: new RegExp(`^${item}`) }).first().click();
   await wait(400);
 };
@@ -81,7 +93,9 @@ for (const [name, size] of Object.entries(SIZES)) {
 
   // the top menu fits the screen: its last item is reachable (the list scrolls) and it is not taller than the window
   await p.locator('.topbar button', { hasText: /^Menu$/ }).click();
+  await menusStill(p);
   await p.locator('.menubar-menu.top button', { hasText: /^Tools/ }).click();
+  await menusStill(p);
   const m = await p.evaluate(() => {
     const r = document.querySelector('.menubar-menu:not(.top)')?.getBoundingClientRect();
     const mi = document.querySelector('.menubar-menu:not(.top) .mi')?.getBoundingClientRect();
@@ -94,6 +108,7 @@ for (const [name, size] of Object.entries(SIZES)) {
 
   for (const [top, item, cls] of DIALOGS) {
     await menu(p, top, item);
+    await p.locator(cls === '.sheet' ? cls : `.sheet${cls}`).first().waitFor({ timeout: 5000 }).catch(() => {});
     const d = await p.evaluate((cls) => {
       const s = document.querySelector(`.sheet${cls === '.sheet' ? '' : cls}`);
       if (!s) return null;
@@ -124,9 +139,11 @@ for (const [name, size] of Object.entries(SIZES)) {
 
   // a submenu takes the place of its parent, under a Back row
   await p.locator('.topbar button', { hasText: /^Menu$/ }).click();
+  await menusStill(p);
   await p.locator('.menubar-menu.top button', { hasText: /^File/ }).click();
+  await menusStill(p);
   await p.locator('.menubar-menu:not(.top) button[aria-haspopup]').first().click();
-  await wait(250);
+  await menusStill(p);
   const sub = await p.evaluate(() => {
     // File is itself a submenu of the Menu button's list, Export one of File's: the newest is on top
     const menus = [...document.querySelectorAll('.menubar-menu')];
