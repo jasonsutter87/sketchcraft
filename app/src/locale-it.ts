@@ -3375,7 +3375,7 @@ export default {
   "group.dlg.err.noRoom": "Non c'è nessuna stanza con quel codice.",
   "group.dlg.err.taken": "Impossibile creare la stanza. Riprova.",
   "group.dlg.err.closed": "Sei già in una stanza.",
-  "group.dlg.err.server": "Non è un indirizzo di server. Inizia con ws:// o wss://.",
+  "group.dlg.err.server": "Non è un indirizzo di server. Inizia con wss:// (ws:// solo per questo computer).",
   "group.dlg.err.name": "Digita il tuo nome.",
   "group.bar.connecting": "Connessione…",
   "group.bar.loading": "Ricezione del modello…",

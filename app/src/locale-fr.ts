@@ -3375,7 +3375,7 @@ export default {
   "group.dlg.err.noRoom": "Aucune salle n'a ce code.",
   "group.dlg.err.taken": "Impossible de créer la salle. Réessayez.",
   "group.dlg.err.closed": "Vous êtes déjà dans une salle.",
-  "group.dlg.err.server": "Ce n'est pas une adresse de serveur. Elle commence par ws:// ou wss://.",
+  "group.dlg.err.server": "Ce n'est pas une adresse de serveur. Elle commence par wss:// (ws:// seulement pour cet ordinateur).",
   "group.dlg.err.name": "Saisissez votre nom.",
   "group.bar.connecting": "Connexion…",
   "group.bar.loading": "Réception du modèle…",

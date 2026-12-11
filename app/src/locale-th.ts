@@ -3375,7 +3375,7 @@ export default {
   "group.dlg.err.noRoom": "ไม่มีห้องที่ใช้รหัสนี้",
   "group.dlg.err.taken": "สร้างห้องไม่สำเร็จ ลองอีกครั้ง",
   "group.dlg.err.closed": "คุณอยู่ในห้องอยู่แล้ว",
-  "group.dlg.err.server": "นี่ไม่ใช่ที่อยู่เซิร์ฟเวอร์ ต้องขึ้นต้นด้วย ws:// หรือ wss://",
+  "group.dlg.err.server": "นี่ไม่ใช่ที่อยู่เซิร์ฟเวอร์ ต้องขึ้นต้นด้วย wss:// (ws:// เฉพาะคอมพิวเตอร์เครื่องนี้)",
   "group.dlg.err.name": "พิมพ์ชื่อของคุณ",
   "group.bar.connecting": "กำลังเชื่อมต่อ…",
   "group.bar.loading": "กำลังรับโมเดล…",

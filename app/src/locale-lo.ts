@@ -3374,7 +3374,7 @@ export default {
   "group.dlg.err.noRoom": "ບໍ່ມີຫ້ອງທີ່ໃຊ້ລະຫັດນີ້.",
   "group.dlg.err.taken": "ສ້າງຫ້ອງບໍ່ສຳເລັດ. ລອງໃໝ່.",
   "group.dlg.err.closed": "ເຈົ້າຢູ່ໃນຫ້ອງແລ້ວ.",
-  "group.dlg.err.server": "ນີ້ບໍ່ແມ່ນທີ່ຢູ່ເຊີບເວີ. ຕ້ອງເລີ່ມດ້ວຍ ws:// ຫຼື wss://.",
+  "group.dlg.err.server": "ນີ້ບໍ່ແມ່ນທີ່ຢູ່ເຊີບເວີ. ຕ້ອງເລີ່ມດ້ວຍ wss:// (ws:// ສະເພາະຄອມພິວເຕີເຄື່ອງນີ້).",
   "group.dlg.err.name": "ພິມຊື່ຂອງເຈົ້າ.",
   "group.bar.connecting": "ກຳລັງເຊື່ອມຕໍ່…",
   "group.bar.loading": "ກຳລັງຮັບໂມເດວ…",

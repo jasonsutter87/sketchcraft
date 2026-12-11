@@ -3375,7 +3375,7 @@ export default {
   "group.dlg.err.noRoom": "Es gibt keinen Raum mit diesem Code.",
   "group.dlg.err.taken": "Raum konnte nicht erstellt werden. Versuche es erneut.",
   "group.dlg.err.closed": "Du bist schon in einem Raum.",
-  "group.dlg.err.server": "Das ist keine Serveradresse. Sie beginnt mit ws:// oder wss://.",
+  "group.dlg.err.server": "Das ist keine Serveradresse. Sie beginnt mit wss:// (ws:// nur für diesen Computer).",
   "group.dlg.err.name": "Gib deinen Namen ein.",
   "group.bar.connecting": "Verbinde…",
   "group.bar.loading": "Modell wird geholt…",

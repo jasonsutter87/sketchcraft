@@ -3375,7 +3375,7 @@ export default {
   "group.dlg.err.noRoom": "Tidak ada ruang dengan kode itu.",
   "group.dlg.err.taken": "Tidak bisa membuat ruang. Coba lagi.",
   "group.dlg.err.closed": "Anda sudah berada di sebuah ruang.",
-  "group.dlg.err.server": "Itu bukan alamat server. Alamat diawali ws:// atau wss://.",
+  "group.dlg.err.server": "Itu bukan alamat server. Alamat diawali wss:// (ws:// hanya untuk komputer ini).",
   "group.dlg.err.name": "Ketik nama Anda.",
   "group.bar.connecting": "Menyambungkan…",
   "group.bar.loading": "Mengambil model…",

@@ -3375,7 +3375,7 @@ export default {
   "group.dlg.err.noRoom": "Không có phòng nào với mã đó.",
   "group.dlg.err.taken": "Không tạo được phòng. Hãy thử lại.",
   "group.dlg.err.closed": "Bạn đã ở trong một phòng.",
-  "group.dlg.err.server": "Đó không phải địa chỉ máy chủ. Nó bắt đầu bằng ws:// hoặc wss://.",
+  "group.dlg.err.server": "Đó không phải địa chỉ máy chủ. Nó bắt đầu bằng wss:// (ws:// chỉ cho máy tính này).",
   "group.dlg.err.name": "Hãy nhập tên của bạn.",
   "group.bar.connecting": "Đang kết nối…",
   "group.bar.loading": "Đang nhận mô hình…",
