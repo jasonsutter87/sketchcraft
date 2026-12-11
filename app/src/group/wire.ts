@@ -37,6 +37,8 @@ const MAX_DEPTH = 12;
 const MAX_KEYS = 64;
 /** Where in space a cursor may be (metres): anything further is a mistake or an attack. */
 const MAX_COORD = 1e6;
+/** Longest cursor label shown. */
+export const MAX_CURSOR_LABEL = 40;
 
 export const ULID_RE = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 export const COLOR_RE = /^#[0-9A-F]{6}$/;
@@ -113,6 +115,9 @@ export function parseEnvelope(raw: unknown, room: Ulid): Envelope | null {
 export const cleanName = (v: unknown): string => cleanLabel(v, MAX_NAME) || DEFAULT_NAME;
 /** A colour as the protocol writes it; anything else (it ends up in a style) is replaced by the palette's first. */
 export const cleanColor = (v: unknown): string => (typeof v === "string" && COLOR_RE.test(v.toUpperCase()) ? v.toUpperCase() : PALETTE[0]);
+
+/** What a cursor says beside the name tag: cleaned like a name. */
+export const cleanCursorLabel = (v: unknown): string => cleanLabel(v, MAX_CURSOR_LABEL);
 
 /** A room name as it may be shown: same cleaning as a person's name, but empty stays empty (the bar then shows its default). */
 export const cleanRoomName = (v: unknown): string => cleanLabel(v, MAX_ROOM_NAME);
@@ -242,6 +247,8 @@ export interface PeerSelection {
 }
 /** One person's cursor in the room: world metres, and what they have selected. `off`: the pointer is not over the model. */
 export interface CursorState {
+  /** a few words beside the name tag ("pointing at the roof"); only the AI peer sends one */
+  label?: string;
   x: number;
   y: number;
   z: number;
@@ -265,7 +272,8 @@ export function parseCursor(payload: Record<string, unknown>): CursorState | nul
     const [faces, edges, groups, instances] = [ids(s.f), ids(s.e), ids(s.g), ids(s.i)];
     if (faces && edges && groups && instances && faces.length + edges.length + groups.length + instances.length <= MAX_SELECTED) sel = { faces, edges, groups, instances };
   }
-  return { x, y, z, off: payload.off === true, sel };
+  const label = cleanCursorLabel(payload.label);
+  return { x, y, z, off: payload.off === true, sel, ...(label ? { label } : {}) };
 }
 
 /** The selection as a cursor message writes it (the longest lists are cut, so a select-all stays one small frame). */
