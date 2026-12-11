@@ -15,6 +15,18 @@
     "shelves": { "tags": ["Woodworking"], "summary": "A shelf unit from a few sizes, every board ready for Cut list." },
     "framing": { "tags": ["Woodworking", "Architecture"], "summary": "Click a wall's ends: plates and studs at your spacing." },
     "animation": { "tags": ["Concept art", "Game dev"], "summary": "Keyframes, a time slider and auto key, in the style of Maya." },
-    "play-mode": { "tags": ["Game dev"], "summary": "Walk your model as a game: gravity, jumping, stairs, collision." }
+    "play-mode": { "tags": ["Game dev"], "summary": "Walk your model as a game: gravity, jumping, stairs, collision." },
+    "openings": { "tags": ["Architecture"], "summary": "Windows, doors and garage doors punched into a wall, then the wall framed around them." },
+    "roof-framing": { "tags": ["Architecture", "Woodworking"], "summary": "Rafters or trusses for a roof, every member its own part for the Cut list." },
+    "stairs-shapes": { "tags": ["Architecture"], "summary": "L and U stairs with landings, and spiral stairs round a post, with railings." },
+    "image-to-shape": { "tags": ["Utilities", "Concept art"], "summary": "A logo, silhouette or scanned drawing traced into faces, ready to push/pull." },
+    "object-drawings": { "tags": ["Drawings", "Woodworking"], "summary": "One sheet of elevations, a top view and sections for one thing, to scale." },
+    "room-pano": { "tags": ["Architecture"], "summary": "A room's walls, floor and height from one 360° photo. No AI, nothing sent." },
+    "block-world": { "tags": ["Game dev", "Terrain"], "summary": "A seeded world of 1 m blocks: hills, lakes, islands and trees in one click." },
+    "kitbash": { "tags": ["Game dev", "Concept art"], "summary": "Rocks, ruins and rubble scattered over the ground, or panels greebled onto faces." },
+    "backdrop-ring": { "tags": ["Concept art", "Architecture"], "summary": "A city, mountain, hill or forest skyline around the model, for renders." },
+    "cloth-drape": { "tags": ["Concept art", "Architecture"], "summary": "Cloth draped over a model: tablecloths, sheets, curtains gathered into folds." },
+    "turntable": { "tags": ["Utilities", "Concept art"], "summary": "Spin the model on a loop, ready for Render video." },
+    "walkers": { "tags": ["Architecture", "Game dev"], "summary": "People, or anything, walking a path, easing round corners, for animations." }
   }
 }
