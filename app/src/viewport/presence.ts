@@ -24,6 +24,8 @@ const PIN_ORDER = 30;
 /** The name tag's place beside the pin, in pixels. */
 const TAG_OFFSET_X = 12;
 const TAG_OFFSET_Y = -22;
+/** Between a name and what the cursor says beside it. */
+const TAG_LABEL_JOIN = " \u00b7 ";
 
 interface Pin {
   group: THREE.Group;
@@ -56,9 +58,10 @@ export class PresenceLayer {
       }
       pin.material.color.set(r.color);
       pin.tag.style.setProperty("--peer", r.color);
-      // the name is text, never markup
-      if (pin.tag.textContent !== r.name) pin.tag.textContent = r.name;
       const c = r.cursor;
+      // the name (and what they say beside it) is text, never markup
+      const words = c?.label ? `${r.name}${TAG_LABEL_JOIN}${c.label}` : r.name;
+      if (pin.tag.textContent !== words) pin.tag.textContent = words;
       pin.group.visible = !!c && !c.off;
       if (c && !c.off) {
         pin.target.set(c.x, c.y, c.z);

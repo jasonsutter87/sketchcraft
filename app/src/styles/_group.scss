@@ -157,3 +157,59 @@
   white-space: nowrap;
   pointer-events: none;
 }
+
+// the room's chat (groupchat.tsx): opens above the bar; each line's author is in their colour (--peer)
+.group-chat {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--glass);
+  border: 1px solid var(--line-strong);
+  border-radius: $radius-sm;
+  box-shadow: var(--shadow);
+}
+
+.group-chat-lines {
+  max-height: $group-chat-height;
+  overflow-y: auto;
+}
+
+.group-chat-line {
+  margin: 0 0 3px;
+  font-size: $font-m;
+  overflow-wrap: anywhere;
+}
+
+.group-chat-who {
+  font-weight: 700;
+  color: var(--peer);
+}
+
+.group-chat-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: $font-m;
+}
+
+.group-chat-form {
+  @include row(6px);
+
+  input {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.group-chat-badge {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: $radius-pill;
+  background: $group-state-bad;
+  color: $white;
+  font-size: $font-s;
+}

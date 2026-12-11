@@ -3,6 +3,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { useLocale } from "./locale";
 import type { GroupSession, RoomView } from "./group/session";
+import { GroupChat, useChat } from "./groupchat";
 
 const PHASE_KEY: Record<RoomView["phase"], string> = {
   connecting: "group.bar.connecting",
@@ -19,6 +20,14 @@ export function GroupBar({ room, onLeave, onSaveAs }: { room: GroupSession; onLe
   const { t } = useLocale();
   const [view, setView] = useState(room.view());
   useEffect(() => (setView(room.view()), room.onView(setView)), [room]);
+  const lines = useChat(room);
+  const [chatOpen, setChatOpen] = useState(false);
+  // lines that came while the chat was shut, for the badge
+  const [seen, setSeen] = useState(0);
+  useEffect(() => {
+    if (chatOpen) setSeen(lines.length);
+  }, [chatOpen, lines.length]);
+  const unread = chatOpen ? 0 : Math.max(0, lines.length - seen);
   const ended = view.phase === "host-left" || view.phase === "closed";
   return (
     <div className="group-bar" role="status" data-testid="group-bar" data-phase={view.phase}>
@@ -35,6 +44,10 @@ export function GroupBar({ room, onLeave, onSaveAs }: { room: GroupSession; onLe
         ))}
       </span>
       <span className="group-bar-note">{t(PHASE_KEY[view.phase])}</span>
+      <button className="btn small" onClick={() => setChatOpen((o) => !o)} aria-pressed={chatOpen} data-testid="group-chat-toggle">
+        {t("group.chat")}
+        {unread > 0 && <span className="group-chat-badge" data-testid="group-chat-badge">{unread}</span>}
+      </button>
       {ended && (
         <button className="btn small" onClick={onSaveAs}>
           {t("menu.saveAs")}
@@ -43,6 +56,7 @@ export function GroupBar({ room, onLeave, onSaveAs }: { room: GroupSession; onLe
       <button className="btn small" onClick={onLeave} data-testid="group-leave">
         {t("group.leave")}
       </button>
+      {chatOpen && <GroupChat room={room} lines={lines} />}
     </div>
   );
 }
