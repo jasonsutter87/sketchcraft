@@ -3359,7 +3359,7 @@ export default {
   "group.name": "Nama Anda",
   "group.color": "Warna Anda",
   "group.server": "Server",
-  "group.serverHelp": "Semua orang memakai alamat server yang sama. Jalankan server partyparrot Anda sendiri (lihat catatan perubahan); gunakan wss:// lewat internet.",
+  "group.serverHelp": "Semua orang di satu ruang memakai server yang sama. Biarkan apa adanya untuk memakai server gratis SketchCraft. Jika Anda punya server sendiri, isi alamat wss://-nya di sini.",
   "group.joinWarn": "Bergabung akan mengganti model di jendela ini dengan model ruang.",
   "group.go.create": "Buat ruang",
   "group.go.join": "Gabung ke ruang",

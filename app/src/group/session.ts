@@ -96,7 +96,8 @@ export interface SessionOptions {
 export const CONNECT_TIMEOUT_MS = 8000;
 export const FLUSH_MS = 80;
 export const HEAD_MS = 3000;
-export const CURSOR_MS = 100;
+/** At most 5 cursor sends a second (and none while it is still): each message counts against the free relay's daily quota. */
+export const CURSOR_MS = 200;
 export const FORWARD_TIMEOUT_MS = 15000;
 export const MAX_PENDING_FORWARDS = 50;
 /** a guest may have this many commands waiting at the host */
@@ -107,6 +108,8 @@ export const LOAD_SILENCE_MS = 20000;
 /** a copy that has to ask for the model more than this many times in this long leaves the room */
 export const MAX_RESYNCS = 5;
 export const RESYNC_WINDOW_MS = 60_000;
+/** partyparrot's close code for a room at its size cap (the free relay is set to MAX_BUILDERS). */
+export const CLOSE_ROOM_FULL = 4001;
 export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000];
 
 const ALL = SERVER_SENTINEL;
@@ -253,10 +256,10 @@ export class GroupSession {
     this.socket = socket;
     socket.onopen = () => this.sendRaw(envelope(this.clock, "hello", this.roomId, this.me.userId, { userId: this.me.userId, displayName: this.me.name, color: this.me.color, clientVersion: CLIENT_VERSION }, 0));
     socket.onerror = () => {};
-    socket.onclose = () => {
+    socket.onclose = (ev) => {
       if (this.socket !== socket) return;
       this.socket = null;
-      if (!welcomed) return bad("unreachable");
+      if (!welcomed) return bad(ev?.code === CLOSE_ROOM_FULL ? "full" : "unreachable");
       if (!this.left) this.dropped();
     };
     socket.onmessage = (ev) => {

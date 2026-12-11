@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { GroupSession, RoomError, FORWARD_TIMEOUT_MS, type Deps, type ReplyLike, type SocketLike } from "../src/group/session";
+import { CLOSE_ROOM_FULL, GroupSession, RoomError, FORWARD_TIMEOUT_MS, type Deps, type ReplyLike, type SocketLike } from "../src/group/session";
 import { MAX_BUILDERS, roomIdFor } from "../src/group/code";
 import { Clock, MAX_ROOM_NAME, envelope, newUlid, nudge, type Cmd } from "../src/group/wire";
 import { decide } from "../src/group/filter";
@@ -117,7 +117,7 @@ interface Member {
 }
 
 let time: Time, server: FakeServer, roomId: string;
-const CODE = "ABC234";
+const CODE = "ABCD2345";
 
 function member(name: string, role: "host" | "guest", roomName = "Test room"): Member {
   const e = new Engine();
@@ -232,6 +232,18 @@ describe("making and joining a room", () => {
     const err = await done;
     expect(err).toBeInstanceOf(RoomError);
     expect(err.reason).toBe("no-room");
+  });
+
+  it("says the room is full when the server closes the door for that reason, instead of calling it unreachable", async () => {
+    server.open = () => {
+      const s = new FakeSocket(server, roomId);
+      queueMicrotask(() => s.onclose?.({ code: CLOSE_ROOM_FULL }));
+      return s;
+    };
+    const g = member("G", "guest");
+    const done = g.s.connect().catch((e) => e);
+    await time.step();
+    expect((await done).reason).toBe("full");
   });
 
   it("gives up when the server never answers", async () => {

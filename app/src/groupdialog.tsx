@@ -1,4 +1,4 @@
-// File > Build with friends…: make a room (a six-letter code to share) or join one, and the server the room is on.
+// File > Build with friends…: make a room (an eight-character code to share) or join one, and the server the room is on.
 import { useState, type CSSProperties } from "react";
 import { useLocale } from "./locale";
 import { Sheet, SheetHead } from "./sheet";

@@ -1,10 +1,11 @@
 // Build with friends: the room code. Six letters and digits, none that read as another (no 0, O, 1, I or L), so
-// "ABC234" can be said over the phone. The code alone finds the room: the room's address on the partyparrot server is
+// "ABCD2345" can be said over the phone. The code alone finds the room: the room's address on the partyparrot server is
 // worked out from it (`roomIdFor`), so nobody types an address, and the server never needs to know a room by name.
 
 /** Crockford-style: the digits and letters that can't be mistaken for each other. */
 export const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-export const CODE_LENGTH = 6;
+/** Eight of 31 characters: about 40 bits, so codes can't be guessed on a public server (it also limits connects per IP). */
+export const CODE_LENGTH = 8;
 /** The most people in one room, the host included. */
 export const MAX_BUILDERS = 6;
 

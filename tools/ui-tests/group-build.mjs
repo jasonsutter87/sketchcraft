@@ -20,7 +20,9 @@ const PARROT_DIR =
   '';
 const PARROT_PORT = Number(process.env.GROUP_PARROT_PORT ?? 8788);
 const PAGE_PORT = Number(process.env.GROUP_PAGE_PORT ?? 8094);
-const SERVER = `ws://127.0.0.1:${PARROT_PORT}`;
+// GROUP_SERVER runs the rooms on a server that is already up (e.g. the free relay, wss://…) instead of a local partyparrot
+const REMOTE_SERVER = process.env.GROUP_SERVER ?? '';
+const SERVER = REMOTE_SERVER || `ws://127.0.0.1:${PARROT_PORT}`;
 const PAGE = `http://127.0.0.1:${PAGE_PORT}/`;
 const ENGINE_FILE = path.join(ROOT, 'app/public/engine/sketchcraft_web.wasm');
 const SHOTS = process.env.GROUP_SHOTS;
@@ -40,7 +42,7 @@ const until = async (fn, ms = 15000) => {
   return false;
 };
 
-if (!PARROT_DIR || spawnSync('bun', ['--version']).status !== 0 || !fs.existsSync(ENGINE_FILE)) {
+if ((!PARROT_DIR && !REMOTE_SERVER) || spawnSync('bun', ['--version']).status !== 0 || !fs.existsSync(ENGINE_FILE)) {
   console.log(`skip: needs partyparrot (set PARTYPARROT_DIR to a checkout), bun and ${path.relative(ROOT, ENGINE_FILE)}`);
   process.exit(0);
 }
@@ -54,12 +56,12 @@ const start = (cmd, args, opts) => {
 };
 const reachable = (url) => fetch(url, { signal: AbortSignal.timeout(800) }).then(() => true, () => false);
 
-start('bun', ['run', 'src/server.ts'], { cwd: PARROT_DIR, env: { ...process.env, PORT: String(PARROT_PORT) } });
+if (!REMOTE_SERVER) start('bun', ['run', 'src/server.ts'], { cwd: PARROT_DIR, env: { ...process.env, PORT: String(PARROT_PORT) } });
 start('npx', ['vite', '--host', '127.0.0.1', '--port', String(PAGE_PORT), '--strictPort'], {
   cwd: path.join(ROOT, 'app'),
   env: { ...process.env, VITE_ENGINE: 'wasm', SKETCHCRAFT_DEV_PORT: String(PAGE_PORT), SKETCHCRAFT_DOC: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'group-build-')), 'live.sketchcraft') },
 });
-for (let i = 0; i < 80 && !((await reachable(PAGE)) && (await reachable(`http://127.0.0.1:${PARROT_PORT}/`))); i++) await wait(500);
+for (let i = 0; i < 80 && !((await reachable(PAGE)) && (REMOTE_SERVER || (await reachable(`http://127.0.0.1:${PARROT_PORT}/`)))); i++) await wait(500);
 
 const browser = await launch();
 const problems = [];
@@ -124,7 +126,7 @@ try {
 
   // ---- create and join
   const code = await create(ana, 'Studio');
-  check(/^[A-HJ-KM-NP-Z2-9]{6}$/.test(code), 'the room code is six letters and numbers, without look-alikes', code);
+  check(/^[A-HJ-KM-NP-Z2-9]{8}$/.test(code), 'the room code is eight letters and numbers, without look-alikes', code);
   check(await until(async () => (await ana.p.getByTestId('group-bar-code').innerText()).trim() === code), 'the bar shows the code');
   await join(ben, code, 1);
   check(await until(async () => (await people(ana)) === 2 && (await people(ben)) === 2), 'both see two builders in the bar');

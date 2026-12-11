@@ -3359,7 +3359,7 @@ export default {
   "group.name": "Tên của bạn",
   "group.color": "Màu của bạn",
   "group.server": "Máy chủ",
-  "group.serverHelp": "Mọi người dùng cùng một địa chỉ máy chủ. Hãy chạy máy chủ partyparrot của riêng bạn (xem nhật ký thay đổi); dùng wss:// qua Internet.",
+  "group.serverHelp": "Mọi người trong phòng dùng cùng một máy chủ. Để nguyên để dùng máy chủ miễn phí của SketchCraft. Nếu bạn có máy chủ riêng, hãy nhập địa chỉ wss:// của nó vào đây.",
   "group.joinWarn": "Vào phòng sẽ thay mô hình trong cửa sổ này bằng mô hình của phòng.",
   "group.go.create": "Tạo phòng",
   "group.go.join": "Vào phòng",

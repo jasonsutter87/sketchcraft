@@ -3359,7 +3359,7 @@ export default {
   "group.name": "내 이름",
   "group.color": "내 색상",
   "group.server": "서버",
-  "group.serverHelp": "모두 같은 서버 주소를 사용합니다. 직접 partyparrot 서버를 실행하세요(변경 내역 참고). 인터넷에서는 wss://를 사용하세요.",
+  "group.serverHelp": "방의 모든 사람이 같은 서버를 사용합니다. SketchCraft 무료 서버를 쓰려면 그대로 두세요. 직접 운영하는 서버가 있다면 그 wss:// 주소를 입력하세요.",
   "group.joinWarn": "참가하면 이 창의 모델이 방의 모델로 바뀝니다.",
   "group.go.create": "방 만들기",
   "group.go.join": "방 참가",
