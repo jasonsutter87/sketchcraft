@@ -114,7 +114,7 @@ await p.getByTestId('cb-vis').click();
 check(await until(async () => (await objs()).find((o) => o.id === a)?.hidden !== true), 'and shows it again');
 
 // 6. the attributes under the fields
-check((await p.getByTestId('cb-size').textContent()).includes('×'), 'Size shows the box');
+check(await until(async () => ((await p.getByTestId('cb-size').textContent()) ?? '').includes('×')), 'Size shows the box');
 await p.getByTestId('cb-locked').click();
 check(await until(async () => (await objs()).find((o) => o.id === a)?.locked === true), 'the Locked switch locks the group');
 await p.getByTestId('cb-locked').click();

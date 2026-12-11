@@ -151,10 +151,15 @@ const unfold = async (o = {}) => {
   return { text, rows };
 };
 /** click a point on a group to select it */
+// (a click while the view still settles after a sample was built can land on nothing: it is tried again from where
+// the point is now, a few times, and a miss after that fails the check that follows)
 const clickGroup = async (pt) => {
-  const [x, y] = await screen(pt);
-  await p.mouse.click(x, y);
-  await until(async () => (await sel()).groups.length === 1);
+  for (let tries = 0; tries < 4; tries++) {
+    const [x, y] = await screen(pt);
+    await p.mouse.click(x, y);
+    if (await until(async () => (await sel()).groups.length === 1, 3000)) return;
+    await wait(500);
+  }
 };
 const undo = async (cond) => {
   await p.keyboard.press('ControlOrMeta+z');
