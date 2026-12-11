@@ -9,7 +9,7 @@
 // It makes a scratch folder (SKETCHCRAFT_SCRATCH, else a new one under the system temp folder), points HOME,
 // XDG_CACHE_HOME and SKETCHCRAFT_DOC into it, starts `sketchcraft bridge` and `vite` on SKETCHCRAFT_DEV_PORT /
 // VITE_BRIDGE_PORT (default 5501 / 5502) with a per-run bridge token, runs each suite as its own process with a
-// timeout, and stops everything it started. Your real ~/Documents/SketchCraft is never touched.
+// timeout (each with its own empty Plugins folder), and stops everything it started. Your real ~/Documents/SketchCraft is never touched.
 // A watchdog stops the run if what it started grows past SKETCHCRAFT_RSS_MB (default 3072) of memory.
 // Needs: `cargo build --release -p sketchcraft-core` and `npm ci` in app/ (and Playwright, see tools/demos/lib.mjs).
 import { spawn, execFileSync } from 'node:child_process';
@@ -247,7 +247,11 @@ if (!((await up(BR)) && (await up(PG)))) {
 }
 
 const results = [];
+// the Plugins folder sits beside the model (tools/demos/lib.mjs installDownload): every suite starts with it empty, so what
+// a suite sees (and what the visual references show) never depends on the plugins an earlier suite in the shard installed
+const pluginsDir = path.join(path.dirname(env.SKETCHCRAFT_DOC), 'Plugins');
 for (const [name, file, secs] of chosen) {
+  fs.rmSync(pluginsDir, { recursive: true, force: true });
   const t0 = Date.now();
   console.log(`\n=== ${name} ===`);
   nowSuite = name;

@@ -104,13 +104,16 @@ const tip = (await section.locator('.tile.comp', { hasText: 'Soccer ball' }).fir
 check(/Soccer ball, 0\.22 × 0\.22 × 0\.22 m: 12 pentagons and 20 hexagons/.test(tip), `a tooltip gives size and purpose (${tip.slice(0, 80)})`);
 await section.scrollIntoViewIfNeeded();
 await wait(2500); // thumbnails arrive one at a time
+await p.waitForFunction(() => document.querySelectorAll('details.texset img.thumb').length === 6, null, { timeout: 15000 }).catch(() => {});
 check((await section.locator('img.thumb').count()) === 6, 'every tile has a thumbnail picture');
 
 await p.locator('.lib-search[placeholder="Search components"]').fill('ball');
 await wait(300);
+await p.waitForFunction(() => document.querySelectorAll('details.texset .tile.comp').length === 1).catch(() => {});
 check((await section.locator('.tile.comp').count()) === 1, 'searching "ball" leaves one tile');
 await p.locator('.lib-search[placeholder="Search components"]').fill('texturing');
 await wait(300);
+await p.waitForFunction(() => document.querySelectorAll('details.texset .tile.comp').length === 6).catch(() => {});
 check((await section.locator('.tile.comp').count()) === 6, 'searching the collection name shows all six');
 await p.locator('.lib-search[placeholder="Search components"]').fill('');
 await wait(300);
@@ -125,6 +128,7 @@ for (const [tile, comp] of Object.entries(expected)) {
   await openSection();
   await section.locator('.tile.comp', { hasText: tile }).first().locator('.tile-hit').click();
   await wait(300);
+  await p.locator('.mode-pill', { hasText: `Placing ${tile}` }).waitFor({ timeout: 5000 }).catch(() => {});
   check((await p.locator('.mode-pill').innerText().catch(() => '')).includes(`Placing ${tile}`), `${tile}: the tile starts placing`);
   await click([2.5, 2.0, 0]);
   let s = await until((st) => st.instances.length === 1);

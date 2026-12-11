@@ -13,6 +13,13 @@ import { launch, PAGE } from '../demos/lib.mjs';
 const shots = process.env.SHOT_DIR ?? fs.mkdtempSync(path.join(os.tmpdir(), 'sc-rows-'));
 fs.mkdirSync(shots, { recursive: true });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms = 6000) => {
+  for (let t = 0; t < ms; t += 150) {
+    if (await fn()) return true;
+    await wait(150);
+  }
+  return false;
+};
 let failed = 0;
 const check = (ok, what, more = '') => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${more ? ` (${more})` : ''}`);
@@ -70,7 +77,7 @@ for (const [layout, grow] of [['floating', 'up'], ['classic', 'down']]) {
   await p.mouse.move(x, y + dir * 25, { steps: 4 });
   await p.mouse.move(x, y + dir * 45, { steps: 4 });
   await p.mouse.up();
-  await wait(250);
+  await until(async () => (await state(p)).rows === 2);
   const s1 = await state(p);
   check(s1.rows === 2 && s1.tools > s0.tools, `${layout}: dragging the edge one row's height gives two rows and more tools`, `${s0.rows}/${s0.tools} -> ${s1.rows}/${s1.tools}`);
   check(grow === 'up' ? Math.abs(s1.bottom - s0.bottom) < 2 : Math.abs(s1.top - s0.top) < 2, `${layout}: the bar grows ${grow}, its other edge stays`);
@@ -83,7 +90,7 @@ for (const [layout, grow] of [['floating', 'up'], ['classic', 'down']]) {
   check(gripFree, `${layout}: after growing, the bar's edge is not covered by another panel (the Shape strip)`);
   // dispatched, so the rest of the checks still run when something sits over the edge
   await p.locator('.toolbar-grip').dispatchEvent('dblclick');
-  await wait(250);
+  await until(async () => (await state(p)).more === '');
   const s2 = await state(p);
   check(s2.more === '' && s2.rows >= 2, `${layout}: a double-click shows every tool`, `${s2.rows} rows, ${s2.tools} tools`);
   check(s2.w <= 1180, `${layout}: the rows fit the window`, `${Math.round(s2.w)}`);
@@ -104,7 +111,7 @@ for (const [layout, grow] of [['floating', 'up'], ['classic', 'down']]) {
   const s3 = await state(p);
   check(s3.rows === s2.rows && s3.more === '', `${layout}: the rows are kept after a reload`, `${s3.rows}`);
   await p.locator('.toolbar-grip').dblclick();
-  await wait(250);
+  await until(async () => (await state(p)).rows === 1);
   const s4 = await state(p);
   check(s4.rows === 1 && s4.more !== '', `${layout}: a double-click again goes back to one row`, `${s4.rows}, ${s4.more}`);
   await ctx.close();

@@ -74,7 +74,9 @@ await story('a locked tag freezes what is on it and shows red when picked', asyn
   const wall = s.groups.find((g) => g.tag === 'Walls');
   const r = await X({ cmd: 'move', ids: [wall.id], by: [0, 3, 0] });
   check(r.ok === false && /locked/.test(r.error ?? ''), `moving it is refused (${r.error})`);
-  check((await tagList.locator(':scope > li', { hasText: 'Walls' }).locator('.tag-lock[aria-pressed=true]').count()) === 1, 'and its lock shows as on');
+  const lockOn = tagList.locator(':scope > li', { hasText: 'Walls' }).locator('.tag-lock[aria-pressed=true]');
+  await lockOn.waitFor({ timeout: 5000 }).catch(() => {});
+  check((await lockOn.count()) === 1, 'and its lock shows as on');
   await key('Escape');
   await p.locator('.orow:visible', { hasText: 'Walls part' }).first().click();
   await wait(300);

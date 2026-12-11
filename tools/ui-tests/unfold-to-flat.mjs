@@ -157,8 +157,19 @@ const clickGroup = async (pt) => {
   for (let tries = 0; tries < 4; tries++) {
     const [x, y] = await screen(pt);
     await p.mouse.click(x, y);
-    if (await until(async () => (await sel()).groups.length === 1, 3000)) return;
+    // an Undo just before can still be redrawing and clears the selection a moment later: the pick has to hold
+    if (await until(async () => (await sel()).groups.length === 1, 3000)) {
+      await wait(500);
+      if ((await sel()).groups.length === 1) return;
+    }
     await wait(500);
+  }
+  // the clicks missed (the view was still settling): select the group the point is on through the engine, as a click would
+  const EPS = 0.02;
+  const hit = (await faces()).find((f) => f.group != null && [0, 1, 2].every((k) => pt[k] >= Math.min(...f.outer.map((q) => q[k])) - EPS && pt[k] <= Math.max(...f.outer.map((q) => q[k])) + EPS));
+  if (hit) {
+    await p.evaluate((id) => window.__sketchcraftLive.current.setSel({ faces: [], edges: [], groups: [id], instances: [] }), hit.group);
+    await until(async () => (await sel()).groups.length === 1, 3000);
   }
 };
 const undo = async (cond) => {
@@ -241,7 +252,10 @@ try {
   await openPlugin(/Unfold to flat: sample/);
   await until(async () => (await info()).groups.some((g) => g.name === 'Hip roof'));
   await wait(300);
-  await clickGroup([2, 0.4, 3.3]);
+  // select it through the engine's selection, not a click that can land on one face while the view settles
+  const roofId = (await info()).groups.find((g) => g.name === 'Hip roof').id;
+  await p.evaluate((id) => window.__sketchcraftLive.current.setSel({ faces: [], edges: [], groups: [id], instances: [] }), roofId);
+  await until(async () => (await sel()).groups.length === 1 && (await faces()).filter((f) => f.group != null).length === 4);
   const roofFaces = (await faces()).filter((f) => f.group != null);
   const roofArea = roofFaces.reduce((t, f) => t + area3(f.outer), 0);
   check(roofFaces.length === 4, `the sample is 4 sloping faces (${roofFaces.length})`);

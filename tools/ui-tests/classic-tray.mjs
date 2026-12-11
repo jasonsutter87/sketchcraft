@@ -17,6 +17,13 @@ if (!process.env.SKETCHCRAFT_DOC) {
 const shots = process.env.SHOT_DIR ?? fs.mkdtempSync(path.join(os.tmpdir(), 'sc-shots-'));
 fs.mkdirSync(shots, { recursive: true });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms = 6000) => {
+  for (let t = 0; t < ms; t += 150) {
+    if (await fn()) return true;
+    await wait(150);
+  }
+  return false;
+};
 let failed = 0;
 const check = (ok, what) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`);
@@ -80,15 +87,15 @@ const head = (p, name) => p.locator('.tray .tray-head', { hasText: name }).first
   await head(p, 'Tags').click();
   await head(p, 'Entity Info').click();
   await wait(200);
-  check((await p.locator('.tray-panel[data-panel="styles"] select').count()) >= 3, 'Styles holds the style controls');
-  check((await p.locator('.tray-panel[data-panel="tags"] .tags').count()) === 1, 'Tags holds the tag list');
+  check(await until(async () => (await p.locator('.tray-panel[data-panel="styles"] select').count()) >= 3), 'Styles holds the style controls');
+  check(await until(async () => (await p.locator('.tray-panel[data-panel="tags"] .tags').count()) === 1), 'Tags holds the tag list');
   check(!(await expanded('Entity Info')) && (await p.locator('.tray-panel[data-panel="entity"] .tray-body').count()) === 0, 'a closed panel hides its body');
   await head(p, 'Scenes').click();
   await head(p, 'Environments').click();
   await head(p, 'Components').click();
   await wait(200);
-  check((await p.locator('.tray-panel[data-panel="scenes"] input[placeholder="Name this view"]').count()) === 1, 'Scenes holds the views panel');
-  check((await p.locator('.tray-panel[data-panel="environments"] button').count()) > 0, 'Environments holds the environments');
+  check(await until(async () => (await p.locator('.tray-panel[data-panel="scenes"] input[placeholder="Name this view"]').count()) === 1), 'Scenes holds the views panel');
+  check(await until(async () => (await p.locator('.tray-panel[data-panel="environments"] button').count()) > 0), 'Environments holds the environments');
   check((await p.locator('.tray-panel[data-panel="components"] .tray-body').innerText()).length > 0, 'Components holds the library');
   await p.screenshot({ path: path.join(shots, 'tray-open.png') });
 
@@ -96,7 +103,7 @@ const head = (p, name) => p.locator('.tray .tray-head', { hasText: name }).first
   await p.reload();
   await p.waitForSelector('.viewport canvas');
   await wait(700);
-  check((await expanded('Styles')) && (await expanded('Tags')) && !(await expanded('Entity Info')) && (await expanded('Materials')), 'open and closed panels are remembered after a reload');
+  check(await until(async () => (await expanded('Styles')) && (await expanded('Tags')) && !(await expanded('Entity Info')) && (await expanded('Materials'))), 'open and closed panels are remembered after a reload');
   check(JSON.parse(await p.evaluate(() => localStorage.getItem('sketchcraft.trayOpen'))).styles === true, 'saved in settings');
 
   // Entity Info shows the selection
@@ -118,7 +125,7 @@ const head = (p, name) => p.locator('.tray .tray-head', { hasText: name }).first
   await wait(300);
   await p.locator('.tray-panel[data-panel="outliner"] .orow', { hasText: 'Pebble' }).first().click();
   await wait(400);
-  check((await p.locator('.tray-panel[data-panel="entity"] .tray-empty').count()) === 0 && (await p.locator('.tray-panel[data-panel="entity"] .section').count()) > 0, 'Entity Info fills in once something is selected');
+  check(await until(async () => (await p.locator('.tray-panel[data-panel="entity"] .tray-empty').count()) === 0 && (await p.locator('.tray-panel[data-panel="entity"] .section').count()) > 0), 'Entity Info fills in once something is selected');
   await p.screenshot({ path: path.join(shots, 'tray-selected.png') });
   await ctx.close();
 }
@@ -143,7 +150,7 @@ const head = (p, name) => p.locator('.tray .tray-head', { hasText: name }).first
   await box.waitFor();
   await box.check();
   await wait(300);
-  check((await p.locator('.tray').count()) === 1, 'the Themes window turns the tray on');
+  check(await until(async () => (await p.locator('.tray').count()) === 1), 'the Themes window turns the tray on');
   await ctx.close();
 }
 
