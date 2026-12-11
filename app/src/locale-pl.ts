@@ -155,6 +155,8 @@ export default {
   "settings.theme": "Motyw",
   "settings.uiSize": "Rozmiar interfejsu",
   "settings.uiSizeTip": "Mniejszy zostawia więcej miejsca na model na ekranie telefonu",
+  "settings.inWindowMenus": "Menu w oknie",
+  "settings.inWindowMenusTip": "Pokazuje pasek menu także w oknie, obok paska menu systemu",
   "settings.selection": "Zaznaczenie",
   "settings.selectionNote": "Wygląd zaznaczonych ścian i krawędzi, w każdym modelu.",
   "settings.selColor": "Kolor",

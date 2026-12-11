@@ -155,6 +155,8 @@ export default {
   "settings.theme": "ธีม",
   "settings.uiSize": "ขนาดส่วนติดต่อ",
   "settings.uiSizeTip": "เล็กลงเพื่อให้เห็นโมเดลได้มากขึ้นบนหน้าจอโทรศัพท์",
+  "settings.inWindowMenus": "เมนูในหน้าต่าง",
+  "settings.inWindowMenusTip": "แสดงแถบเมนูในหน้าต่างด้วย นอกเหนือจากแถบเมนูของระบบ",
   "settings.selection": "การเลือก",
   "settings.selectionNote": "ลักษณะของหน้าและขอบที่เลือก ในทุกโมเดล",
   "settings.selColor": "สี",

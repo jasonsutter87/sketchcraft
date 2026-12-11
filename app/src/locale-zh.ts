@@ -155,6 +155,8 @@ export default {
   "settings.theme": "主题",
   "settings.uiSize": "界面大小",
   "settings.uiSizeTip": "调小后，手机屏幕上能显示更多模型",
+  "settings.inWindowMenus": "窗口内的菜单",
+  "settings.inWindowMenusTip": "除系统菜单栏外，也在窗口内显示菜单栏",
   "settings.selection": "选择",
   "settings.selectionNote": "所有模型中所选面和边的外观。",
   "settings.selColor": "颜色",

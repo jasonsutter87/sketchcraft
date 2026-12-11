@@ -57,7 +57,7 @@ $status: 33px;
     }
   }
 
-  /* the desktop app on a Mac: the menus are in the system bar and the window buttons sit here */
+  /* the desktop app on a Mac: the window buttons sit here (the menus are in the system bar, unless Settings asks for them here too) */
   .su-top.native .su-title {
     padding-left: 84px;
   }

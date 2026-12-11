@@ -155,6 +155,8 @@ export default {
   "settings.theme": "Tema",
   "settings.uiSize": "Ukuran antarmuka",
   "settings.uiSizeTip": "Lebih kecil memberi ruang lebih untuk model di layar ponsel",
+  "settings.inWindowMenus": "Menu di jendela",
+  "settings.inWindowMenusTip": "Tampilkan bilah menu di dalam jendela selain bilah menu sistem",
   "settings.selection": "Pilihan",
   "settings.selectionNote": "Tampilan muka dan tepi yang dipilih, di setiap model.",
   "settings.selColor": "Warna",

@@ -86,6 +86,7 @@ import { useLook } from "./uselook";
 import { CommandPalette, type Command } from "./palette";
 import { TOOL_INFO, WORKSPACES, oneSidebar } from "./workspace";
 import { RAIL_ICONS, WebRail } from "./webrail";
+import { usesSystemMenuBar, useInWindowMenus } from "./menubarpref";
 import { hasNativeMenus, useNativeMenus } from "./nativemenu";
 import { useLayout } from "./paper/uselayout";
 import { PagesPanel } from "./paper/PagesPanel";
@@ -1604,7 +1605,8 @@ function ModelingApp() {
     ...plugins.problems.map((p) => ({ key: `x${p.id}`, label: `${p.id}: ${p.error}`, title: p.error, disabled: true, run: () => {} })),
   ];
   // Desktop on a Mac: the menus go to the system menu bar
-  const nativeMenus = layout === "desktop" && hasNativeMenus();
+  const inWindowMenus = useInWindowMenus();
+  const nativeMenus = usesSystemMenuBar(hasNativeMenus(), inWindowMenus);
   useNativeMenus(nativeMenus, menusFor(wsId), menuActions, pluginEntries, tr);
 
   const learnCtx = useLearnCtx(scene, wsId, section, !!styles.byTag, { theme: skin.id, layout, pluginRuns, figure });
@@ -2136,7 +2138,7 @@ function ModelingApp() {
   return (
     <div className={`app ${inLayout ? "ws-layout" : ""} ${showSide ? "" : "no-left"} ${(ws.showRight || trayLeft) && !merged ? "" : "no-right"} ${trayLeft ? "tray-on" : ""} ${ws.dock === "left" ? "dock-left" : ws.dock === "classic" ? "dock-classic" : ""} ${merged ? "panels-right" : ""} ${layout === "web" ? "web-layout" : ""} ${layout === "desktop" ? "desktop-layout" : ""}`} style={panelW.style}>
       {layout === "desktop" ? (
-        <header className={`su-top${nativeMenus ? " native" : ""}`}>
+        <header className={`su-top${hasNativeMenus() ? " native" : ""}`}>
           <div className="su-title" data-tauri-drag-region>
             <Logo />
             {docName} - SketchCraft
@@ -2154,7 +2156,7 @@ function ModelingApp() {
             <Logo />
             <span className="brand-name">SketchCraft</span>
             <span className="sep">/</span>
-            <MenuBar menus={menusFor(wsId)} actions={menuActions} plugins={pluginEntries} onOpenPlugins={() => void loadPlugins().then(setPlugins, () => {})} />
+            {!nativeMenus && <MenuBar menus={menusFor(wsId)} actions={menuActions} plugins={pluginEntries} onOpenPlugins={() => void loadPlugins().then(setPlugins, () => {})} />}
             <span className="doc">{docName}</span>
             {linkStatus.on && (
               <button className="linklive" data-state={linkStatus.error ? "error" : linkStatus.busy ? "busy" : "ok"} onClick={() => setShowLiveLink(true)} title={`${baseName(linkStatus.path ?? "")}: ${linkLine(linkStatus, tr, clock)}`}>

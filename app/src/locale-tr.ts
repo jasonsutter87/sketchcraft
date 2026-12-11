@@ -155,6 +155,8 @@ export default {
   "settings.theme": "Tema",
   "settings.uiSize": "Arayüz boyutu",
   "settings.uiSizeTip": "Küçük boyut, telefon ekranında modele daha çok yer bırakır",
+  "settings.inWindowMenus": "Pencerede menüler",
+  "settings.inWindowMenusTip": "Menü çubuğunu sistem menü çubuğunun yanında pencerede de gösterir",
   "settings.selection": "Seçim",
   "settings.selectionNote": "Seçili yüzlerin ve kenarların görünümü, her modelde.",
   "settings.selColor": "Renk",
