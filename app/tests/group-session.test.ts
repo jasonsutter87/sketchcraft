@@ -3,6 +3,7 @@ import { CLOSE_ROOM_FULL, GroupSession, RoomError, FORWARD_TIMEOUT_MS, type Deps
 import { MAX_BUILDERS, roomIdFor } from "../src/group/code";
 import { Clock, MAX_ROOM_NAME, envelope, newUlid, nudge, type Cmd } from "../src/group/wire";
 import { decide } from "../src/group/filter";
+import { CHAT_BURST, CHAT_REFILL_MS, MAX_CHAT_CHARS } from "../src/group/chat";
 import { packSnapshot } from "../src/group/snapshot";
 
 // ---- a small stand-in for partyparrot: rooms, welcome, presence, relay of nudges and cursors (not the sender), as its spec says ----
@@ -11,6 +12,8 @@ class FakeServer {
   /** a nudge for which this says true is dropped on the way (the server's silent rate limit) */
   drop: ((prop: string, from: string) => boolean) | null = null;
   seen: { from: string; prop: string }[] = [];
+  /** what the server keeps of the room's chat, as partyparrot does (the last 100) */
+  chat = new Map<string, { id: string; from: string; text: string; t: [number, string] }[]>();
   open(url: string): FakeSocket {
     const s = new FakeSocket(this, url.split("/p/")[1]);
     queueMicrotask(() => s.onopen?.());
@@ -28,14 +31,15 @@ class FakeServer {
       s.userId = m.payload.userId;
       const others = [...room.values()].map((u) => ({ userId: u.socket.userId, displayName: u.name, color: u.color, idle: false }));
       room.set(s.userId, { name: m.payload.displayName, color: m.payload.color, socket: s });
-      this.send(s, "welcome", "0".repeat(26), { self: { userId: s.userId, displayName: m.payload.displayName, color: m.payload.color }, users: others, locks: [], chat: [] });
+      this.send(s, "welcome", "0".repeat(26), { self: { userId: s.userId, displayName: m.payload.displayName, color: m.payload.color }, users: others, locks: [], chat: this.chat.get(s.room) ?? [] });
       for (const [id, u] of room) if (id !== s.userId) this.send(u.socket, "presence", "0".repeat(26), { userId: s.userId, displayName: m.payload.displayName, color: m.payload.color, idle: false, joined: true });
       return;
     }
     if (m.type === "bye") return this.leave(s);
     if (m.type === "nudge") this.seen.push({ from: s.userId, prop: m.payload.prop });
     if (m.type === "nudge" && this.drop?.(m.payload.prop, s.userId)) return;
-    if (m.type === "nudge" || m.type === "cursor") for (const [id, u] of room) if (id !== s.userId) this.send(u.socket, m.type, s.userId, m.payload);
+    if (m.type === "chat") this.chat.set(s.room, [...(this.chat.get(s.room) ?? []), { id: m.id, from: s.userId, text: m.payload.text, t: m.t }].slice(-100));
+    if (m.type === "nudge" || m.type === "cursor" || m.type === "chat") for (const [id, u] of room) if (id !== s.userId) this.send(u.socket, m.type, s.userId, m.payload);
   }
   leave(s: FakeSocket) {
     const room = this.rooms.get(s.room);
@@ -561,7 +565,81 @@ describe("people leaving", () => {
   });
 });
 
+describe("chat", () => {
+  it("shows a line to the others, with who said it, and to the sender at once", async () => {
+    const { host, ana } = await start();
+    expect(ana.s.say("  hello   there ")).toBe(true);
+    await time.step(100);
+    for (const m of [host, ana]) expect(m.s.chatLines().map((l) => [l.name, l.text])).toEqual([["Ana", "hello there"]]);
+    expect(host.s.chatLines()[0].color).toBe("#3D8AFF");
+  });
+
+  it("cleans a line to text, cuts it to the cap and drops an empty one", async () => {
+    const { host, ana } = await start();
+    expect(ana.s.say("   ")).toBe(false);
+    expect(ana.s.say("a\u202eb\nc\u200b")).toBe(true);
+    await time.step(2000);
+    expect(ana.s.say("x".repeat(MAX_CHAT_CHARS + 50))).toBe(true);
+    await time.step(100);
+    expect(host.s.chatLines().map((l) => l.text)).toEqual(["ab c", "x".repeat(MAX_CHAT_CHARS)]);
+  });
+
+  it("does not take a line from someone who sends too fast, nor send too fast itself", async () => {
+    const { host, ana } = await start();
+    const hostSocket = server.rooms.get(roomId)!.get(host.s.selfId)!.socket;
+    for (let i = 0; i < CHAT_BURST + 6; i++) server.send(hostSocket, "chat", ana.s.selfId, { text: `line ${i}` });
+    await time.step(100);
+    expect(host.s.chatLines()).toHaveLength(CHAT_BURST);
+    const sent = Array.from({ length: CHAT_BURST + 3 }, (_, i) => host.s.say(`mine ${i}`)).filter(Boolean);
+    expect(sent).toHaveLength(CHAT_BURST);
+    await time.step(CHAT_REFILL_MS + 100);
+    expect(host.s.say("later")).toBe(true);
+  });
+
+  it("ignores a line from someone who is not in the room, and the server's own", async () => {
+    const { host } = await start();
+    const hostSocket = server.rooms.get(roomId)!.get(host.s.selfId)!.socket;
+    server.send(hostSocket, "chat", newUlid(), { text: "i am nobody" });
+    server.send(hostSocket, "chat", "0".repeat(26), { text: "i am the server" });
+    await time.step(100);
+    expect(host.s.chatLines()).toEqual([]);
+  });
+
+  it("gives a joiner the chat so far", async () => {
+    const { host, ana } = await start();
+    host.s.say("first");
+    await time.step(100);
+    ana.s.say("second");
+    await time.step(100);
+    const late = member("Cam", "guest");
+    await Promise.all([late.s.connect(), time.step()]);
+    expect(late.s.chatLines().map((l) => [l.name, l.text])).toEqual([["Host", "first"], ["Ana", "second"]]);
+  });
+
+  it("does not say anything once it has left the room", async () => {
+    const { ana } = await start();
+    ana.s.leave();
+    expect(ana.s.say("hello?")).toBe(false);
+  });
+});
+
+describe("a guest's reply to a request", () => {
+  it("carries the host's sequence number, so a peer can say where its command landed", async () => {
+    const { host, ana } = await start();
+    await run(host, { cmd: "rect" });
+    const r = await answered(run(ana, { cmd: "rect" }));
+    expect(r).toMatchObject({ ok: true, seq: 2 });
+  });
+});
+
 describe("presence", () => {
+  it("carries a few words beside a cursor, cleaned", async () => {
+    const { host, ana } = await start();
+    ana.s.setCursor([1, 2, 3], null, "about to\u202e draw");
+    await time.step(200);
+    expect(host.s.remotes().find((x) => x.person.name === "Ana")!.cursor?.label).toBe("about to draw");
+  });
+
   it("shows where the others are and what they have selected", async () => {
     const { host, ana } = await start();
     ana.s.setCursor([1.5, -2, 3], { faces: [4], edges: [], groups: [], instances: [2] });

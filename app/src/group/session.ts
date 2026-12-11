@@ -8,11 +8,12 @@
 //          order. A copy that misses one asks for the whole model again (`need`).
 //
 // The engine, the socket and the clock are handed in (`Deps`), so tests drive the whole thing with fakes.
+import { ChatLimiter, historyLine, MAX_CHAT_LINES, parseChatText, type ChatLine } from "./chat";
 import { decide, type Role } from "./filter";
 import { OpBatcher, OpSequencer, type OpFrame } from "./ops";
 import { Outbox, type Priority } from "./outbox";
 import { packSnapshot, Reassembler, SnapshotTooBig, unpackSnapshot } from "./snapshot";
-import { Clock, CLIENT_VERSION, MAX_REPLY_BYTES, MAX_SELECTED, SERVER_SENTINEL, type Prop, cleanName, cleanRoomName, envelope, newUlid, nudge, parseApp, parseCmd, parseCursor, parseEnvelope, parsePerson, selectionPayload, type Answer, type Cmd, type CursorState, type PeerSelection, type Person, type Ulid } from "./wire";
+import { Clock, CLIENT_VERSION, MAX_REPLY_BYTES, MAX_SELECTED, SERVER_SENTINEL, type Prop, cleanCursorLabel, cleanName, cleanRoomName, envelope, newUlid, nudge, parseApp, parseCmd, parseCursor, parseEnvelope, parsePerson, selectionPayload, type Answer, type Cmd, type CursorState, type PeerSelection, type Person, type Ulid } from "./wire";
 import { MAX_BUILDERS } from "./code";
 
 export type Phase = "connecting" | "loading" | "live" | "reconnecting" | "host-left" | "closed";
@@ -143,6 +144,9 @@ export class GroupSession {
   private viewers = new Set<(v: RoomView) => void>();
   private watchers = new Set<(r: Remote[]) => void>();
   private cursors = new Map<Ulid, CursorState>();
+  private chat_: ChatLine[] = [];
+  private chatWatchers = new Set<(l: ChatLine[]) => void>();
+  private readonly chatLimit = new ChatLimiter();
   private remotes_: Remote[] = [];
   private lastCursor = { at: -Infinity, text: "" };
   private cursorWait: (() => void) | null = null;
@@ -196,6 +200,28 @@ export class GroupSession {
   }
   get selfId(): Ulid {
     return this.me.userId;
+  }
+  /** The room's chat, oldest first. */
+  chatLines(): ChatLine[] {
+    return this.chat_;
+  }
+  onChat(cb: (l: ChatLine[]) => void): () => void {
+    this.chatWatchers.add(cb);
+    return () => this.chatWatchers.delete(cb);
+  }
+  /** Say a line to the room. False when it is empty, or this person is sending too fast. The line shows here at once. */
+  say(text: string): boolean {
+    const clean = parseChatText({ text });
+    if (!clean || !this.active || this.phase === "reconnecting" || !this.chatLimit.allow(this.me.userId, this.deps.now())) return false;
+    const env = envelope(this.clock, "chat", this.roomId, this.me.userId, { text: clean });
+    this.sendRaw(env);
+    this.addChat({ id: env.id, from: this.me.userId, name: this.me.name, color: this.me.color, text: clean, at: this.deps.now() });
+    return true;
+  }
+  private addChat(line: ChatLine): void {
+    if (this.chat_.some((l) => l.id === line.id)) return;
+    this.chat_ = [...this.chat_, line].slice(-MAX_CHAT_LINES);
+    for (const cb of this.chatWatchers) cb(this.chat_);
   }
   /** The room is running (the model is the shared one). */
   get active(): boolean {
@@ -298,6 +324,13 @@ export class GroupSession {
     const you: Peer = { ...this.me, host: this.role === "host", you: true };
     const list: Peer[] = others.map((p) => ({ ...p, host: p.userId === this.hostId, you: false }));
     this.people = this.role === "host" ? [you, ...list] : [...list, you];
+    if (!resuming && Array.isArray(payload.chat)) {
+      const who = (id: Ulid) => this.people.find((p) => p.userId === id);
+      for (const entry of payload.chat.slice(-MAX_CHAT_LINES)) {
+        const line = historyLine(entry, who, this.deps.now());
+        if (line) this.addChat(line);
+      }
+    }
     if (!this.running) {
       this.running = true;
       this.stops.push(this.deps.timers.every(() => this.pump(), FLUSH_MS));
@@ -417,6 +450,13 @@ export class GroupSession {
         }
         return;
       }
+      case "chat": {
+        const text = parseChatText(env.payload);
+        const from = this.people.find((p) => p.userId === env.from);
+        // only someone in the room, not this person's own echo, and not faster than a person may type
+        if (text && from && !from.you && this.chatLimit.allow(from.userId, this.deps.now())) this.addChat({ id: env.id, from: from.userId, name: from.name, color: from.color, text, at: this.deps.now() });
+        return;
+      }
       case "nudge": {
         const m = parseApp(env);
         if (m) this.app(env.from, m);
@@ -437,6 +477,7 @@ export class GroupSession {
       this.people = this.people.filter((x) => x.userId !== p.userId);
       this.cursors.delete(p.userId);
       this.queued.delete(p.userId);
+      this.chatLimit.forget(p.userId);
       if (was?.host) return this.end("host-left");
       if (was) this.deps.notify("group.left", false, { name: was.name });
       this.publish();
@@ -666,7 +707,7 @@ export class GroupSession {
       if (!a || a.seq > this.applied) continue;
       this.forwards.delete(rid);
       w.stop();
-      w.done(a.ok ? { ok: true, ...(a.data ?? {}) } : { ok: false, error: a.error || this.deps.t("group.err.refused") });
+      w.done(a.ok ? { ok: true, ...(a.data ?? {}), seq: a.seq } : { ok: false, error: a.error || this.deps.t("group.err.refused") });
     }
   }
 
@@ -713,10 +754,11 @@ export class GroupSession {
 
   // ---- presence: where I am and what I have selected ----
   /** The pointer's place in the model (metres; null: not over it) and what is selected. Sent at most every 100 ms. */
-  setCursor(at: [number, number, number] | null, sel: PeerSelection | null): void {
+  setCursor(at: [number, number, number] | null, sel: PeerSelection | null, label?: string): void {
     if (!this.active || this.phase === "reconnecting") return;
     const list = sel && sel.faces.length + sel.edges.length + sel.groups.length + sel.instances.length <= MAX_SELECTED * 4 ? sel : null;
-    this.nextCursor = at ? { x: at[0], y: at[1], z: at[2], off: false, sel: list } : { x: 0, y: 0, z: 0, off: true, sel: list };
+    const tag = label ? cleanCursorLabel(label) : undefined;
+    this.nextCursor = at ? { x: at[0], y: at[1], z: at[2], off: false, sel: list, ...(tag ? { label: tag } : {}) } : { x: 0, y: 0, z: 0, off: true, sel: list };
     const wait = this.lastCursor.at + CURSOR_MS - this.deps.now();
     if (wait <= 0) return this.sendCursor();
     if (!this.cursorWait) this.cursorWait = this.deps.timers.after(() => ((this.cursorWait = null), this.sendCursor()), wait);
@@ -726,7 +768,7 @@ export class GroupSession {
     const c = this.nextCursor;
     this.nextCursor = undefined;
     if (!c || !this.socket) return;
-    const payload = { x: c.x, y: c.y, z: c.z, ...(c.off ? { off: true } : {}), ...(c.sel ? { sel: selectionPayload(c.sel) } : {}) };
+    const payload = { x: c.x, y: c.y, z: c.z, ...(c.off ? { off: true } : {}), ...(c.sel ? { sel: selectionPayload(c.sel) } : {}), ...(c.label ? { label: c.label } : {}) };
     const text = JSON.stringify(payload);
     if (text === this.lastCursor.text) return;
     this.lastCursor = { at: this.deps.now(), text };
