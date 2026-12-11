@@ -119,7 +119,10 @@ impl W {
     }
 
     fn prims(&mut self, items: &[Prim]) {
-        for p in expanded(items).iter() {
+        // a CAD program wants one line per edge, not the pieces the hidden-line pass cut it into. Only here, in
+        // the writer: PDF and SVG keep each piece (they read its provenance). Page units are paper mm, so the
+        // tolerances hold at any sheet scale; `join_lines` also opens packed `Prim::Lines`.
+        for p in super::join::join_lines(items, super::join::JOIN_OFFSET_MM, super::join::JOIN_GAP_MM).iter() {
             match p {
                 Prim::Path(p) => {
                     let subs = flatten(&p.segs);
@@ -174,7 +177,7 @@ impl W {
                     self.g(7, "Standard");
                     self.g(100, "AcDbText");
                 }
-                // (opened by `expanded`)
+                // (`Lines` are opened by `join_lines`)
                 Prim::Image(_) | Prim::Lines(_) => {}
                 Prim::Group(g) => self.prims(&g.children),
                 Prim::Hatch(h) => {

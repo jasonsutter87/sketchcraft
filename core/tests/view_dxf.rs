@@ -234,3 +234,58 @@ fn coincident_and_cut_edges_come_out_as_one_line_each() {
         );
     }
 }
+
+/// The sheet scale of the drawing sheet below (1:50) and the gabled box's width on that paper.
+const SHEET_SCALE: u32 = 50;
+const SHEET_WIDTH_MM: f64 = 6000.0 / SHEET_SCALE as f64;
+
+/// Where the elevation's lower left corner lands on the A3 page (y up), and the box around the drawing.
+const SHEET_ORIGIN_MM: [f64; 2] = [110.0, 132.0];
+const DRAWING_X_MM: (f64, f64) = (100.0, 240.0);
+const DRAWING_Y_MM: (f64, f64) = (125.0, 230.0);
+
+/// A sheet with the gabled box's front elevation.
+fn elevation_sheet(e: &mut Engine) -> u64 {
+    let s = ok(e, json!({"cmd": "sheet_add", "name": "Front", "paper": "a3"}))["sheet"].as_u64().unwrap();
+    ok(e, json!({"cmd": "viewport_add", "sheet": s, "view": {"type": "elevation", "dir": [0, -1, 0]}, "scale": format!("1:{SHEET_SCALE}"), "rect_mm": [20, 20, 300, 200]}));
+    s
+}
+
+/// The sheet written as `name`, read back.
+fn export_sheet(e: &mut Engine, s: u64, dir: &std::path::Path, name: &str) -> String {
+    let p = dir.join(name);
+    ok(e, json!({"cmd": "export_sheets", "path": p, "pages": [s]}));
+    std::fs::read_to_string(p).unwrap()
+}
+
+#[test]
+fn a_sheets_dxf_joins_an_edges_pieces_but_its_svg_keeps_them() {
+    let dir = scratch("sheet");
+    let mut e = gabled();
+    let s = elevation_sheet(&mut e);
+    let dxf = export_sheet(&mut e, s, &dir, "front.dxf");
+    let all = lines(&pairs(&dxf));
+    // the drawing's lines: the sheet's frame and notes are elsewhere on the page
+    let ls: Vec<_> = all.iter().filter(|(_, a, b)| [a, b].iter().all(|p| (DRAWING_X_MM.0..=DRAWING_X_MM.1).contains(&p[0]) && (DRAWING_Y_MM.0..=DRAWING_Y_MM.1).contains(&p[1]))).collect();
+    // the six edges of the elevation, in paper millimeters: the base, the eaves, the two walls and the two roof slopes
+    let [x0, y0] = SHEET_ORIGIN_MM;
+    let (w, eave, ridge) = (SHEET_WIDTH_MM, 3000.0 / f64::from(SHEET_SCALE), 4500.0 / f64::from(SHEET_SCALE));
+    let want: [([f64; 2], [f64; 2]); 6] = [
+        ([x0, y0], [x0 + w, y0]),
+        ([x0, y0 + eave], [x0 + w, y0 + eave]),
+        ([x0, y0], [x0, y0 + eave]),
+        ([x0 + w, y0], [x0 + w, y0 + eave]),
+        ([x0, y0 + eave], [x0 + w / 2.0, y0 + ridge]),
+        ([x0 + w / 2.0, y0 + ridge], [x0 + w, y0 + eave]),
+    ];
+    assert_eq!(ls.len(), want.len(), "{ls:?}");
+    for (a, b) in want {
+        assert!(
+            ls.iter().any(|(_, p, q)| (near(p[0], a[0]) && near(p[1], a[1]) && near(q[0], b[0]) && near(q[1], b[1])) || (near(p[0], b[0]) && near(p[1], b[1]) && near(q[0], a[0]) && near(q[1], a[1]))),
+            "no line from {a:?} to {b:?} in {ls:?}"
+        );
+    }
+    // the vector pieces stay separate for the other writers: more paths than the DXF has lines
+    let svg = export_sheet(&mut e, s, &dir, "front.svg");
+    assert!(svg.matches("<path").count() > all.len(), "the SVG keeps the hidden-line pass's pieces");
+}
