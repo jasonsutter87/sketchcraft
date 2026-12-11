@@ -118,3 +118,33 @@ body.loaded .tools {
     top: calc(#{$source-bar-height-phone + $viewer-gap} + env(safe-area-inset-top));
   }
 }
+
+// Embedded in another page (an iframe, `#src=<link>&embed=1`): the model fills the frame. The source line stays, small, along the
+// bottom; there is no way to pick another model (the page that framed it chooses), and no credit link over a small picture.
+$embedded-bar-height: 24px;
+
+.embedded {
+  .source-bar {
+    top: auto;
+    bottom: 0;
+    min-height: $embedded-bar-height;
+    padding: 0 $viewer-gap;
+    border-top: 1px solid $viewer-edge;
+    border-bottom: 0;
+    font-size: $font-xs;
+
+    #another {
+      display: none;
+    }
+  }
+
+  .gate .pick,
+  .gate .drop,
+  .credit {
+    display: none;
+  }
+
+  &.loaded .tools {
+    top: calc(#{$viewer-gap} + env(safe-area-inset-top));
+  }
+}

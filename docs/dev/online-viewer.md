@@ -15,6 +15,9 @@ https://trysketchcraft.com/view/#src=https://my-bucket.s3.amazonaws.com/townhous
 - https only, port 443, no user name or password in it. The host must be a public one: localhost, `*.localhost`, loopback,
   private-network and link-local addresses (IPv4 and IPv6, in any of the number forms a link can use), names with no dot and
   `.local`/`.internal`/`.lan`-style names are refused before anything is fetched.
+- `&embed=1` after the link (`#src=<link>&embed=1`) is for putting the viewer in an iframe on a page of ours (the Warehouse's 3D
+  preview): less chrome (the source line moves to a small strip along the bottom, no "another model" or file picker, no credit
+  link) and nothing else. It changes no check: the link, the fetch and the model are guarded the same way.
 - A local file is read in the browser (drag it onto the page, or **Choose a model file**) and never uploaded.
 
 ## The host must allow cross-site reads (CORS)

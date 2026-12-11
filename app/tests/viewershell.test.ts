@@ -52,6 +52,11 @@ describe("the hosted viewer's page", () => {
     expect(shellSource).toContain("setTitle: false");
   });
 
+  it("has an embedded look that only adds a class: nothing about the guards is read from the flag", () => {
+    expect(shellSource).toContain('document.body.classList.add("embedded")');
+    expect(shellSource).toMatch(/loadModelFromUrl\(link\)/);
+  });
+
   it("shows where the model is from, and offers another", () => {
     expect(html).toContain('id="source"');
     expect(html).toContain('data-url="Model from {host}.');

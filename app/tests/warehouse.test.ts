@@ -7,11 +7,14 @@ import { lintRecipe } from "../../warehouse/lib/lint.mjs";
 import { checkAgainstSpec } from "../../warehouse/lib/spec_check.mjs";
 // @ts-expect-error plain .mjs from the warehouse (no types)
 import { buildVariant } from "../../warehouse/lib/variant.mjs";
+import { readPage } from "../src/viewer/page";
 // @ts-expect-error plain .mjs from the warehouse (no types)
 import { resolveParams } from "../../warehouse/kit/model.mjs";
 
 // Seconds one variant may take on the engine, and the engine the full run needs (see warehouse/README.md).
 const ENGINE_TIMEOUT_MS = 60_000;
+// A model's viewer file stays small enough to load on demand beside a thumbnail (the largest are a few hundred KB).
+const VIEW_MAX_BYTES = 1 << 20;
 const hasEngine = Boolean((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.MINIMODEL_WASM);
 
 interface Recipe { meta: { id: string }; variants: Record<string, { params: object }>; build: (p: object) => object[] }
@@ -46,4 +49,14 @@ describe.skipIf(!hasEngine)("warehouse recipes on the engine (set MINIMODEL_WASM
       }, ENGINE_TIMEOUT_MS);
     }
   }
+  // the file the model page's 3D preview loads: the app's Export > Web page > Model file only, read by the viewer's own validator
+  it("writes the online viewer's model file for a variant, and the viewer reads it", async () => {
+    const entry = entries[0];
+    const name = Object.keys(entry.recipe.variants)[0];
+    const { problems, built } = await buildVariant(entry.recipe, name, { view: true });
+    expect(problems).toEqual([]);
+    const page = readPage(JSON.parse(new TextDecoder().decode(built.view)));
+    expect(page.pictures.length).toBeGreaterThan(0);
+    expect(built.view.length).toBeLessThan(VIEW_MAX_BYTES);
+  }, ENGINE_TIMEOUT_MS);
 });

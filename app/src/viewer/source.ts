@@ -130,15 +130,21 @@ export function checkSourceUrl(link: string): URL {
   return url;
 }
 
-/** The link after `#src=` in the page's address, or null when the address names none. A link given percent-encoded is decoded. */
-export function sourceFromHash(hash: string): string | null {
+/** the flag after the link that asks for the small page for an iframe: `#src=<link>&embed=1`. It only trims the page's chrome. */
+const EMBED_TAIL = "&embed=1";
+
+/** What the page's address asks for: the link after `#src=` (null when it names none) and whether the small, embedded page is wanted.
+ *  Only a closing `&embed=1` is the flag, so a link keeps whatever query it has. A link given percent-encoded is decoded. */
+export function readHash(hash: string): { src: string | null; embed: boolean } {
   const text = hash.startsWith("#") ? hash.slice(1) : hash;
-  if (!text.startsWith(SRC_PARAM)) return null;
-  const value = text.slice(SRC_PARAM.length);
+  if (!text.startsWith(SRC_PARAM)) return { src: null, embed: false };
+  const rest = text.slice(SRC_PARAM.length);
+  const embed = rest.endsWith(EMBED_TAIL);
+  const value = embed ? rest.slice(0, -EMBED_TAIL.length) : rest;
   try {
-    return /^[a-z][a-z0-9+.-]*%3a/i.test(value) ? decodeURIComponent(value) : value;
+    return { src: /^[a-z][a-z0-9+.-]*%3a/i.test(value) ? decodeURIComponent(value) : value, embed };
   } catch {
-    return value;
+    return { src: value, embed };
   }
 }
 
