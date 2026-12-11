@@ -3359,7 +3359,7 @@ export default {
   "group.name": "Votre nom",
   "group.color": "Votre couleur",
   "group.server": "Serveur",
-  "group.serverHelp": "Tout le monde utilise la même adresse de serveur. Lancez votre propre serveur partyparrot (voir le journal des modifications) ; utilisez wss:// sur Internet.",
+  "group.serverHelp": "Tout le monde dans une salle utilise le même serveur. Laissez ce champ tel quel pour le serveur gratuit de SketchCraft. Si vous avez le vôtre, indiquez ici son adresse wss://.",
   "group.joinWarn": "Rejoindre remplace le modèle de cette fenêtre par celui de la salle.",
   "group.go.create": "Créer la salle",
   "group.go.join": "Rejoindre la salle",

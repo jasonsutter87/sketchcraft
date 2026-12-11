@@ -11,7 +11,7 @@ save, install or load a file.
 Make a room in the app (File > Build with friends...), then:
 
 ```sh
-bun tools/group/peer.ts --code ABC234 --server ws://127.0.0.1:8787 --name Claude --color "#8A6FE8" --port 8797
+bun tools/group/peer.ts --code ABCD2345 --server ws://127.0.0.1:8787 --name Claude --color "#8A6FE8" --port 8797
 ```
 
 `--server` is the same address the room's host used (`wss://` across a network; plain `ws://` for this computer only).

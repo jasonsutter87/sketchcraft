@@ -3358,7 +3358,7 @@ export default {
   "group.name": "Your name",
   "group.color": "Your colour",
   "group.server": "Server",
-  "group.serverHelp": "Everyone uses the same server address. Run your own partyparrot server (see the changelog); use wss:// across the internet.",
+  "group.serverHelp": "Everyone in a room uses the same server. Leave this as it is to use SketchCraft's free server. If you run your own, put its wss:// address here.",
   "group.joinWarn": "Joining replaces the model in this window with the room's model.",
   "group.go.create": "Create room",
   "group.go.join": "Join room",

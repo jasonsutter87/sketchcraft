@@ -3359,7 +3359,7 @@ export default {
   "group.name": "你的名字",
   "group.color": "你的颜色",
   "group.server": "服务器",
-  "group.serverHelp": "所有人使用同一个服务器地址。可自行运行 partyparrot 服务器（见更新日志）；通过互联网请使用 wss://。",
+  "group.serverHelp": "房间里的所有人使用同一个服务器。保持不变即可使用 SketchCraft 的免费服务器。如果你有自己的服务器，请在此填写它的 wss:// 地址。",
   "group.joinWarn": "加入后，此窗口中的模型会被房间的模型替换。",
   "group.go.create": "创建房间",
   "group.go.join": "加入房间",

@@ -3,7 +3,7 @@
 // code, gets the model and every command after it, and asks the host for what it wants to change like any other guest:
 // the host's checks apply, and there is no way around them here. A small HTTP API on this computer drives it (control.ts).
 //
-//   bun tools/group/peer.ts --code ABC234 [--server ws://127.0.0.1:8787] [--name Claude] [--color "#8A6FE8"] [--port 8797]
+//   bun tools/group/peer.ts --code ABCD2345 [--server wss://… (default: the free relay)] [--name Claude] [--color "#8A6FE8"] [--port 8797]
 import fs from "node:fs";
 import path from "node:path";
 import { WasmEngine } from "../../app/src/wasmengine.ts";
@@ -39,7 +39,7 @@ const note = (text: string) => {
 
 const code = normalizeCode(arg("code", ""));
 if (!code) {
-  console.error("usage: bun tools/group/peer.ts --code ABC234 [--server ws://127.0.0.1:8787] [--name Claude] [--color #8A6FE8] [--port 8797]");
+  console.error("usage: bun tools/group/peer.ts --code ABCD2345 [--server wss://… (default: the free relay)] [--name Claude] [--color #8A6FE8] [--port 8797]");
   process.exit(2);
 }
 const port = Number(arg("port", String(DEFAULT_PORT)));

@@ -35,9 +35,12 @@ export function checker() {
   };
 }
 
+// GROUP_SERVER runs the rooms on a server that is already up (e.g. the free relay, wss://…) instead of a local partyparrot
+const REMOTE_SERVER = process.env.GROUP_SERVER ?? '';
+
 /** Says why the suite can't run here (partyparrot's repository is private: CI has no copy), or null. */
 export const skipReason = () =>
-  !PARROT_DIR || spawnSync('bun', ['--version']).status !== 0 || !fs.existsSync(ENGINE_FILE)
+  (!PARROT_DIR && !REMOTE_SERVER) || spawnSync('bun', ['--version']).status !== 0 || !fs.existsSync(ENGINE_FILE)
     ? `needs partyparrot (set PARTYPARROT_DIR to a checkout), bun and ${path.relative(ROOT, ENGINE_FILE)}`
     : null;
 
@@ -54,14 +57,14 @@ export async function startServers({ parrotPort, pagePort, docPrefix }) {
     kids.push(k);
     return k;
   };
-  start('bun', ['run', 'src/server.ts'], { cwd: PARROT_DIR, env: { ...process.env, PORT: String(parrotPort) } });
+  if (!REMOTE_SERVER) start('bun', ['run', 'src/server.ts'], { cwd: PARROT_DIR, env: { ...process.env, PORT: String(parrotPort) } });
   start('npx', ['vite', '--host', '127.0.0.1', '--port', String(pagePort), '--strictPort'], {
     cwd: path.join(ROOT, 'app'),
     env: { ...process.env, VITE_ENGINE: 'wasm', SKETCHCRAFT_DEV_PORT: String(pagePort), SKETCHCRAFT_DOC: path.join(fs.mkdtempSync(path.join(os.tmpdir(), docPrefix)), 'live.sketchcraft') },
   });
   const page = `http://127.0.0.1:${pagePort}/`;
-  for (let i = 0; i < 80 && !((await reachable(page)) && (await reachable(`http://127.0.0.1:${parrotPort}/`))); i++) await wait(500);
-  return { page, server: `ws://127.0.0.1:${parrotPort}`, stop, pids: kids.map((k) => k.pid) };
+  for (let i = 0; i < 80 && !((await reachable(page)) && (REMOTE_SERVER || (await reachable(`http://127.0.0.1:${parrotPort}/`)))); i++) await wait(500);
+  return { page, server: REMOTE_SERVER || `ws://127.0.0.1:${parrotPort}`, stop, pids: kids.map((k) => k.pid) };
 }
 
 /** A person: their own window, with the model empty. */

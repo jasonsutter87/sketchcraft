@@ -40,7 +40,7 @@ try {
 
   // ---- create and join
   const code = await create(ana, 'Studio');
-  check(/^[A-HJ-KM-NP-Z2-9]{6}$/.test(code), 'the room code is six letters and numbers, without look-alikes', code);
+  check(/^[A-HJ-KM-NP-Z2-9]{8}$/.test(code), 'the room code is eight letters and numbers, without look-alikes', code);
   check(await until(async () => (await ana.p.getByTestId('group-bar-code').innerText()).trim() === code), 'the bar shows the code');
   await join(ben, code, 1);
   check(await until(async () => (await people(ana)) === 2 && (await people(ben)) === 2), 'both see two builders in the bar');

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { cleanServer } from "../src/group/prefs";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { cleanServer, DEFAULT_SERVER, loadPrefs, savePrefs } from "../src/group/prefs";
 
 describe("cleanServer", () => {
   it("accepts ws and wss addresses and drops a trailing slash", () => {
@@ -18,5 +18,32 @@ describe("cleanServer", () => {
   });
   it("refuses anything else, and addresses with a password, query or fragment", () => {
     for (const bad of ["", "localhost:8787", "ftp://x.com", "file:///etc/passwd", "javascript:alert(1)", "ws://user:pw@host", "ws://host?x=1", "ws://host#f", "ws://", "x".repeat(300)]) expect(cleanServer(bad), bad).toBeNull();
+  });
+});
+
+describe("the saved server", () => {
+  const g = globalThis as unknown as { localStorage?: unknown };
+  let m: Map<string, string>;
+  beforeEach(() => {
+    m = new Map();
+    g.localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+  });
+  afterEach(() => {
+    delete g.localStorage;
+  });
+
+  it("is the free public relay when nothing was saved", () => {
+    expect(DEFAULT_SERVER).toMatch(/^wss:\/\//);
+    expect(loadPrefs().server).toBe(DEFAULT_SERVER);
+  });
+  it("moves a saved copy of the old localhost default to the public relay once, then keeps localhost if chosen again", () => {
+    m.set("sketchcraft.group.server", "ws://localhost:8787");
+    expect(loadPrefs().server).toBe(DEFAULT_SERVER);
+    savePrefs({ ...loadPrefs(), server: "ws://localhost:8787" });
+    expect(loadPrefs().server).toBe("ws://localhost:8787");
+  });
+  it("keeps any other saved server", () => {
+    m.set("sketchcraft.group.server", "wss://parrot.example.com");
+    expect(loadPrefs().server).toBe("wss://parrot.example.com");
   });
 });

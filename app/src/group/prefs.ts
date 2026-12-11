@@ -2,8 +2,11 @@
 import { store } from "../skins";
 import { cleanColor, cleanName, PALETTE } from "./wire";
 
-export const DEFAULT_SERVER = "ws://localhost:8787";
-const KEYS = { server: "sketchcraft.group.server", name: "sketchcraft.group.name", color: "sketchcraft.group.color" } as const;
+/** SketchCraft's free relay: partyparrot on Cloudflare's free plan (over its daily quota it refuses connections; it never bills). */
+export const DEFAULT_SERVER = "wss://partyparrot.jasonsutter87.workers.dev";
+/** The default before there was a public server: a saved copy of it is read as "use the default" once, so testers move over. */
+const LEGACY_DEFAULT_SERVER = "ws://localhost:8787";
+const KEYS = { server: "sketchcraft.group.server", name: "sketchcraft.group.name", color: "sketchcraft.group.color", movedOff: "sketchcraft.group.serverMoved" } as const;
 const MAX_SERVER_CHARS = 200;
 /** The only hosts a plain `ws://` is allowed for (the app's content security policy lists the same): anything else must be `wss://`, so a room's traffic is never sent in the clear across a network. */
 const PLAIN_WS_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1"]);
@@ -32,10 +35,21 @@ export interface GroupPrefs {
   color: string;
 }
 
+/** The saved server, except the old localhost default, which is dropped the first time (later on purpose it is kept). */
+function savedServer(): string | null {
+  const saved = cleanServer(store.get(KEYS.server) ?? "");
+  if (saved === LEGACY_DEFAULT_SERVER && !store.get(KEYS.movedOff)) {
+    store.set(KEYS.movedOff, "1");
+    store.set(KEYS.server, DEFAULT_SERVER);
+    return null;
+  }
+  return saved;
+}
+
 export function loadPrefs(): GroupPrefs {
   const saved = store.get(KEYS.color);
   return {
-    server: cleanServer(store.get(KEYS.server) ?? "") ?? DEFAULT_SERVER,
+    server: savedServer() ?? DEFAULT_SERVER,
     name: store.get(KEYS.name) ? cleanName(store.get(KEYS.name)) : "",
     color: saved ? cleanColor(saved) : PALETTE[Math.floor(Math.random() * PALETTE.length)],
   };

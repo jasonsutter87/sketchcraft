@@ -3359,7 +3359,7 @@ export default {
   "group.name": "Adınız",
   "group.color": "Renginiz",
   "group.server": "Sunucu",
-  "group.serverHelp": "Herkes aynı sunucu adresini kullanır. Kendi partyparrot sunucunuzu çalıştırın (değişiklik günlüğüne bakın); internet üzerinden wss:// kullanın.",
+  "group.serverHelp": "Bir odadaki herkes aynı sunucuyu kullanır. SketchCraft'ın ücretsiz sunucusunu kullanmak için olduğu gibi bırakın. Kendi sunucunuz varsa wss:// adresini buraya yazın.",
   "group.joinWarn": "Katılmak, bu penceredeki modeli odanın modeliyle değiştirir.",
   "group.go.create": "Oda oluştur",
   "group.go.join": "Odaya katıl",
