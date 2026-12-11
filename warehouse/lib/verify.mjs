@@ -8,8 +8,16 @@ const FLOOR_EPSILON = 1e-3; // nothing may sink below the ground by more than a 
 export const extentOf = (bounds) => bounds.max.map((hi, i) => hi - bounds.min[i]);
 const count = (commands, cmd) => commands.filter((c) => c.cmd === cmd).length;
 
-/** @param meta the recipe's meta, @param params the resolved params, @param built {commands, run, info, doc} */
-export function verify(meta, params, { commands, run, info, doc }) {
+/** the online viewer's model file, when the build made one: JSON with a format number and a base picture (the viewer reads it with its own validator) */
+function viewProblems(view) {
+  let data;
+  try { data = JSON.parse(Buffer.from(view).toString("utf8")); } catch { return ["the viewer file is not JSON"]; }
+  if (typeof data?.format !== "number" || !Array.isArray(data.pictures) || typeof data.pictures[0] !== "string") return ["the viewer file has no format or picture"];
+  return [];
+}
+
+/** @param meta the recipe's meta, @param params the resolved params, @param built {commands, run, info, doc, view} */
+export function verify(meta, params, { commands, run, info, doc, view }) {
   const problems = checkAgainstSpec(commands);
   if (!run.ok) return [...problems, `the commands failed: ${run.error ?? run.stopped}`];
   const begins = count(commands, "begin_group"), ends = count(commands, "end_group");
@@ -27,5 +35,6 @@ export function verify(meta, params, { commands, run, info, doc }) {
       problems.push(`${"xyz"[i]} size is ${got[i].toFixed(3)} m, declared ${w.toFixed(3)} m`);
     }
   });
+  if (view) problems.push(...viewProblems(view));
   return problems;
 }

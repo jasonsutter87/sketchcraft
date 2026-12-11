@@ -2,6 +2,7 @@
 // Builds the warehouse: every recipe x variant runs on a fresh engine, is checked, and is written to dist/:
 //   dist/<category>/<pack>/<model>[--variant].sketchcraft   the model, exactly the text the app saves
 //   dist/<category>/<pack>/<model>[--variant].png           its thumbnail (a path-traced render by the engine)
+//   dist/<category>/<pack>/<model>[--variant].view.json     the same model for the online viewer (/view/#src=<its url>)
 //   dist/<category>/<pack>/<model>.steps.jsonl              SketchCraft AI training lines: {request, state, commands}
 //   dist/index.json                                         categories > packs > models, with sizes and SHA-256s
 //
@@ -52,7 +53,7 @@ for (const entry of await loadRecipes()) {
   const built = [], steps = [];
   let failed = false;
   for (const name of Object.keys(variants)) {
-    const result = await buildVariant(recipe, name, { thumbnail: thumbnails });
+    const result = await buildVariant(recipe, name, { thumbnail: thumbnails, view: !checkOnly });
     if (result.problems.length) { failed = true; failures++; console.error(`FAIL ${modelId} (${name}): ${result.problems.join("; ")}`); continue; }
     built.push({ name, ...result });
     for (const request of variants[name].requests) steps.push({ request, state: EMPTY_STATE, commands: result.commands });
@@ -66,8 +67,9 @@ for (const entry of await loadRecipes()) {
     if (checkOnly) return null;
     const model = fileEntry(dir, `${stem}.sketchcraft`, b.text);
     const thumbnail = b.thumbnail ? fileEntry(dir, `${stem}.png`, b.thumbnail) : null;
-    files.push(model, ...(thumbnail ? [thumbnail] : []));
-    return { variant: name, params, size, faces: b.info.faces, model: toEntry(model), ...(thumbnail ? { thumbnail: toEntry(thumbnail) } : {}) };
+    const view = fileEntry(dir, `${stem}.view.json`, b.view);
+    files.push(model, view, ...(thumbnail ? [thumbnail] : []));
+    return { variant: name, params, size, faces: b.info.faces, model: toEntry(model), ...(thumbnail ? { thumbnail: toEntry(thumbnail) } : {}), view: toEntry(view) };
   });
   if (checkOnly) continue;
   const stepsFile = fileEntry(dir, `${modelId}.steps.jsonl`, steps.map((s) => JSON.stringify(s)).join("\n") + "\n");

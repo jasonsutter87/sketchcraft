@@ -73,6 +73,8 @@ nothing is below z = 0, there are at most 4000 faces, and every command fits the
 
 - `<category>/<pack>/<model>[--variant].sketchcraft`: the model, exactly the text the app saves (Open it, or insert it).
 - `<model>[--variant].png`: a thumbnail, a path-traced render by the engine itself (480 x 360).
+- `<model>[--variant].view.json`: the same model for the online viewer (File > Export > Web page > Model file only), so a page can
+  show it in 3D with `/view/#src=<its https address>` (#688). Listed as `view` beside `model` and `thumbnail` in `index.json`.
 - `<model>.steps.jsonl`: `{request, state, commands}` lines for SketchCraft AI training (#685).
 - `index.json`: categories > packs > models > variants, with sizes in metres, file names, bytes and SHA-256 of each file.
 

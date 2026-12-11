@@ -3,7 +3,7 @@
 // opens a link, an app or a page. Whose model it is stays on screen (the source line); the tab's title stays ours.
 import "./shell.scss";
 import { mount } from "./main";
-import { loadModelFromFile, loadModelFromUrl, ModelSourceError, sourceFromHash, type LoadedModel, type ModelSource, type SourceFailure } from "./source";
+import { loadModelFromFile, loadModelFromUrl, ModelSourceError, readHash, type LoadedModel, type ModelSource, type SourceFailure } from "./source";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const gate = $("gate");
@@ -61,5 +61,7 @@ $("another").addEventListener("click", () => {
 });
 window.addEventListener("hashchange", () => location.reload());
 
-const link = sourceFromHash(location.hash);
+const { src: link, embed } = readHash(location.hash);
+// embedded in a page (an iframe): the same viewer and the same guards, with less chrome around it (shell.scss `.embedded`)
+if (embed) document.body.classList.add("embedded");
 if (link != null) void open(() => loadModelFromUrl(link));

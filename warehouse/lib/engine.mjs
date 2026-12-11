@@ -15,11 +15,15 @@ export function thumbnailCamera({ min, max }) {
   return { eye: target.map((t, i) => t + (THUMBNAIL.direction[i] / length) * distance), target, fov: THUMBNAIL.fov };
 }
 
+/** where the engine writes an export before it is read back (the wasm engine's downloads folder) */
+const VIEW_PATH = "/downloads/view.json";
+
 /**
- * @returns {{run, info, text, doc, thumbnail}} the run result, the model's info, the saved text (and parsed), and a PNG
- * (Uint8Array) when `thumbnail` is set and the run worked.
+ * @returns {{run, info, text, doc, thumbnail, view}} the run result, the model's info, the saved text (and parsed), a PNG
+ * (Uint8Array) when `thumbnail` is set, and the online viewer's model JSON (Uint8Array, File > Export > Web page > Model
+ * file only) when `view` is set; both only when the run worked.
  */
-export async function runCommands(commands, { thumbnail = false } = {}) {
+export async function runCommands(commands, { thumbnail = false, view = false } = {}) {
   if (!process.env.MINIMODEL_WASM) throw new Error("set MINIMODEL_WASM to the path of sketchcraft_web.wasm (see warehouse/README.md)");
   const session = await new WasmSession().init();
   try {
@@ -34,7 +38,13 @@ export async function runCommands(commands, { thumbnail = false } = {}) {
       if (reply.ok !== true || !reply.files?.length) throw new Error(`thumbnail render failed: ${reply.error ?? "no picture"}`);
       png = reply.files[0].data;
     }
-    return { run, info, text, doc: text ? JSON.parse(text) : null, thumbnail: png };
+    let viewJson = null;
+    if (view && run.ok) {
+      const reply = await session.e.exec({ cmd: "export_web", path: VIEW_PATH, file_only: true }, "ui");
+      if (reply.ok !== true || !reply.files?.length) throw new Error(`viewer file export failed: ${reply.error ?? "no file"}`);
+      viewJson = reply.files[0].data;
+    }
+    return { run, info, text, doc: text ? JSON.parse(text) : null, thumbnail: png, view: viewJson };
   } finally {
     session.close();
   }

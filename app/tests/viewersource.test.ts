@@ -2,7 +2,7 @@
 // rail of #652 has its test here; the page it feeds is covered by webpage.test.ts and tools/ui-tests/online-viewer.mjs.
 import { describe, expect, it, vi } from "vitest";
 import { PAGE_FORMAT } from "../src/viewer/page";
-import { checkSourceUrl, FETCH_TIMEOUT_MS, ipv6Groups, isPublicHost, loadModelFromFile, loadModelFromUrl, MAX_MODEL_BYTES, ModelSourceError, readCapped, sourceFromHash, type SourceFailure } from "../src/viewer/source";
+import { checkSourceUrl, FETCH_TIMEOUT_MS, ipv6Groups, isPublicHost, loadModelFromFile, loadModelFromUrl, MAX_MODEL_BYTES, ModelSourceError, readCapped, readHash, type SourceFailure } from "../src/viewer/source";
 
 const camera = { eye: [1, 2, 3], target: [0, 0, 0], fov: 35 };
 const model = (over: Record<string, unknown> = {}) => ({ format: PAGE_FORMAT, title: "Hut", style: {}, scenes: [{ name: "A", camera, picture: 0 }], pictures: ["AAAA"], ...over });
@@ -75,13 +75,28 @@ describe("hosts a link may not name", () => {
 });
 
 describe("the link in the page's address", () => {
+  const src = (hash: string) => readHash(hash).src;
   it("is what follows #src=, kept whole when it has its own query", () => {
-    expect(sourceFromHash("#src=https://example.com/m.json?a=1&b=2")).toBe("https://example.com/m.json?a=1&b=2");
-    expect(sourceFromHash("#src=https%3A%2F%2Fexample.com%2Fm.json")).toBe("https://example.com/m.json");
-    expect(sourceFromHash("#src=http://example.com/m.json")).toBe("http://example.com/m.json");
-    expect(sourceFromHash("")).toBeNull();
-    expect(sourceFromHash("#other=1")).toBeNull();
-    expect(sourceFromHash("#src=https%3A%2F%2F%E0%A4%A")).toBe("https%3A%2F%2F%E0%A4%A");
+    expect(src("#src=https://example.com/m.json?a=1&b=2")).toBe("https://example.com/m.json?a=1&b=2");
+    expect(src("#src=https%3A%2F%2Fexample.com%2Fm.json")).toBe("https://example.com/m.json");
+    expect(src("#src=http://example.com/m.json")).toBe("http://example.com/m.json");
+    expect(src("")).toBeNull();
+    expect(src("#other=1")).toBeNull();
+    expect(src("#src=https%3A%2F%2F%E0%A4%A")).toBe("https%3A%2F%2F%E0%A4%A");
+  });
+
+  it("is embedded only by a closing &embed=1, and the link is the same either way", () => {
+    expect(readHash("#src=https%3A%2F%2Fexample.com%2Fm.json&embed=1")).toEqual({ src: "https://example.com/m.json", embed: true });
+    expect(readHash("#src=https://example.com/m.json?a=1&embed=1")).toEqual({ src: "https://example.com/m.json?a=1", embed: true });
+    expect(readHash("#src=https://example.com/m.json")).toEqual({ src: "https://example.com/m.json", embed: false });
+    expect(readHash("#src=https://example.com/m.json&embed=10").embed).toBe(false);
+    expect(readHash("#embed=1")).toEqual({ src: null, embed: false });
+  });
+
+  it("does not let the flag move a link past the checks", () => {
+    for (const hash of ["#src=http://example.com/m.json&embed=1", "#src=https%3A%2F%2Flocalhost%2Fm.json&embed=1"]) {
+      expect(() => checkSourceUrl(readHash(hash).src!)).toThrow(ModelSourceError);
+    }
   });
 });
 

@@ -118,6 +118,38 @@ const text = (p, sel) => p.locator(sel).innerText();
   await p.close();
 }
 
+// 3b. embedded (#src=<link>&embed=1, the Warehouse's 3D preview in an iframe): less chrome, the same guards
+{
+  const p = await ctx.newPage();
+  await publicHost(p, 'my-bucket.s3.amazonaws.com', withModel({}));
+  await p.setViewportSize({ width: 480, height: 360 });
+  await p.goto(`http://127.0.0.1:${SHELL_PORT}/#src=${encodeURIComponent('https://my-bucket.s3.amazonaws.com/hut.json')}&embed=1`);
+  await settle(p);
+  check((await p.locator('#stage canvas').count()) === 1, 'an embedded model is drawn');
+  check(await p.evaluate(() => document.body.classList.contains('embedded')), 'the page knows it is embedded');
+  check((await text(p, '#source')).startsWith('Model from my-bucket.s3.amazonaws.com.') && (await p.locator('#source-bar').isVisible()), 'the source host stays on screen when embedded');
+  check(!(await p.locator('#another').isVisible()) && !(await p.locator('.credit').isVisible()), 'no other-model button and no credit over a small picture');
+  const bar = await p.locator('#source-bar').boundingBox();
+  check(!!bar && bar.y > 300 && bar.height < 40, 'the source line is a small strip along the bottom', JSON.stringify(bar));
+  // a WebGL canvas keeps no pixels to read back, so the picture is what the browser shows of the stage
+  const pixels = async () => (await p.locator('#stage').screenshot()).toString('base64');
+  const before = await pixels();
+  await p.mouse.move(240, 150);
+  await p.mouse.down();
+  await p.mouse.move(360, 190, { steps: 8 });
+  await p.mouse.up();
+  await settle(p);
+  check((await pixels()) !== before, 'dragging turns the embedded model');
+  await p.screenshot({ path: path.join(shots, '3b-embedded.png') });
+  await p.close();
+  // the flag never loosens a check
+  const q = await ctx.newPage();
+  await q.goto(`http://127.0.0.1:${SHELL_PORT}/#src=https://localhost/hut.json&embed=1`);
+  await settle(q);
+  check((await text(q, '#gate-status')).startsWith('This link can’t be opened here.') && (await q.locator('#stage canvas').count()) === 0, 'embedded does not open a private host');
+  await q.close();
+}
+
 // 4. links it refuses: private hosts, the model server on this machine, http
 {
   for (const [name, link, shot] of [
