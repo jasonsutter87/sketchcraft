@@ -54,6 +54,8 @@ export interface MenuCtx {
     upload: () => void;
     export: (format: string) => void;
     section: (format: "svg" | "dxf") => void;
+    /** the current view as flat 2D lines (DXF) */
+    viewDxf: () => void;
     png: () => void;
     exportTexture: () => void;
     tour: () => void;
@@ -162,6 +164,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("file.export.web", c.file.webPage);
   add("file.export.section.svg", () => c.file.section("svg"), c.section);
   add("file.export.section.dxf", () => c.file.section("dxf"), c.section);
+  add("file.export.view.dxf", c.file.viewDxf, model);
   add("file.render", c.open.render);
   add("file.renderblender", c.open.renderBlender);
   out["file.renderblender"].hidden = !c.blender;

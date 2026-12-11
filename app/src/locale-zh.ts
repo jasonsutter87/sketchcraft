@@ -30,6 +30,7 @@ export default {
   "menu.flipbook": "翻页动画（GIF 或 MP4）…",
   "menu.svgSection": "剖切（SVG）…",
   "menu.dxfSection": "剖切（DXF）…",
+  "menu.dxfView": "2D DXF（当前视图）…",
   "menu.edit": "编辑",
   "menu.view": "视图",
   "menu.camera": "相机",

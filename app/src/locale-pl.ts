@@ -30,6 +30,7 @@ export default {
   "menu.flipbook": "Animacja poklatkowa (GIF lub MP4)…",
   "menu.svgSection": "Przekrój (SVG)…",
   "menu.dxfSection": "Przekrój (DXF)…",
+  "menu.dxfView": "DXF 2D (bieżący widok)…",
   "menu.edit": "Edycja",
   "menu.view": "Widok",
   "menu.camera": "Kamera",

@@ -17,7 +17,7 @@ export const NON_MODEL: ReadonlySet<string> = new Set([
   "begin_batch", "end_batch", "render", "save", "model_text", "export_obj", "export_glb", "export_web", "export_fbx", "export_stl", "export_3mf", "export_dae", "export_ifc", "export_sheets",
   "sheets_info", "viewport_points", "sheet_render", "sheet_ir", "drafting_status", "hatch_patterns", "blueprint", "levels", "animate", "timeline_frames", "anim_info", "anim_show", "anim_curve",
   "anim_eval", "anim_render", "anim_render_status", "anim_render_stop", "anim_render_frames", "video_frame", "video_finish", "gif_frames", "trace_plan", "image_heights", "flipbook_export",
-  "export_dwg", "export_dxf", "export_pdf", "assets", "wall_info", "part_info", "opening_info", "room_preview", "rooms", "check", "texture_uv", "vertex_colors", "texture_frame", "uv_info",
+  "export_dwg", "export_dxf", "export_view_dxf", "export_pdf", "assets", "wall_info", "part_info", "opening_info", "room_preview", "rooms", "check", "texture_uv", "vertex_colors", "texture_frame", "uv_info",
   "texture_paint_status", "texture_pixels",
 ]);
 

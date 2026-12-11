@@ -30,6 +30,7 @@ export default {
   "menu.flipbook": "Daumenkino (GIF oder MP4)…",
   "menu.svgSection": "Schnitt (SVG)…",
   "menu.dxfSection": "Schnitt (DXF)…",
+  "menu.dxfView": "2D-DXF (aktuelle Ansicht)…",
   "menu.edit": "Bearbeiten",
   "menu.view": "Ansicht",
   "menu.camera": "Kamera",

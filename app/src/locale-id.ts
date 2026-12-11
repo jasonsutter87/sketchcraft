@@ -30,6 +30,7 @@ export default {
   "menu.flipbook": "Flipbook (GIF atau MP4)…",
   "menu.svgSection": "Potongan penampang (SVG)…",
   "menu.dxfSection": "Potongan penampang (DXF)…",
+  "menu.dxfView": "DXF 2D (tampilan saat ini)…",
   "menu.edit": "Edit",
   "menu.view": "Tampilan",
   "menu.camera": "Kamera",

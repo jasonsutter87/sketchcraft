@@ -2,7 +2,7 @@
 
 use super::{CageOp, KnownLength};
 use crate::model::Id;
-use crate::render::RenderOpts;
+use crate::render::{CameraSpec, RenderOpts};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -999,6 +999,19 @@ pub enum Command {
     ExportDae { path: String },
     /// 3D DXF: 3DFACE triangles in millimeters, a layer per object.
     ExportDxf { path: String },
+    /// 2D DXF of one view (SketchUp's "Export 2D graphic"): the visible lines with hidden ones removed, flat in the
+    /// view plane, in millimeters. `view` is a saved view or a standard one (iso, top, front, back, left, right), or
+    /// `camera` gives the way to look. Always a parallel projection: a perspective camera only sets the direction.
+    /// `beyond` also writes what is hidden, dashed, on the HIDDEN layer.
+    ExportViewDxf {
+        path: String,
+        #[serde(default)]
+        view: Option<String>,
+        #[serde(default)]
+        camera: Option<CameraSpec>,
+        #[serde(default)]
+        beyond: bool,
+    },
     /// PDF: a rendered view (same options as render) on a landscape A4 sheet.
     ExportPdf {
         path: String,

@@ -30,6 +30,7 @@ export default {
   "menu.flipbook": "플립북 (GIF 또는 MP4)…",
   "menu.svgSection": "단면 절단 (SVG)…",
   "menu.dxfSection": "단면 절단 (DXF)…",
+  "menu.dxfView": "2D DXF (현재 보기)…",
   "menu.edit": "편집",
   "menu.view": "보기",
   "menu.camera": "카메라",

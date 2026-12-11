@@ -29,6 +29,7 @@ export default {
   "menu.flipbook": "ປຶ້ມພາບເຄື່ອນໄຫວ (GIF ຫຼື MP4)…",
   "menu.svgSection": "ພາບຕັດຂວາງ (SVG)…",
   "menu.dxfSection": "ພາບຕັດຂວາງ (DXF)…",
+  "menu.dxfView": "DXF 2D (ມຸມມອງປັດຈຸບັນ)…",
   "menu.edit": "ແກ້ໄຂ",
   "menu.view": "ມຸມມອງ",
   "menu.camera": "ກ້ອງ",

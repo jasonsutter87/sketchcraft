@@ -1463,6 +1463,7 @@ function ModelingApp() {
       upload: () => fileRef.current?.click(),
       export: (k) => file.export(k as Parameters<typeof file.export>[0]),
       section: (k) => file.section(k),
+      viewDxf: () => file.viewDxf(!!styles.parallel),
       png: file.render,
       exportTexture: askExportTexture,
       tour: file.animation,

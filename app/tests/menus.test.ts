@@ -189,6 +189,17 @@ describe("what is available", () => {
     expect(on["view.plan"].enabled).toBe(false);
   });
 
+  it("exports the current view as a 2D DXF from the File menu, on the model only", () => {
+    const { ctx, calls } = stub();
+    const on = buildMenuActions(ctx);
+    expect(on["file.export.view.dxf"].enabled).toBe(true);
+    on["file.export.view.dxf"].run();
+    expect(calls).toEqual(["file.viewDxf()"]);
+    expect(buildMenuActions(stub({ onPaper: true }).ctx)["file.export.view.dxf"].enabled).toBe(false);
+    expect(english["menu.dxfView"]).toBe("2D DXF (current view)…");
+    expect(JSON.stringify(MENUS)).toContain("file.export.view.dxf");
+  });
+
   it("hides Check for updates outside the desktop app, and the Library on paper", () => {
     expect(buildMenuActions(stub({ desktop: false }).ctx)["help.updates"].hidden).toBe(true);
     expect(buildMenuActions(stub({ desktop: true }).ctx)["help.updates"].hidden).toBe(false);

@@ -30,6 +30,7 @@ export default {
   "menu.flipbook": "ฟลิปบุ๊ก (GIF หรือ MP4)…",
   "menu.svgSection": "ภาพตัด (SVG)…",
   "menu.dxfSection": "ภาพตัด (DXF)…",
+  "menu.dxfView": "DXF 2 มิติ (มุมมองปัจจุบัน)…",
   "menu.edit": "แก้ไข",
   "menu.view": "มุมมอง",
   "menu.camera": "กล้อง",
