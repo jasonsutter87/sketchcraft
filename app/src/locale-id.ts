@@ -2536,6 +2536,8 @@ export default {
   "appearance.sub": "Tampilan SketchCraft: warna, tata letak, dan ikon.",
   "appearance.theme": "Tema",
   "appearance.theme.hint": "Klik satu untuk memakainya (beserta tata letaknya). Edit mana pun untuk membuat milik sendiri.",
+  "appearance.follow": "Ikuti sistem",
+  "appearance.follow.hint": "Terang atau gelap sesuai komputer Anda, berganti langsung. Terang memakai Classic, gelap memakai Midnight.",
   "appearance.editcolors": "Edit warna…",
   "appearance.layout": "Tata letak",
   "appearance.layout.side": "Alat vertikal",

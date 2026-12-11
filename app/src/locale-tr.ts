@@ -2536,6 +2536,8 @@ export default {
   "appearance.sub": "SketchCraft'ın görünümü: renkleri, düzeni ve simgeleri.",
   "appearance.theme": "Tema",
   "appearance.theme.hint": "Giymek için birine tıklayın (düzeniyle birlikte gelir). Kendinizinkini yapmak için herhangi birini düzenleyin.",
+  "appearance.follow": "Sistemi izle",
+  "appearance.follow.hint": "Bilgisayarınıza uyarak açık veya koyu olur, anında geçiş yapar. Açık Classic, koyu Midnight kullanır.",
   "appearance.editcolors": "Renkleri düzenle…",
   "appearance.layout": "Düzen",
   "appearance.layout.side": "Dikey araçlar",

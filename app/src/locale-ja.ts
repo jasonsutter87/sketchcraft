@@ -2536,6 +2536,8 @@ export default {
   "appearance.sub": "SketchCraft の見た目: 色、レイアウト、アイコン。",
   "appearance.theme": "テーマ",
   "appearance.theme.hint": "クリックして適用します (レイアウトも付いてきます)。どれかを編集して自分用のテーマを作れます。",
+  "appearance.follow": "システムに合わせる",
+  "appearance.follow.hint": "お使いのコンピューターに合わせてライトとダークをすぐに切り替えます。ライトは Classic、ダークは Midnight を使います。",
   "appearance.editcolors": "色を編集…",
   "appearance.layout": "レイアウト",
   "appearance.layout.side": "縦型ツール",

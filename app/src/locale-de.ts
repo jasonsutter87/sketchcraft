@@ -2536,6 +2536,8 @@ export default {
   "appearance.sub": "Wie SketchCraft aussieht: Farben, Anordnung und Symbole.",
   "appearance.theme": "Design",
   "appearance.theme.hint": "Klicken Sie eines an, um es zu verwenden (es bringt seine Anordnung mit). Bearbeiten Sie eines, um Ihr eigenes zu erstellen.",
+  "appearance.follow": "System folgen",
+  "appearance.follow.hint": "Hell oder dunkel passend zu deinem Computer, wechselt sofort. Hell trägt Classic, dunkel trägt Midnight.",
   "appearance.editcolors": "Farben bearbeiten…",
   "appearance.layout": "Anordnung",
   "appearance.layout.side": "Vertikale Werkzeuge",

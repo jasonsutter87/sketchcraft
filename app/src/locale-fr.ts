@@ -2536,6 +2536,8 @@ export default {
   "appearance.sub": "L’aspect de SketchCraft : couleurs, disposition et icônes.",
   "appearance.theme": "Thème",
   "appearance.theme.hint": "Cliquez-en un pour l’appliquer (il apporte sa disposition). Modifiez-en un pour créer le vôtre.",
+  "appearance.follow": "Suivre le système",
+  "appearance.follow.hint": "Clair ou sombre selon votre ordinateur, avec bascule immédiate. Clair porte Classic, sombre porte Midnight.",
   "appearance.editcolors": "Modifier les couleurs…",
   "appearance.layout": "Disposition",
   "appearance.layout.side": "Outils verticaux",

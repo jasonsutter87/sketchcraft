@@ -2536,6 +2536,8 @@ export default {
   "appearance.sub": "Diện mạo của SketchCraft: màu sắc, bố cục và biểu tượng.",
   "appearance.theme": "Giao diện",
   "appearance.theme.hint": "Nhấp một giao diện để dùng (kèm bố cục của nó). Sửa bất kỳ giao diện nào để tạo của riêng bạn.",
+  "appearance.follow": "Theo hệ thống",
+  "appearance.follow.hint": "Sáng hoặc tối theo máy tính của bạn, đổi ngay lập tức. Sáng dùng Classic, tối dùng Midnight.",
   "appearance.editcolors": "Sửa màu…",
   "appearance.layout": "Bố cục",
   "appearance.layout.side": "Công cụ dọc",
