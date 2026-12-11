@@ -1,5 +1,6 @@
 // The 3D view's shared types: tools, styles, the camera and the operation in progress.
 import type * as THREE from "three";
+import type { RemoteView } from "./presence";
 import type { FaceInfo, Reply, Scene, Vec3 } from "../engine";
 import type { PreviewLine } from "../pluginclean";
 import type { Sel, SelMode } from "../selection";
@@ -189,6 +190,8 @@ export interface Props {
   onMeasure: (label: string, value: string) => void;
   onContext: (x: number, y: number) => void;
   onToast: (t: string, bad?: boolean) => void;
+  /** Build with friends: the others in the room (their pins and selections), and where this person's pointer is. Absent outside a room. */
+  presence?: PresenceProps;
   onSection: (on: boolean) => void;
   /** turn Parallel Projection on or off from the view: standard views (Top, Front...) switch to it and orbiting
    *  away switches back, as Blender's Auto Perspective does (#232) */
@@ -349,4 +352,11 @@ export interface TPaintRun {
   /** settles once the picture is decoded and the preview is up (false: it could not be) */
   ready: Promise<boolean>;
   frame: number;
+}
+
+/** The room, as the view shows it (group/session.ts holds the room itself). */
+export interface PresenceProps {
+  remotes: RemoteView[];
+  /** where the pointer is over the model, in metres (null: it left); the page sends it on, a few times a second */
+  onCursor: (at: Vec3 | null) => void;
 }

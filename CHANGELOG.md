@@ -6,6 +6,21 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **File > Build with friends… (step 1 of #673).** Build one model together, live, through a partyparrot server you run
+  (<https://github.com/jasonsutter87/partyparrot>: `bun run src/server.ts`, or its Docker image; set
+  `PARTYPARROT_MAX_USERS_PER_ROOM=6`). **Create a room** and share its six-letter code, or **join** with a code and a name;
+  the server address (default `ws://localhost:8787`), your name and your colour are remembered. Up to 6 builders. A bar shows
+  who is here, the code and the connection; each builder's pointer is a coloured pin with their name and their selection is
+  outlined in their colour. The host's model is the truth: a guest's change goes to the host, which runs it under the plugin
+  command policy (modeling only: never files, plugins or Undo) and sends it to everyone, in order; a copy that falls behind
+  asks for the whole model again. A late joiner gets the model as it is. If the host leaves, guests keep their copy and are
+  offered Save as…. Desktop app and dev builds only; the browser build is unchanged.
+  Undo and Redo belong to the host (a guest's are refused with a note, and the host's send everyone the whole model, so no
+  copy can differ). Opening a group is shared too, so everyone is in the group the last person opened (locks come in step 2).
+  The room code is the only gate and nothing is encrypted: use `wss://` across the internet. The desktop app's page policy now
+  allows `ws:`/`wss:` connections for this (a plugin's worker still has no network).
+
 ## [0.3.18] - 2026-12-10
 
 ### Added

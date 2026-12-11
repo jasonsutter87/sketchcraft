@@ -48,6 +48,7 @@ import { formatLength, parseLengths } from "./units";
 import { autoTagColor, ACCENT, WARN_RED, BACKGROUNDS, hasSky, skyDome, tintSky } from "./viewport/colors";
 import { hexNumber, loadSelectionStyle, onSelectionStyle } from "./selectionstyle";
 import { splitLocked } from "./viewport/lockedsel";
+import { PresenceLayer } from "./viewport/presence";
 import { closedPartOf, FACE_TOOLS } from "./viewport/closedpart";
 import { FrameWatch } from "./viewport/framewatch";
 import { FrameGovernor, LIVE_BASE_EXPOSURE, LIVE_PRESETS, effectiveQuality, exposureOf, liveFill, liveStyles, qualityOf, type LiveStats } from "./viewport/live";
@@ -119,6 +120,12 @@ interface MoveArgs<K extends Op["t"]> {
 
 /** Parallel to Edge and Edge Extension (#520): magenta, as in SketchUp */
 const PARALLEL_COLOR = 0xd23fd2;
+
+/** Build with friends: another builder's selection is a lighter tint than your own, with edges a little thinner. */
+const REMOTE_TINT = 0.3;
+const REMOTE_WIDTH = 4;
+/** How often (ms) this person's pointer place is worked out and sent on */
+const PRESENCE_POINTER_MS = 60;
 
 export default function Viewport(props: Props) {
   const { language } = useLocale();
@@ -195,6 +202,8 @@ export default function Viewport(props: Props) {
   /** SubD mode: the cage editor while a subdivision object is being shaped */
   const cageEd = useRef<CageEditor | null>(null);
   const lastPointer = useRef({ x: 0, y: 0 });
+  /** Build with friends: the other builders' pins and name tags (null until the view is up) */
+  const presence = useRef<PresenceLayer | null>(null);
   /** lights: the sky, where the sun sits around the model, and a sun-study angle */
   const rig = useRef<{ hemi: THREE.HemisphereLight | null; c: THREE.Vector3; r: number; sun: [number, number] | null }>({ hemi: null, c: new THREE.Vector3(), r: 20, sun: null });
   const [cageUi, setCageUi] = useState<CageUi | null>(null);
@@ -484,6 +493,10 @@ export default function Viewport(props: Props) {
     const { hemi, sun } = makeLights();
     rig.current.hemi = hemi;
     world.add(hemi, sun, sun.target);
+    if (labelLayer.current) {
+      presence.current = new PresenceLayer(labelLayer.current);
+      world.add(presence.current.group);
+    }
 
     const ground = new THREE.Group();
     const grid = groundGrid();
@@ -696,6 +709,13 @@ export default function Viewport(props: Props) {
       if (draw || refining) frames.drew(renderer, world, cam, extra);
       updateCoach();
       placeLabels();
+      if (presence.current) {
+        // a pin still gliding to its place is a picture that changes
+        if (presence.current.tick(nowMs, cam)) frames.invalidate();
+        const { x: px, y: py } = paneOffset();
+        const pr = viewRect();
+        presence.current.place(cam, { x: px, y: py, w: pr.width, h: pr.height });
+      }
       raf = requestAnimationFrame(loop);
     };
     loop();
@@ -712,6 +732,8 @@ export default function Viewport(props: Props) {
       liveRef.current.rig?.dispose();
       liveRef.current.rig = null;
       liveRef.current.sky.dispose();
+      presence.current?.dispose();
+      presence.current = null;
       renderer.dispose();
       el.removeChild(renderer.domElement);
     };
@@ -1630,6 +1652,13 @@ export default function Viewport(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.sel]);
 
+  // Build with friends: the others' pins move with each update; their selections are part of the overlay
+  useEffect(() => {
+    presence.current?.set(props.presence?.remotes ?? []);
+    drawOverlay();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.presence?.remotes]);
+
   // Room mode: the rooms' labels follow the model (a pulled wall changes an area), and the walls can be shown low
   useEffect(() => {
     if (!t.current || !scene) return;
@@ -2202,6 +2231,21 @@ export default function Viewport(props: Props) {
     return seg;
   }
 
+  /** A selection drawn into the overlay: its faces tinted, its edges drawn wide, and a box round each whole group or component. */
+  function addSelection(into: THREE.Group, part: Sel, color: number, tint: number, width: number) {
+    const partOwners = ownersOf(part);
+    if (partOwners.size) into.add(overlayMesh(trianglesOf(partOwners), tint, color));
+    const sl = selectionLines(part);
+    if (sl.length) into.add(width > 1 ? wideLines(sl, color, width) : lines(sl, color, false));
+    // a box around whole groups / components
+    for (const id of [...part.groups, ...part.instances]) {
+      const pos = trianglesOf(part.groups.includes(id) ? groupFaces(id) : new Set([id]));
+      if (!pos.length) continue;
+      const b = new THREE.Box3().setFromBufferAttribute(new THREE.Float32BufferAttribute(pos, 3));
+      into.add(new THREE.Box3Helper(b, new THREE.Color(color)));
+    }
+  }
+
   function drawOverlay() {
     const T = t.current;
     const s = live.current.scene;
@@ -2215,19 +2259,9 @@ export default function Viewport(props: Props) {
     const look = selLook.current;
     // what is on a locked tag is red (#558)
     const { free, locked } = splitLocked(sel, s);
-    for (const [part, color] of [[free, hexNumber(look.color)], [locked, WARN_RED]] as const) {
-      const partOwners = ownersOf(part);
-      if (partOwners.size) T.overlay.add(overlayMesh(trianglesOf(partOwners), look.tint, color));
-      const sl = selectionLines(part);
-      if (sl.length) T.overlay.add(look.width > 1 ? wideLines(sl, color, look.width) : lines(sl, color, false));
-      // a box around whole groups / components
-      for (const id of [...part.groups, ...part.instances]) {
-        const pos = trianglesOf(part.groups.includes(id) ? groupFaces(id) : new Set([id]));
-        if (!pos.length) continue;
-        const b = new THREE.Box3().setFromBufferAttribute(new THREE.Float32BufferAttribute(pos, 3));
-        T.overlay.add(new THREE.Box3Helper(b, new THREE.Color(color)));
-      }
-    }
+    for (const [part, color] of [[free, hexNumber(look.color)], [locked, WARN_RED]] as const) addSelection(T.overlay, part, color, look.tint, look.width);
+    // Build with friends: what each other builder has selected, in their colour
+    for (const r of live.current.presence?.remotes ?? []) if (r.cursor?.sel) addSelection(T.overlay, r.cursor.sel, hexNumber(r.color), REMOTE_TINT, REMOTE_WIDTH);
     // what a click would do, shown on what it would do it to
     const tool = live.current.tool;
     const h = st.current.hover;
@@ -5602,12 +5636,24 @@ export default function Viewport(props: Props) {
     const leave = () => {
       setHint(null);
       if (badge.current) badge.current.style.opacity = "0";
+      live.current.presence?.onCursor(null);
+    };
+    // Build with friends: where the pointer is in the model (what it is over, else the ground), sent on a few times a second
+    let sharedAt = 0;
+    const shareCursor = (e: PointerEvent) => {
+      const room = live.current.presence;
+      const now = performance.now();
+      if (!room || now - sharedAt < PRESENCE_POINTER_MS) return;
+      sharedAt = now;
+      const hit = pick(e)?.point ?? ray(e).intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), new THREE.Vector3());
+      room.onCursor(hit ? [hit.x, hit.y, hit.z] : null);
     };
     el.addEventListener("pointerdown", touchDown, true);
     el.addEventListener("pointermove", touchMove, true);
     el.addEventListener("pointerup", touchUp, true);
     el.addEventListener("pointercancel", touchUp, true);
     el.addEventListener("pointermove", move);
+    el.addEventListener("pointermove", shareCursor);
     el.addEventListener("pointerdown", down);
     el.addEventListener("pointerup", up);
     el.addEventListener("contextmenu", contextEvent);
@@ -5621,6 +5667,7 @@ export default function Viewport(props: Props) {
       el.removeEventListener("pointerup", touchUp, true);
       el.removeEventListener("pointercancel", touchUp, true);
       el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointermove", shareCursor);
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointerup", up);
       el.removeEventListener("contextmenu", contextEvent);

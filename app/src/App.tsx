@@ -34,6 +34,10 @@ import { SettingsDialog } from "./settingsdialog";
 import { plainScene } from "./instanced";
 import { clock, LiveLink, rememberLink, rememberedLink, type LinkConfig, type LinkStatus } from "./livelink";
 import { LiveLinkDialog, baseName, linkLine } from "./livelinkdialog";
+import { GroupDialog } from "./groupdialog";
+import { GroupBar } from "./groupbar";
+import { enterRoom, leaveRoom, useRoom } from "./group/store";
+import type { RemoteView } from "./viewport/presence";
 import { Icons, Logo } from "./icons";
 import { BuildOptions, BuildTools, SETTINGS_TOOLS, Sandbox } from "./buildpanels";
 import { ContextMenu, contextItems } from "./contextmenu";
@@ -300,6 +304,7 @@ function ModelingApp() {
   const [showText3d, setShowText3d] = useState(false);
   // Live link (#299): the model re-exported for a renderer after changes settle (desktop app only)
   const [showLiveLink, setShowLiveLink] = useState(false);
+  const [showGroup, setShowGroup] = useState(false);
   const [linkStatus, setLinkStatus] = useState<LinkStatus>(LiveLink.idle());
   const liveLink = useMemo(
     () =>
@@ -319,6 +324,8 @@ function ModelingApp() {
   useEffect(() => liveLink.subscribe(setLinkStatus), [liveLink]);
   useEffect(() => () => liveLink.stop(), [liveLink]);
   const linkAvailable = inTauri && !onMobileApp && !inWasm;
+  // Build with friends: the desktop app, and a dev build (the browser build's page policy allows no other servers)
+  const groupAvailable = (inTauri && !onMobileApp) || import.meta.env.DEV;
   // Project texture: the panel is about the selection it opened on
   const [showProjection, setShowProjection] = useState(false);
   // the UV editor
@@ -617,6 +624,34 @@ function ModelingApp() {
     },
     [refreshSoon, say]
   );
+  // Build with friends: the room this window is in, if any, and what it needs from the page
+  const room = useRoom();
+  const lastAt = useRef<Vec3 | null>(null);
+  const shareWhere = useCallback((at: Vec3 | null) => ((lastAt.current = at), room?.setCursor(at, sel)), [room, sel]);
+  const joinRoom = useCallback(
+    async (o: Parameters<typeof enterRoom>[0]) =>
+      (
+        await enterRoom(o, {
+          t: (key) => trRef.current(key),
+          notify: (key, bad, vars) => say(Object.entries(vars ?? {}).reduce((text, [k, v]) => text.replace(`{${k}}`, () => v), trRef.current(key)), bad),
+          changed: refreshSoon,
+        })
+      ).code,
+    [say, refreshSoon]
+  );
+  const [remotes, setRemotes] = useState<RemoteView[]>([]);
+  useEffect(() => {
+    if (!room) return setRemotes([]);
+    const show = (rs: ReturnType<typeof room.remotes>) => setRemotes(rs.map((r) => ({ id: r.person.userId, name: r.person.name, color: r.person.color, cursor: r.cursor })));
+    show(room.remotes());
+    return room.onRemotes(show);
+  }, [room]);
+  // what this person has selected goes along with where the pointer is
+  useEffect(() => {
+    if (room) room.setCursor(lastAt.current, sel);
+  }, [room, sel]);
+  const presence = useMemo(() => (room ? { remotes, onCursor: shareWhere } : undefined), [room, remotes, shareWhere]);
+  const saveAsNow = () => void file.save(true);
   // what a plugin says is shown as the plugin's, never in the app's own voice
   const sayAs = useCallback((plugin: Plugin, t: string, bad?: boolean, undo?: boolean) => say(plugin.builtin ? t : trRef.current("app.pluginSays").replace("{name}", () => String(cleanLabel(plugin.name, 40))).replace("{text}", () => String(t)), bad, undo), [say]);
   const { plugins, setPlugins, pluginShown, setPluginShown, pluginRuns, toolSession, pluginTool, pluginForm, runningPlugins, reloadPlugins, livePlugins, pluginButtons, runPluginCommand } = usePlugins({ sel, setSel, scene, tool, setTool, say, sayAs, runForPlugin, refresh, appCommand: (pid, cid) => (pid === PLAY_PLUGIN && cid === "play" ? (startPlayRef.current(), true) : false) });
@@ -1417,6 +1452,7 @@ function ModelingApp() {
       },
     },
     desktop: inTauri,
+    groupBuild: groupAvailable,
     blender: blenderHere,
     textureCraft,
     file: {
@@ -1521,6 +1557,7 @@ function ModelingApp() {
       location: () => setShowLocation(true),
       text3d: () => setShowText3d(true),
       liveLink: () => setShowLiveLink(true),
+      groupBuild: () => setShowGroup(true),
       projection: askProjection,
       positionTexture: askPosition,
       uvEditor: askUv,
@@ -2207,6 +2244,7 @@ function ModelingApp() {
           setTool={chooseTool}
           sel={sel}
           setSel={setSel}
+          presence={presence}
           color={color}
           setColor={setColor}
           paintMaterial={paintMaterial}
@@ -2528,6 +2566,8 @@ function ModelingApp() {
             onClose={() => setShowLiveLink(false)}
           />
         )}
+        {showGroup && <GroupDialog onEnter={joinRoom} onClose={() => setShowGroup(false)} />}
+        {room && <GroupBar room={room} onLeave={leaveRoom} onSaveAs={saveAsNow} />}
         {showText3d && scene && <Text3dDialog scene={scene} run={run} camera={() => api.current!.camera()} onClose={() => setShowText3d(false)} onToast={say} />}
         {showWebExport && scene && <WebExportDialog scene={scene} styles={styles} camera={() => ({ ...api.current!.camera() })} base={modelBase(currentFile)} onClose={() => setShowWebExport(false)} onToast={say} />}
         {showFlipExport && scene && <FlipbookExportDialog scene={scene} camera={() => ({ ...api.current!.camera() })} base={modelBase(currentFile)} onClose={() => setShowFlipExport(false)} onToast={say} />}

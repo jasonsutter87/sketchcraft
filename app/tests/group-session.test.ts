@@ -1,0 +1,483 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { GroupSession, RoomError, FORWARD_TIMEOUT_MS, type Deps, type ReplyLike, type SocketLike } from "../src/group/session";
+import { MAX_BUILDERS, roomIdFor } from "../src/group/code";
+import { Clock, envelope, newUlid, nudge, type Cmd } from "../src/group/wire";
+import { decide } from "../src/group/filter";
+
+// ---- a small stand-in for partyparrot: rooms, welcome, presence, relay of nudges and cursors (not the sender), as its spec says ----
+class FakeServer {
+  rooms = new Map<string, Map<string, { name: string; color: string; socket: FakeSocket }>>();
+  /** a nudge for which this says true is dropped on the way (the server's silent rate limit) */
+  drop: ((prop: string, from: string) => boolean) | null = null;
+  seen: { from: string; prop: string }[] = [];
+  open(url: string): FakeSocket {
+    const s = new FakeSocket(this, url.split("/p/")[1]);
+    queueMicrotask(() => s.onopen?.());
+    return s;
+  }
+  send(to: FakeSocket, type: string, from: string, payload: object) {
+    const env = { proto: "partyparrot", v: 1, type, id: newUlid(), room: to.room, from, t: [1, new Date().toISOString()], payload };
+    queueMicrotask(() => to.onmessage?.({ data: JSON.stringify(env) }));
+  }
+  receive(s: FakeSocket, raw: string) {
+    const m = JSON.parse(raw);
+    const room = this.rooms.get(s.room) ?? new Map();
+    this.rooms.set(s.room, room);
+    if (m.type === "hello") {
+      s.userId = m.payload.userId;
+      const others = [...room.values()].map((u) => ({ userId: u.socket.userId, displayName: u.name, color: u.color, idle: false }));
+      room.set(s.userId, { name: m.payload.displayName, color: m.payload.color, socket: s });
+      this.send(s, "welcome", "0".repeat(26), { self: { userId: s.userId, displayName: m.payload.displayName, color: m.payload.color }, users: others, locks: [], chat: [] });
+      for (const [id, u] of room) if (id !== s.userId) this.send(u.socket, "presence", "0".repeat(26), { userId: s.userId, displayName: m.payload.displayName, color: m.payload.color, idle: false, joined: true });
+      return;
+    }
+    if (m.type === "bye") return this.leave(s);
+    if (m.type === "nudge") this.seen.push({ from: s.userId, prop: m.payload.prop });
+    if (m.type === "nudge" && this.drop?.(m.payload.prop, s.userId)) return;
+    if (m.type === "nudge" || m.type === "cursor") for (const [id, u] of room) if (id !== s.userId) this.send(u.socket, m.type, s.userId, m.payload);
+  }
+  leave(s: FakeSocket) {
+    const room = this.rooms.get(s.room);
+    if (!room?.delete(s.userId)) return;
+    for (const u of room.values()) this.send(u.socket, "presence", "0".repeat(26), { userId: s.userId, displayName: "x", color: "#3D8AFF", idle: false, joined: false });
+  }
+}
+class FakeSocket implements SocketLike {
+  onopen: (() => void) | null = null;
+  onmessage: ((ev: { data: unknown }) => void) | null = null;
+  onclose: ((ev: { code?: number }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  userId = "";
+  constructor(private server: FakeServer, readonly room: string) {}
+  send(data: string) {
+    this.server.receive(this, data);
+  }
+  close() {
+    this.server.leave(this);
+  }
+}
+
+/** time we move by hand, so the 80 ms flushes and the timeouts happen when the test says */
+class Time {
+  now = 0;
+  private jobs: { at: number; fn: () => void; every?: number; id: number }[] = [];
+  private n = 0;
+  every = (fn: () => void, ms: number) => this.add(fn, ms, ms);
+  after = (fn: () => void, ms: number) => this.add(fn, ms);
+  private add(fn: () => void, ms: number, every?: number) {
+    const id = ++this.n;
+    this.jobs.push({ at: this.now + ms, fn, every, id });
+    return () => void (this.jobs = this.jobs.filter((j) => j.id !== id));
+  }
+  async step(ms = 40) {
+    for (let left = ms; left > 40; left -= 40) await this.step(40);
+    this.now += Math.min(ms, 40);
+    for (const j of [...this.jobs].sort((a, b) => a.at - b.at)) {
+      if (j.at > this.now || !this.jobs.includes(j)) continue;
+      if (j.every) j.at += j.every;
+      else this.jobs = this.jobs.filter((x) => x !== j);
+      j.fn();
+    }
+    for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
+  }
+  /** move time until `done` (or give up: a test that waits for something that never happens fails with that) */
+  async until(done: () => boolean, limitMs = 30_000) {
+    for (let t = 0; !done() && t < limitMs; t += 40) await this.step();
+    if (!done()) throw new Error("timed out waiting");
+  }
+}
+
+// ---- a model that is a list of commands: deterministic, like the engine ----
+class Engine {
+  model: Cmd[] = [];
+  ran: { cmd: string; label: string }[] = [];
+  async runShared(cmd: Cmd, label: string): Promise<ReplyLike> {
+    this.ran.push({ cmd: String(cmd.cmd), label });
+    if (cmd.cmd === "boom") return { ok: false, error: "no such thing" };
+    if (["open", "save", "install_plugin", "plugins"].includes(String(cmd.cmd))) return { ok: false, error: "plugins can't do that" };
+    this.model.push(cmd);
+    return { ok: true, face: this.model.length };
+  }
+  /** what the page's own exec does for the person here */
+  real = (cmd: Cmd) => async (): Promise<ReplyLike> => {
+    if (cmd.cmd === "new") this.model = [];
+    else if (decide("host", cmd).route === "share") this.model.push(cmd);
+    return { ok: true };
+  };
+}
+
+interface Member {
+  s: GroupSession;
+  e: Engine;
+  notes: string[];
+  changed: number;
+}
+
+let time: Time, server: FakeServer, roomId: string;
+const CODE = "ABC234";
+
+function member(name: string, role: "host" | "guest"): Member {
+  const e = new Engine();
+  const m: Member = { e, notes: [], changed: 0, s: null as never };
+  const deps: Deps = {
+    open: (url) => server.open(url),
+    now: () => time.now,
+    timers: { every: time.every, after: time.after },
+    runShared: (cmd, label) => e.runShared(cmd, label),
+    modelText: async () => JSON.stringify(e.model),
+    openModel: async (text) => ((e.model = JSON.parse(text)), { ok: true }),
+    changed: () => void m.changed++,
+    t: (key) => key,
+    notify: (key) => void m.notes.push(key),
+  };
+  m.s = new GroupSession({ server: "ws://x", code: CODE, roomId, role, name, color: "#3D8AFF", roomName: "Test room" }, deps);
+  return m;
+}
+
+/** wait (moving time) for something that answers later */
+async function answered<T>(p: Promise<T>): Promise<T> {
+  let done = false;
+  void p.then(() => (done = true), () => (done = true));
+  await time.until(() => done);
+  return p;
+}
+
+/** a person talking to the server by hand, as a hostile client would */
+async function rawGuest(): Promise<{ id: string; send: (prop: string, value: unknown) => void; got: any[] }> {
+  const socket = new FakeSocket(server, roomId);
+  const id = newUlid();
+  const got: any[] = [];
+  socket.onmessage = (ev) => got.push(JSON.parse(String(ev.data)));
+  socket.send(JSON.stringify(envelope(new Clock(), "hello", roomId, id, { userId: id, displayName: "Mallory", color: "#E84545" }, 0)));
+  await time.step();
+  return { id, got, send: (prop, value) => socket.send(JSON.stringify(nudge(new Clock(), roomId, id, prop as never, value))) };
+}
+
+/** run a model-changing command the way the page does: through the room's gate */
+const run = (m: Member, cmd: Cmd): Promise<ReplyLike> => m.s.gate(cmd, m.e.real(cmd)) ?? m.e.real(cmd)();
+
+async function start(): Promise<{ host: Member; ana: Member }> {
+  const host = member("Host", "host");
+  await Promise.all([host.s.connect(), time.step()]);
+  const ana = member("Ana", "guest");
+  await Promise.all([ana.s.connect(), time.step()]);
+  await time.until(() => ana.s.view().phase === "live");
+  return { host, ana };
+}
+
+beforeEach(async () => {
+  time = new Time();
+  server = new FakeServer();
+  roomId = await roomIdFor(CODE);
+});
+
+describe("making and joining a room", () => {
+  it("creates a room that is the host's, then a guest joins and sees the host's model", async () => {
+    const host = member("Host", "host");
+    host.e.model = [{ cmd: "rect", at: 1 }, { cmd: "rect", at: 2 }];
+    await Promise.all([host.s.connect(), time.step()]);
+    expect(host.s.view().phase).toBe("live");
+    const ana = member("Ana", "guest");
+    await Promise.all([ana.s.connect(), time.step()]);
+    expect(ana.s.view().phase).toBe("loading");
+    await time.until(() => ana.s.view().phase === "live");
+    expect(ana.e.model).toEqual(host.e.model);
+    expect(ana.s.view().people.map((p) => [p.name, p.host, p.you])).toEqual([["Host", true, false], ["Ana", false, true]]);
+    expect(host.s.view().people.map((p) => p.name)).toEqual(["Host", "Ana"]);
+  });
+
+  it("will not create a room that already has people in it", async () => {
+    const a = member("A", "host");
+    await Promise.all([a.s.connect(), time.step()]);
+    const b = member("B", "host");
+    const done = b.s.connect().catch((e) => e);
+    await time.step();
+    expect(await done).toMatchObject({ reason: "taken" });
+    expect(b.s.view().phase).toBe("closed");
+  });
+
+  it("says when there is no room with that code", async () => {
+    const g = member("G", "guest");
+    const done = g.s.connect().catch((e) => e);
+    await time.step();
+    const err = await done;
+    expect(err).toBeInstanceOf(RoomError);
+    expect(err.reason).toBe("no-room");
+  });
+
+  it("gives up when the server never answers", async () => {
+    server.open = () => new FakeSocket(server, roomId); // never says open
+    const g = member("G", "guest");
+    const done = g.s.connect().catch((e) => e);
+    await time.until(() => false, 9000).catch(() => {});
+    expect((await done).reason).toBe("unreachable");
+  });
+
+  it("turns the seventh builder away, and the host ignores them anyway", async () => {
+    const { host } = await start();
+    const guests: Member[] = [];
+    for (let i = 0; i < MAX_BUILDERS - 2; i++) {
+      const g = member(`G${i}`, "guest");
+      await Promise.all([g.s.connect(), time.step()]);
+      guests.push(g);
+    }
+    expect(host.s.view().people).toHaveLength(MAX_BUILDERS);
+    const seventh = member("Late", "guest");
+    const done = seventh.s.connect().catch((e) => e);
+    await time.step();
+    expect((await done).reason).toBe("full");
+    // one that would not hear no: its requests are not run
+    const rude = await rawGuest();
+    const before = host.e.ran.length;
+    rude.send("req", { rid: 1, cmd: { cmd: "rect" } });
+    await time.step(400);
+    expect(host.e.ran.length).toBe(before);
+  });
+});
+
+describe("shared edits", () => {
+  it("runs a guest's command on the host, then on every copy, in order", async () => {
+    const { host, ana } = await start();
+    const r = await answered(run(ana, { cmd: "rect", at: 1 }));
+    expect(r.ok).toBe(true);
+    // the guest did not run it itself; it applied what the host said, and got the host's answer
+    expect(r.face).toBe(1);
+    await time.until(() => ana.e.model.length === 1);
+    expect(host.e.model).toEqual(ana.e.model);
+    expect(host.e.ran).toContainEqual({ cmd: "rect", label: "Ana (room)" });
+    expect(ana.e.ran.map((x) => x.label)).toEqual(["room"]);
+  });
+
+  it("runs the host's own commands there, and sends them to the guest", async () => {
+    const { host, ana } = await start();
+    for (let i = 1; i <= 5; i++) await run(host, { cmd: "rect", at: i });
+    await time.until(() => ana.e.model.length === 5);
+    expect(ana.e.model.map((c) => c.at)).toEqual([1, 2, 3, 4, 5]);
+    expect(host.e.model).toEqual(ana.e.model);
+  });
+
+  it("keeps copies the same when the host and a guest both draw at once", async () => {
+    const { host, ana } = await start();
+    const bob = member("Bob", "guest");
+    await Promise.all([bob.s.connect(), time.step()]);
+    await time.until(() => bob.s.view().phase === "live");
+    await Promise.all([
+      ...[1, 2, 3].map((i) => run(host, { cmd: "rect", from: "host", i })),
+      ...[1, 2, 3].map((i) => run(ana, { cmd: "rect", from: "ana", i })),
+      ...[1, 2, 3].map((i) => run(bob, { cmd: "rect", from: "bob", i })),
+      time.until(() => host.e.model.length === 9 && ana.e.model.length === 9 && bob.e.model.length === 9),
+    ]);
+    expect(ana.e.model).toEqual(host.e.model);
+    expect(bob.e.model).toEqual(host.e.model);
+  });
+
+  it("answers a guest whose command the host's engine refuses, and changes nothing", async () => {
+    const { host, ana } = await start();
+    const r = await answered(run(ana, { cmd: "boom" }));
+    expect(r).toMatchObject({ ok: false, error: "no such thing" });
+    await time.step(500);
+    expect(host.e.model).toEqual([]);
+    expect(ana.e.model).toEqual([]);
+  });
+
+  it("refuses a command the host's plugin filter refuses, even if a guest sends it by hand", async () => {
+    const { host } = await start();
+    const mallory = await rawGuest();
+    for (const cmd of [{ cmd: "install_plugin", data: "AAAA" }, { cmd: "open", data: "{}" }, { cmd: "plugins" }]) mallory.send("req", { rid: 7, cmd });
+    await time.step(600);
+    expect(host.e.model).toEqual([]); // nothing was run that changed the model
+    const answers = mallory.got.flatMap((m) => (m.payload?.prop === "op" ? m.payload.value.res : []));
+    expect(answers.length).toBe(3);
+    expect(answers.every((a: { ok: boolean; to: string; error: unknown }) => a.ok === false && a.to === mallory.id && typeof a.error === "string")).toBe(true);
+    // and a command with a file path in it is never even looked at
+    const ran = host.e.ran.length;
+    mallory.send("req", { rid: 8, cmd: { cmd: "save", path: "/etc/x" } });
+    await time.step(300);
+    expect(host.e.ran.length).toBe(ran);
+  });
+
+  it("gives a guest a clear refusal for Undo, and runs nothing", async () => {
+    const { ana } = await start();
+    const r = await run(ana, { cmd: "undo" });
+    expect(r).toEqual({ ok: false, error: "group.refuse.history" });
+  });
+
+  it("does not run a guest's model change while the model is still loading", async () => {
+    const host = member("Host", "host");
+    await Promise.all([host.s.connect(), time.step()]);
+    const g = member("G", "guest");
+    await Promise.all([g.s.connect(), time.step()]);
+    expect(g.s.view().phase).toBe("loading");
+    expect((await run(g, { cmd: "rect" })).error).toBe("group.err.loading");
+    expect(g.e.model).toEqual([]);
+  });
+
+  it("gives up on a host that does not answer", async () => {
+    const { host, ana } = await start();
+    server.drop = (prop, from) => from === host.s.selfId; // the host's messages never arrive
+    const done = run(ana, { cmd: "rect" });
+    await time.until(() => false, FORWARD_TIMEOUT_MS + 1000).catch(() => {});
+    expect(await done).toMatchObject({ ok: false, error: "group.err.hostSilent" });
+  });
+
+  it("does not run a command the guest only looks with: it stays on the guest's machine", async () => {
+    const { host, ana } = await start();
+    expect(ana.s.gate({ cmd: "pick", x: 1 }, async () => ({ ok: true }))).toBeNull();
+    expect(ana.s.gate({ cmd: "save", path: "/mine" }, async () => ({ ok: true }))).toBeNull();
+    expect(host.s.gate({ cmd: "info" }, async () => ({ ok: true }))).toBeNull();
+  });
+});
+
+describe("late joiners and lost messages", () => {
+  it("gives a late joiner the model, then the commands after it", async () => {
+    const { host } = await start();
+    for (let i = 1; i <= 4; i++) await run(host, { cmd: "rect", at: i });
+    await time.step(500);
+    const late = member("Late", "guest");
+    await Promise.all([late.s.connect(), time.step()]);
+    await run(host, { cmd: "rect", at: 5 }); // while the model is on its way
+    await time.until(() => late.e.model.length === 5);
+    expect(late.e.model).toEqual(host.e.model);
+    expect(late.s.view().phase).toBe("live");
+  });
+
+  it("notices a dropped message and asks for the model again", async () => {
+    const { host, ana } = await start();
+    await run(host, { cmd: "rect", at: 1 });
+    await time.until(() => ana.e.model.length === 1);
+    let dropped = false;
+    server.drop = (prop) => (prop === "op" && !dropped ? (dropped = true) : false); // the server drops one command, silently
+    await run(host, { cmd: "rect", at: 2 });
+    await time.step(300);
+    server.drop = null;
+    await run(host, { cmd: "rect", at: 3 });
+    await time.until(() => ana.e.model.length === 3 && ana.s.view().phase === "live");
+    expect(ana.e.model).toEqual(host.e.model);
+    expect(server.seen.some((m) => m.prop === "need" && m.from === ana.s.selfId)).toBe(true);
+  });
+
+  it("notices when the host is ahead even if no later command comes", async () => {
+    const { host, ana } = await start();
+    let dropped = false;
+    server.drop = (prop) => (prop === "op" && !dropped ? (dropped = true) : false);
+    await run(host, { cmd: "rect", at: 1 });
+    await time.step(300);
+    server.drop = null;
+    expect(ana.e.model).toEqual([]);
+    await time.until(() => ana.e.model.length === 1); // the host's periodic "I am at N" tells it
+    expect(ana.e.model).toEqual(host.e.model);
+  });
+
+  it("goes back to the host's model after a command the guest cannot apply", async () => {
+    const { host, ana } = await start();
+    ana.e.runShared = async () => ({ ok: false, error: "different" });
+    await run(host, { cmd: "rect", at: 1 });
+    await time.step(300);
+    ana.e.runShared = Engine.prototype.runShared.bind(ana.e);
+    await time.until(() => ana.e.model.length === 1);
+    expect(ana.e.model).toEqual(host.e.model);
+  });
+
+  it("leaves the room when its copy keeps going wrong, instead of asking for ever", async () => {
+    const { host, ana } = await start();
+    ana.e.runShared = async () => ({ ok: false, error: "different" });
+    for (let i = 1; i <= 12 && ana.s.view().phase !== "closed"; i++) {
+      await run(host, { cmd: "rect", at: i });
+      await time.step(4000);
+    }
+    expect(ana.s.view().phase).toBe("closed");
+    expect(ana.notes).toContain("group.err.sync");
+  });
+
+  it("sends everyone the whole model after the host does something that is not a command (Undo, New)", async () => {
+    const { host, ana } = await start();
+    await run(host, { cmd: "rect", at: 1 });
+    await run(host, { cmd: "rect", at: 2 });
+    await time.until(() => ana.e.model.length === 2);
+    await run(host, { cmd: "new" });
+    expect(host.e.model).toEqual([]);
+    await time.until(() => ana.e.model.length === 0 && ana.s.view().phase === "live");
+    await run(host, { cmd: "rect", at: 9 });
+    await time.until(() => ana.e.model.length === 1);
+    expect(ana.e.model).toEqual(host.e.model);
+  });
+
+  it("does not take a model from anyone but the host", async () => {
+    const { ana } = await start();
+    const evil = member("Evil", "guest");
+    await Promise.all([evil.s.connect(), time.step()]);
+    await time.until(() => evil.s.view().phase === "live");
+    const out = nudge(new Clock(), roomId, evil.s.selfId, "op", { seq: 1, cmds: [{ cmd: "rect", at: 666 }], res: [] });
+    server.rooms.get(roomId)!.get(evil.s.selfId)!.socket.send(JSON.stringify(out));
+    await time.step(400);
+    expect(ana.e.model).toEqual([]);
+  });
+});
+
+describe("people leaving", () => {
+  it("shows a guest gone when they leave", async () => {
+    const { host, ana } = await start();
+    ana.s.leave();
+    await time.until(() => host.s.view().people.length === 1);
+    expect(host.s.view().people.map((p) => p.name)).toEqual(["Host"]);
+    expect(host.notes).toContain("group.left");
+    expect(ana.s.view().phase).toBe("closed");
+  });
+
+  it("tells a guest the host left, and keeps their copy", async () => {
+    const { host, ana } = await start();
+    await run(host, { cmd: "rect", at: 1 });
+    await time.until(() => ana.e.model.length === 1);
+    host.s.leave();
+    await time.until(() => ana.s.view().phase === "host-left");
+    expect(ana.e.model).toHaveLength(1);
+    // the room is over: a guest's edits are local again
+    expect(ana.s.gate({ cmd: "rect" }, async () => ({ ok: true }))).toBeNull();
+  });
+
+  it("answers pending requests with an error when the room ends", async () => {
+    const { host, ana } = await start();
+    server.drop = (_p, from) => from === host.s.selfId;
+    const pending = run(ana, { cmd: "rect" });
+    await time.step(200);
+    ana.s.leave();
+    expect(await pending).toMatchObject({ ok: false });
+  });
+});
+
+describe("presence", () => {
+  it("shows where the others are and what they have selected", async () => {
+    const { host, ana } = await start();
+    ana.s.setCursor([1.5, -2, 3], { faces: [4], edges: [], groups: [], instances: [2] });
+    await time.step(200);
+    const r = host.s.remotes().find((x) => x.person.name === "Ana")!;
+    expect(r.cursor).toEqual({ x: 1.5, y: -2, z: 3, off: false, sel: { faces: [4], edges: [], groups: [], instances: [2] } });
+    ana.s.setCursor(null, null);
+    await time.step(200);
+    expect(host.s.remotes().find((x) => x.person.name === "Ana")!.cursor?.off).toBe(true);
+  });
+
+  it("sends a cursor at most ten times a second", async () => {
+    const { host, ana } = await start();
+    let seen = 0;
+    host.s.onRemotes(() => seen++);
+    for (let i = 0; i < 100; i++) {
+      ana.s.setCursor([i, 0, 0], null);
+      await time.step(5);
+    }
+    await time.step(300);
+    expect(seen).toBeLessThanOrEqual(8 + 6);
+    expect(host.s.remotes().find((x) => x.person.name === "Ana")!.cursor?.x).toBe(99);
+  });
+
+  it("ignores a cursor from someone who is not in the room, and one that is nonsense", async () => {
+    const { host, ana } = await start();
+    const hostSocket = server.rooms.get(roomId)!.get(host.s.selfId)!.socket;
+    const stranger = newUlid();
+    server.send(hostSocket, "cursor", stranger, { x: 1, y: 1 });
+    server.send(hostSocket, "cursor", ana.s.selfId, { x: "1", y: 1e12 });
+    await time.step(100);
+    expect(host.s.remotes().map((r) => r.person.name)).toEqual(["Ana"]);
+    expect(host.s.remotes()[0].cursor).toBeNull();
+  });
+});
