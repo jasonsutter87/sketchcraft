@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { GroupSession, RoomError, FORWARD_TIMEOUT_MS, type Deps, type ReplyLike, type SocketLike } from "../src/group/session";
 import { MAX_BUILDERS, roomIdFor } from "../src/group/code";
-import { Clock, envelope, newUlid, nudge, type Cmd } from "../src/group/wire";
+import { Clock, MAX_ROOM_NAME, envelope, newUlid, nudge, type Cmd } from "../src/group/wire";
 import { decide } from "../src/group/filter";
 
 // ---- a small stand-in for partyparrot: rooms, welcome, presence, relay of nudges and cursors (not the sender), as its spec says ----
@@ -116,7 +116,7 @@ interface Member {
 let time: Time, server: FakeServer, roomId: string;
 const CODE = "ABC234";
 
-function member(name: string, role: "host" | "guest"): Member {
+function member(name: string, role: "host" | "guest", roomName = "Test room"): Member {
   const e = new Engine();
   const m: Member = { e, notes: [], changed: 0, s: null as never };
   const deps: Deps = {
@@ -130,7 +130,7 @@ function member(name: string, role: "host" | "guest"): Member {
     t: (key) => key,
     notify: (key) => void m.notes.push(key),
   };
-  m.s = new GroupSession({ server: "ws://x", code: CODE, roomId, role, name, color: "#3D8AFF", roomName: "Test room" }, deps);
+  m.s = new GroupSession({ server: "ws://x", code: CODE, roomId, role, name, color: "#3D8AFF", roomName }, deps);
   return m;
 }
 
@@ -184,6 +184,25 @@ describe("making and joining a room", () => {
     expect(ana.e.model).toEqual(host.e.model);
     expect(ana.s.view().people.map((p) => [p.name, p.host, p.you])).toEqual([["Host", true, false], ["Ana", false, true]]);
     expect(host.s.view().people.map((p) => p.name)).toEqual(["Host", "Ana"]);
+  });
+
+  it("shows a guest the room's name from the host, cleaned and cut, and ignores anyone else's", async () => {
+    const host = member("Host", "host", `Plan\u0000 \u202Eroom\n${"x".repeat(MAX_ROOM_NAME * 2)}`);
+    await Promise.all([host.s.connect(), time.step()]);
+    const ana = member("Ana", "guest", "");
+    await Promise.all([ana.s.connect(), time.step()]);
+    expect(ana.s.view().roomName).toBe("");
+    await time.until(() => ana.s.view().phase === "live");
+    const shown = ana.s.view().roomName;
+    expect(shown.startsWith("Plan room")).toBe(true);
+    expect(shown.length).toBeLessThanOrEqual(MAX_ROOM_NAME);
+    expect(shown).not.toMatch(/[\u0000-\u001f\u202e]/);
+    expect(host.s.view().roomName).toBe(shown);
+    // a peer that is not the host cannot rename the room
+    const mallory = await rawGuest();
+    mallory.send("snap", { to: ana.s.view().people.find((p) => p.you)!.userId, sid: "abcd1234", i: 0, n: 2, data: "", seq: 0, room: "Evil" });
+    await time.step(400);
+    expect(ana.s.view().roomName).toBe(shown);
   });
 
   it("will not create a room that already has people in it", async () => {

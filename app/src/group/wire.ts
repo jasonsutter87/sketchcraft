@@ -18,6 +18,8 @@ export const SERVER_SENTINEL = "0".repeat(26);
 /** Longest name shown; a longer one is cut. */
 export const MAX_NAME = 24;
 export const DEFAULT_NAME = "Builder";
+/** Longest room name shown; a longer one is cut. */
+export const MAX_ROOM_NAME = 48;
 /** A command a guest asks the host to run, or the host sends on: how big one may be (JSON bytes). */
 export const MAX_CMD_BYTES = 24 * 1024;
 /** Most commands, and most answers, in one `op` message. */
@@ -112,6 +114,9 @@ export const cleanName = (v: unknown): string => cleanLabel(v, MAX_NAME) || DEFA
 /** A colour as the protocol writes it; anything else (it ends up in a style) is replaced by the palette's first. */
 export const cleanColor = (v: unknown): string => (typeof v === "string" && COLOR_RE.test(v.toUpperCase()) ? v.toUpperCase() : PALETTE[0]);
 
+/** A room name as it may be shown: same cleaning as a person's name, but empty stays empty (the bar then shows its default). */
+export const cleanRoomName = (v: unknown): string => cleanLabel(v, MAX_ROOM_NAME);
+
 export interface Person {
   userId: Ulid;
   name: string;
@@ -166,7 +171,7 @@ export interface Answer {
 export type AppMsg =
   | { kind: "req"; rid: number; cmd: Cmd }
   | { kind: "op"; seq: number; cmds: Cmd[]; res: Answer[] }
-  | { kind: "snap"; to: Ulid; sid: string; i: number; n: number; data: string; seq: number }
+  | { kind: "snap"; to: Ulid; sid: string; i: number; n: number; data: string; seq: number; room: string }
   | { kind: "need"; why: string }
   | { kind: "head"; seq: number }
   | { kind: "deny"; to: Ulid; reason: string };
@@ -213,7 +218,7 @@ export function parseApp(env: Envelope): AppMsg | null {
       const seq = int(value.seq, 0, MAX_SEQ);
       if (i == null || n == null || seq == null || i >= n || typeof value.to !== "string" || !ULID_RE.test(value.to)) return null;
       if (typeof value.sid !== "string" || !SID_RE.test(value.sid) || typeof value.data !== "string") return null;
-      return { kind: "snap", to: value.to, sid: value.sid, i, n, data: value.data, seq };
+      return { kind: "snap", to: value.to, sid: value.sid, i, n, data: value.data, seq, room: cleanRoomName(value.room) };
     }
     case "need":
       return typeof value.why === "string" && WHY_RE.test(value.why) ? { kind: "need", why: value.why } : null;

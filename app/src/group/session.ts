@@ -12,7 +12,7 @@ import { decide, type Role } from "./filter";
 import { OpBatcher, OpSequencer, type OpFrame } from "./ops";
 import { Outbox, type Priority } from "./outbox";
 import { packSnapshot, Reassembler, SnapshotTooBig, unpackSnapshot } from "./snapshot";
-import { Clock, CLIENT_VERSION, MAX_REPLY_BYTES, MAX_SELECTED, SERVER_SENTINEL, type Prop, cleanName, envelope, newUlid, nudge, parseApp, parseCmd, parseCursor, parseEnvelope, parsePerson, selectionPayload, type Answer, type Cmd, type CursorState, type PeerSelection, type Person, type Ulid } from "./wire";
+import { Clock, CLIENT_VERSION, MAX_REPLY_BYTES, MAX_SELECTED, SERVER_SENTINEL, type Prop, cleanName, cleanRoomName, envelope, newUlid, nudge, parseApp, parseCmd, parseCursor, parseEnvelope, parsePerson, selectionPayload, type Answer, type Cmd, type CursorState, type PeerSelection, type Person, type Ulid } from "./wire";
 import { MAX_BUILDERS } from "./code";
 
 export type Phase = "connecting" | "loading" | "live" | "reconnecting" | "host-left" | "closed";
@@ -124,7 +124,7 @@ export class GroupSession {
   readonly code: string;
   private readonly roomId: Ulid;
   private readonly me: Person;
-  private readonly roomName: string;
+  private roomName: string;
   private readonly url: string;
   private readonly clock = new Clock();
   private readonly out: Outbox;
@@ -169,7 +169,7 @@ export class GroupSession {
     this.role = o.role;
     this.code = o.code;
     this.roomId = o.roomId;
-    this.roomName = o.roomName;
+    this.roomName = cleanRoomName(o.roomName);
     this.url = `${o.server.replace(/\/+$/, "")}/p/${o.roomId}`;
     this.me = { userId: o.userId ?? newUlid(), name: cleanName(o.name), color: o.color };
     this.out = new Outbox(deps.now());
@@ -464,7 +464,14 @@ export class GroupSession {
       case "op":
         return this.operations({ seq: m.seq, cmds: m.cmds, res: m.res });
       case "snap":
-        if (m.to === this.me.userId || m.to === ALL) void this.piece(m);
+        if (m.to === this.me.userId || m.to === ALL) {
+          // the host names the room; a guest has no name of its own to show until it hears it
+          if (m.room && m.room !== this.roomName) {
+            this.roomName = m.room;
+            this.publish();
+          }
+          void this.piece(m);
+        }
         return;
       case "head":
         if (this.phase === "live" && this.seqr.behind(m.seq)) this.need("behind");
@@ -546,7 +553,7 @@ export class GroupSession {
         }
         const sid = newUlid().slice(-12).toLowerCase();
         const to = targets.length === 1 ? targets[0] : ALL;
-        pieces.forEach((data, i) => this.queue("snap", { to, sid, i, n: pieces.length, data, seq: taken.seq }, 1));
+        pieces.forEach((data, i) => this.queue("snap", { to, sid, i, n: pieces.length, data, seq: taken.seq, room: this.roomName }, 1));
       }
     } finally {
       this.snapBusy = false;

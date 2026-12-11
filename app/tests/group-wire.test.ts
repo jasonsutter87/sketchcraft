@@ -48,7 +48,8 @@ describe("the room's own messages", () => {
   it("reads a request, an op, a snapshot piece, a head, a need and a deny", () => {
     expect(app("req", { rid: 3, cmd })).toEqual({ kind: "req", rid: 3, cmd });
     expect(app("op", { seq: 5, cmds: [cmd], res: [{ to: me, rid: 3, ok: true, seq: 5, data: { face: 1 } }] })).toMatchObject({ kind: "op", seq: 5 });
-    expect(app("snap", { to: me, sid: "abcd1234", i: 0, n: 2, data: "QUJD", seq: 7 })).toMatchObject({ kind: "snap", i: 0, n: 2, seq: 7 });
+    expect(app("snap", { to: me, sid: "abcd1234", i: 0, n: 2, data: "QUJD", seq: 7 })).toMatchObject({ kind: "snap", i: 0, n: 2, seq: 7, room: "" });
+    expect(app("snap", { to: me, sid: "abcd1234", i: 0, n: 2, data: "QUJD", seq: 7, room: "Our\u0000 room" })).toMatchObject({ room: "Our room" });
     expect(app("head", { seq: 9 })).toEqual({ kind: "head", seq: 9 });
     expect(app("need", { why: "gap" })).toEqual({ kind: "need", why: "gap" });
     expect(app("deny", { to: me, reason: "full" })).toEqual({ kind: "deny", to: me, reason: "full" });

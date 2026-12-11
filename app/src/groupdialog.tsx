@@ -5,7 +5,7 @@ import { Sheet, SheetHead } from "./sheet";
 import { MAX_BUILDERS } from "./group/code";
 import { cleanServer, loadPrefs } from "./group/prefs";
 import { RoomError, type RoomErrorReason } from "./group/session";
-import { PALETTE, cleanName } from "./group/wire";
+import { MAX_ROOM_NAME, PALETTE, cleanName } from "./group/wire";
 import type { EnterOptions } from "./group/store";
 
 type Mode = EnterOptions["mode"];
@@ -85,7 +85,7 @@ export function GroupDialog({ onEnter, onClose }: { /** makes or joins the room;
       {mode === "create" ? (
         <label className="field">
           {t("group.roomName")}
-          <input value={roomName} maxLength={48} onChange={(e) => setRoomName(e.target.value)} data-testid="group-room-name" />
+          <input value={roomName} maxLength={MAX_ROOM_NAME} onChange={(e) => setRoomName(e.target.value)} data-testid="group-room-name" />
         </label>
       ) : (
         <label className="field">

@@ -128,6 +128,7 @@ try {
   check(await until(async () => (await ana.p.getByTestId('group-bar-code').innerText()).trim() === code), 'the bar shows the code');
   await join(ben, code, 1);
   check(await until(async () => (await people(ana)) === 2 && (await people(ben)) === 2), 'both see two builders in the bar');
+  check(await until(async () => (await ben.p.locator('.group-bar-name').innerText()).trim() === 'Studio'), "the guest's bar shows the room's name");
 
   // ---- a box drawn in A shows in B
   const box = (await X(ana, { cmd: 'rect', from: [0, 0, 0], to: [2, 2, 0] })).face;
@@ -153,6 +154,7 @@ try {
   await wait(500);
   await shot(ana, '1-host-sees-guest.png');
   await shot(ben, '2-guest-view.png');
+  await shot(ben, '5-guest-room-name.png');
 
   // ---- a late joiner gets the model
   const cam = await person('Cam');
