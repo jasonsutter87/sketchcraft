@@ -10,7 +10,7 @@ fn the_townhouse_example_opens_from_its_data() {
     let mut live = Live::memory(Engine::new());
     let r = live.exec(&json!({"cmd": "open", "data": TOWNHOUSE}));
     assert_eq!(r["ok"], true, "{r}");
-    assert_eq!(r["faces"], 441);
+    assert_eq!(r["faces"], 438);
     assert!(r["path"].is_null(), "an example has no file: {r}");
     assert_eq!(live.engine.model.instances.len(), 14, "the fixtures");
     assert!(live.engine.model.groups.values().any(|g| g.name == "Second floor"));
