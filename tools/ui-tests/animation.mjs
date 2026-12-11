@@ -266,7 +266,7 @@ await p.mouse.down();
 await p.mouse.move(kb.x + kb.width / 2 - lw * 0.2, kb.y + kb.height / 2, { steps: 6 });
 await p.mouse.up();
 check(await until(async () => JSON.stringify(px(g, await scene()).map((k) => k.t)) !== JSON.stringify(before)), 'dragging a key in the Dope Sheet moves it to another frame');
-check((await p.getByTestId('anim-key-inspector').count()) === 1, 'the key inspector shows its Value, Tangent, Ease and Frame');
+check(await until(async () => (await p.getByTestId('anim-key-inspector').count()) === 1), 'the key inspector shows its Value, Tangent, Ease and Frame');
 await p.getByTestId('anim-interp').selectOption('flat');
 check(await until(async () => px(g, await scene()).some((k) => k.interp === 'flat')), 'the key inspector changes the curve');
 await p.getByTestId('dopesheet-window-close').click();
