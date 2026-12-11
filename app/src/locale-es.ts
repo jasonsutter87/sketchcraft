@@ -30,6 +30,7 @@ export default {
   "menu.flipbook": "Flipbook (GIF o MP4)…",
   "menu.svgSection": "Corte de sección (SVG)…",
   "menu.dxfSection": "Corte de sección (DXF)…",
+  "menu.dxfView": "DXF 2D (vista actual)…",
   "menu.edit": "Editar",
   "menu.view": "Ver",
   "menu.camera": "Cámara",

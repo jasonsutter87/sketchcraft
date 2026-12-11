@@ -77,6 +77,7 @@ export const MENUS: Menu[] = [
           act("file.export.web", "menu.webPage"),
           act("file.export.section.svg", "menu.svgSection"),
           act("file.export.section.dxf", "menu.dxfSection"),
+          act("file.export.view.dxf", "menu.dxfView"),
         ],
       },
       act("file.render", "menu.render"),

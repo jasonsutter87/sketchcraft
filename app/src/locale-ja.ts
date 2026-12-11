@@ -30,6 +30,7 @@ export default {
   "menu.flipbook": "パラパラ漫画 (GIF または MP4)…",
   "menu.svgSection": "断面 (SVG)…",
   "menu.dxfSection": "断面 (DXF)…",
+  "menu.dxfView": "2D DXF（現在のビュー）…",
   "menu.edit": "編集",
   "menu.view": "表示",
   "menu.camera": "カメラ",

@@ -30,6 +30,7 @@ export default {
   "menu.flipbook": "Flipbook (GIF of MP4)…",
   "menu.svgSection": "Doorsnede (SVG)…",
   "menu.dxfSection": "Doorsnede (DXF)…",
+  "menu.dxfView": "2D-DXF (huidige weergave)…",
   "menu.edit": "Bewerken",
   "menu.view": "Weergave",
   "menu.camera": "Camera",

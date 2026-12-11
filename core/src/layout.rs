@@ -142,6 +142,21 @@ pub fn write_sheets_kept(m: &Model, path: &str, sheet: &str, project: &str, page
     Ok((doc.pages.len(), export_warnings(&doc, path, page)))
 }
 
+/// The layer a flat view's hidden (dashed) lines go on in its DXF.
+pub const HIDDEN_LAYER: &str = "HIDDEN";
+
+/// One view as a flat 2D DXF (see `draft::project::flat_view`): the visible lines of the view `v` names, hidden lines
+/// removed, in model millimeters. Returns the drawing's width and height (mm).
+pub fn write_view_dxf(m: &Model, path: &str, v: &ViewportSpec) -> Result<(f64, f64)> {
+    let page = crate::draft::project::flat_view(m, v, &crate::draft::ir::Pens::new(false))?;
+    let text = crate::draft::dxf::page_layers(&page, Some(HIDDEN_LAYER));
+    if let Some(dir) = std::path::Path::new(path).parent() {
+        std::fs::create_dir_all(dir).ok();
+    }
+    crate::safety::write_output(path, text)?;
+    Ok((page.w, page.h))
+}
+
 /// What a file of this kind leaves out of `doc`'s page (so the export can say so).
 pub fn export_warnings(doc: &Doc, path: &str, page: Option<usize>) -> Vec<String> {
     let ext = std::path::Path::new(path).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();

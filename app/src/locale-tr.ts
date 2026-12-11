@@ -30,6 +30,7 @@ export default {
   "menu.flipbook": "Flipbook (GIF veya MP4)…",
   "menu.svgSection": "Kesit (SVG)…",
   "menu.dxfSection": "Kesit (DXF)…",
+  "menu.dxfView": "2B DXF (geçerli görünüm)…",
   "menu.edit": "Düzen",
   "menu.view": "Görünüm",
   "menu.camera": "Kamera",

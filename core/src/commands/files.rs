@@ -138,6 +138,11 @@ impl Engine {
             }
             Command::ExportDae { path } => json!({"path": path, "triangles": crate::export2::write_dae(&self.model, &path)?}),
             Command::ExportDxf { path } => json!({"path": path, "triangles": crate::export2::write_dxf(&self.model, &path)?}),
+            Command::ExportViewDxf { path, view, camera, beyond } => {
+                let spec = crate::layout::ViewportSpec { view: view.unwrap_or_else(|| "iso".into()), camera, beyond, ..Default::default() };
+                let (w, h) = crate::layout::write_view_dxf(&self.model, &path, &spec)?;
+                json!({"path": path, "projection": "parallel", "width_mm": w, "height_mm": h})
+            }
             Command::ExportPdf { path, title, opts } => {
                 let img = render::render(&self.model, &opts);
                 let t = title.unwrap_or_else(|| std::path::Path::new(&path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default());

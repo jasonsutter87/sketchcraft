@@ -212,6 +212,7 @@ impl Command {
                 | Command::FlipbookExport { .. }
                 | Command::ExportDwg { .. }
                 | Command::ExportDxf { .. }
+                | Command::ExportViewDxf { .. }
                 | Command::ExportPdf { .. }
                 | Command::Assets
                 | Command::WallInfo { .. }
@@ -1454,7 +1455,7 @@ impl Engine {
             c @ (
                 Command::Save { .. } | Command::ModelText | Command::Open { .. } | Command::ExportGlb { .. } | Command::ExportWeb { .. } | Command::ExportFbx { .. } | Command::ExportStl { .. } | Command::Export3mf { .. } |
                 Command::ImportDxf { .. } | Command::ImportDwg { .. } | Command::ExportDwg { .. } |
-                Command::ExportIfc { .. } | Command::ExportDae { .. } | Command::ExportDxf { .. } |
+                Command::ExportIfc { .. } | Command::ExportDae { .. } | Command::ExportDxf { .. } | Command::ExportViewDxf { .. } |
                 Command::ExportPdf { .. } | Command::ImportObj { .. } | Command::ImportSkp { .. } | Command::ImportSketchcraft { .. } |
                 Command::ImportCloud { .. } | Command::CloudData { .. } | Command::Cloud { .. } |
                 Command::ImportIfc { .. } | Command::ImportFbx { .. } | Command::ExportObj { .. }

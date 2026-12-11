@@ -30,6 +30,7 @@ export default {
   "menu.flipbook": "Flipbook (GIF hoặc MP4)…",
   "menu.svgSection": "Mặt cắt (SVG)…",
   "menu.dxfSection": "Mặt cắt (DXF)…",
+  "menu.dxfView": "DXF 2D (chế độ xem hiện tại)…",
   "menu.edit": "Chỉnh sửa",
   "menu.view": "Xem",
   "menu.camera": "Camera",

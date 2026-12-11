@@ -486,6 +486,40 @@ pub(super) fn view(cv: &mut Cv, m: &Model, bm: &Model, v: &ViewportSpec, pens: &
     Ok((label, Some(d)))
 }
 
+/// Paper millimeters per model meter for a view written on its own: the file is in model millimeters.
+const FLAT_MM_PER_M: f64 = 1000.0;
+/// How far past the drawing's reach the hidden-line pass looks, so a line on its edge isn't cut (mm).
+const FLAT_MARGIN_MM: f64 = 1.0;
+
+/// One view on its own as a flat page, for a 2D export (a DXF of what the camera sees): the same hidden-line
+/// pass a sheet's parallel viewport uses, at 1:1 in model millimeters, with the drawing's lower left corner at the
+/// origin and no frame, caption or title block. `v` names the view or gives the camera; the picture is always
+/// parallel (a perspective camera contributes only the way it looks). Hidden parts are dashed when `v.beyond`.
+pub(crate) fn flat_view(m: &Model, v: &ViewportSpec, pens: &Pens) -> Result<Page> {
+    let Some((lo, hi)) = m.world_bounds() else { bail!("there is nothing to export: the model is empty") };
+    let (look, _, _) = look_of(m, v, (lo + hi) / 2.0);
+    if look.length_squared() < 1e-12 {
+        bail!("the view \"{}\" looks at nothing", v.view);
+    }
+    // where the model's bounding box lands on the page, to size the page to it
+    let probe = Proj::new(DVec3::ZERO, look, FLAT_MM_PER_M, [0.0, 0.0]);
+    let (mut min, mut max) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for i in 0..8 {
+        let corner = DVec3::new(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z });
+        let q = probe.xy(corner);
+        for a in 0..2 {
+            min[a] = min[a].min(q[a]);
+            max[a] = max[a].max(q[a]);
+        }
+    }
+    let (w, h) = (max[0] - min[0], max[1] - min[1]);
+    let proj = Proj::new(DVec3::ZERO, look, FLAT_MM_PER_M, [-min[0], -min[1]]);
+    let rect = [-FLAT_MARGIN_MM, -FLAT_MARGIN_MM, w + 2.0 * FLAT_MARGIN_MM, h + 2.0 * FLAT_MARGIN_MM];
+    let hv = View { m, proj, rect, clip: None, beyond: v.beyond, pens, inject_panic: false, cover: true };
+    let items = hv.lines()?;
+    Ok(Page { w, h, bg: None, title: v.view.clone(), items })
+}
+
 /// A perspective (or unscaled) view as a picture on the page.
 fn raster(cv: &mut Cv, m: &Model, v: &ViewportSpec, pens: &Pens, sec: Option<(DVec3, DVec3)>, bounds: Option<(DVec3, DVec3)>, elev_dir: Option<DVec3>) {
     // drawings carry their own notes; the model's plan labels don't belong on elevations
