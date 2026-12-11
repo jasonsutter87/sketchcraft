@@ -90,6 +90,7 @@ export const MENUS: Menu[] = [
       act("file.location", "menu.location"),
       act("file.text3d", "menu.text3d"),
       act("file.livelink", "menu.liveLink"),
+      act("file.groupbuild", "menu.groupBuild"),
       act("file.report", "menu.report"),
       SEP,
       { label: "menu.plugins", items: [{ slot: "plugins" }, act("win.plugins", "menu.manage"), act("file.getplugins", "menu.getPlugins")] },

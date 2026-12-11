@@ -81,6 +81,8 @@ export default function bridgeToken(port) {
  * The dev page gets the same kind of content security policy the desktop app
  * has (app/src-tauri/tauri.conf.json), so a plugin behaves the same in both:
  * it can't load code or reach any address but this server and the bridge.
+ * (Build with friends opens a websocket to the room server the person types, so `ws:` and `wss:` are open to the
+ * page, as in the desktop policy; a plugin's worker has no network of its own, see lockdown.ts.)
  * (The Vite client needs inline scripts and a websocket back to this server.)
  */
 export function devCsp(port, bridgePort) {
@@ -91,7 +93,7 @@ export function devCsp(port, bridgePort) {
     "img-src 'self' data: blob:",
     "media-src 'self' data: blob:",
     "font-src 'self' data:",
-    `connect-src 'self' ws://127.0.0.1:${port} ws://localhost:${port} http://127.0.0.1:${bridgePort} ipc: http://ipc.localhost`,
+    `connect-src 'self' ws://127.0.0.1:${port} ws://localhost:${port} http://127.0.0.1:${bridgePort} ipc: http://ipc.localhost ws: wss:`,
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

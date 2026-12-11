@@ -13,6 +13,10 @@ impl Engine {
                 crate::safety::write_atomic(&path, crate::format::to_string(&self.model)?.as_bytes())?;
                 json!({"path": path})
             }
+            Command::ModelText => {
+                self.model.check_sane()?;
+                json!({"data": crate::format::to_string(&self.model)?})
+            }
             Command::Open { path, data } => {
                 // what is opened: a file, or a model's contents handed over (a bundled example), checked the same way
                 let (path, data) = match (path, data) {
