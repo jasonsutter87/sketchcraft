@@ -48,6 +48,7 @@ const open = async (ctx) => {
   await wait(600);
   return p;
 };
+// a finger, not a mouse: a mouse over a submenu's name opens it (as on a computer) and its list then covers the name before the press lands
 // wait until the menus on screen stop moving: the same number of them, in the same places, on three looks in a row
 // (a submenu slides in over its parent, and a click on the parent while it does lands on the submenu)
 const menusStill = async (p) => {
@@ -60,20 +61,21 @@ const menusStill = async (p) => {
     await wait(100);
   }
 };
-const menu = async (p, top, item) => {
-  await p.locator('.topbar button', { hasText: /^Menu$/ }).click();
+const menu = async (p, top, item, touch = true) => {
+  const press = (loc) => (touch ? loc.tap() : loc.click());
+  await press(p.locator('.topbar button', { hasText: /^Menu$/ }));
   await p.locator('.menubar-menu.top').waitFor();
   await menusStill(p);
   // the menu can open where it was left, with a submenu over the top list: back out of every submenu to the top list
   while (await p.locator('.menubar-menu.sub').count()) {
     const before = await p.locator('.menubar-menu').count();
-    await p.locator('.menubar-menu .mi-back').last().click();
+    await press(p.locator('.menubar-menu .mi-back').last());
     await p.waitForFunction((n) => document.querySelectorAll('.menubar-menu').length < n, before);
     await menusStill(p);
   }
-  await p.locator('.menubar-menu.top button', { hasText: new RegExp(`^${top}`) }).click();
+  await press(p.locator('.menubar-menu.top button', { hasText: new RegExp(`^${top}`) }));
   await menusStill(p);
-  await p.locator('.menubar-menu:not(.top) button', { hasText: new RegExp(`^${item}`) }).first().click();
+  await press(p.locator('.menubar-menu:not(.top) button', { hasText: new RegExp(`^${item}`) }).first());
   await wait(400);
 };
 
@@ -92,9 +94,9 @@ for (const [name, size] of Object.entries(SIZES)) {
   check(main.view >= size.height * 0.3, `${tag}: the 3D view keeps at least 30% of the height`, `${Math.round(main.view)} of ${size.height}`);
 
   // the top menu fits the screen: its last item is reachable (the list scrolls) and it is not taller than the window
-  await p.locator('.topbar button', { hasText: /^Menu$/ }).click();
+  await p.locator('.topbar button', { hasText: /^Menu$/ }).tap();
   await menusStill(p);
-  await p.locator('.menubar-menu.top button', { hasText: /^Tools/ }).click();
+  await p.locator('.menubar-menu.top button', { hasText: /^Tools/ }).tap();
   await menusStill(p);
   const m = await p.evaluate(() => {
     const r = document.querySelector('.menubar-menu:not(.top)')?.getBoundingClientRect();
@@ -138,11 +140,11 @@ for (const [name, size] of Object.entries(SIZES)) {
   }
 
   // a submenu takes the place of its parent, under a Back row
-  await p.locator('.topbar button', { hasText: /^Menu$/ }).click();
+  await p.locator('.topbar button', { hasText: /^Menu$/ }).tap();
   await menusStill(p);
-  await p.locator('.menubar-menu.top button', { hasText: /^File/ }).click();
+  await p.locator('.menubar-menu.top button', { hasText: /^File/ }).tap();
   await menusStill(p);
-  await p.locator('.menubar-menu:not(.top) button[aria-haspopup]').first().click();
+  await p.locator('.menubar-menu:not(.top) button[aria-haspopup]').first().tap();
   await menusStill(p);
   const sub = await p.evaluate(() => {
     // File is itself a submenu of the Menu button's list, Export one of File's: the newest is on top
@@ -158,7 +160,7 @@ for (const [name, size] of Object.entries(SIZES)) {
   check(!!sub && sub.shown && sub.parentsShown === 0, `${tag}: only the submenu shows: the menus it came from are hidden`, sub ? `${sub.parentsShown} parent menus still drawn` : '');
   check(!!sub && sub.back && sub.first, `${tag}: a submenu starts with a finger-sized Back row`);
   const before = await p.locator('.menubar-menu').count();
-  await p.locator('.menubar-menu .mi-back').last().click();
+  await p.locator('.menubar-menu .mi-back').last().tap();
   await wait(200);
   check((await p.locator('.menubar-menu').count()) === before - 1, `${tag}: Back returns to the menu it came from`);
   check(await p.evaluate(() => getComputedStyle([...document.querySelectorAll('.menubar-menu')].at(-1)).visibility !== 'hidden'), `${tag}: and that menu is drawn again`);
@@ -225,7 +227,7 @@ for (const [name, size] of Object.entries(SIZES)) {
 {
   const ctx = await phone({ width: 600, height: 700 }, false);
   const p = await open(ctx);
-  await menu(p, 'Window', 'Settings');
+  await menu(p, 'Window', 'Settings', false);
   const d = await p.evaluate(() => {
     const r = document.querySelector('.sheet')?.getBoundingClientRect();
     return r ? { w: r.width, h: r.height } : null;
