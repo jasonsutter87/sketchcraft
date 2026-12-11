@@ -592,7 +592,11 @@ pub enum Command {
         /// the controls the page shows (see `webexport::CONTROLS`); none: the default set
         #[serde(default)]
         controls: Option<Vec<String>>,
+        #[serde(default)]
         assets: Vec<WebAsset>,
+        /// write just the data as one JSON file at `path` (no page, no assets), for the hosted viewer to load from a link
+        #[serde(default)]
+        file_only: bool,
         #[serde(default)]
         dry_run: bool,
     },

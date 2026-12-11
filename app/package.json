@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:web": "node ../tools/web/build.mjs",
+    "build:viewer": "node ../tools/web/build-viewer.mjs",
     "tauri": "tauri",
     "check": "node checks/run.mjs",
     "test": "vitest run"

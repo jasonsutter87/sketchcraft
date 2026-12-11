@@ -9,10 +9,12 @@ import { bytes } from "./restoreclean";
 import { Sheet, SheetHead } from "./sheet";
 import type { Cam, Styles } from "./Viewport";
 import { PAGE_CONTROLS, DEFAULT_PAGE_CONTROLS } from "./viewer/page";
-import { CONTROL_LABELS, folderName, PAGE_WORDS, viewerAssets, webCommand, type PageBackground, type WebOptions } from "./webexport";
+import { CONTROL_LABELS, folderName, modelName, PAGE_WORDS, viewerAssets, webCommand, type PageBackground, type WebOptions } from "./webexport";
 
 /** the folder's name beside its model's: "Desk lamp web page" */
 const FOLDER_SUFFIX = "web page";
+/** the model file for the online viewer: "Desk lamp.json" */
+const MODEL_FILE_EXT = "json";
 
 export function WebExportDialog({ scene, styles, camera, base, onClose, onToast }: { scene: Scene; styles: Styles; camera: () => Cam; base: string; onClose: () => void; onToast: (text: string, bad?: boolean) => void }) {
   const { t, language } = useLocale();
@@ -47,17 +49,18 @@ export function WebExportDialog({ scene, styles, camera, base, onClose, onToast 
     // the size does not change with these choices: asked once
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const go = async () => {
+  /** write the page as a folder (a .zip in a browser), or with `fileOnly` just its data as one .json file for the online viewer */
+  const go = async (fileOnly = false) => {
     setErr("");
     // the browser build has no folders to write to: one .zip of the page is downloaded
-    const picked = inWasm ? await pickSave(`${name}.zip`, "zip", "ZIP") : await pickFolder(t("web.title"));
+    const picked = fileOnly ? await pickSave(`${modelName(base)}.${MODEL_FILE_EXT}`, MODEL_FILE_EXT, "JSON") : inWasm ? await pickSave(`${name}.zip`, "zip", "ZIP") : await pickFolder(t("web.title"));
     if (!picked) return;
-    const path = inWasm ? picked : `${picked.replace(/[\\/]+$/, "")}/${name}`;
+    const path = inWasm || fileOnly ? picked : `${picked.replace(/[\\/]+$/, "")}/${name}`;
     setBusy(true);
     try {
-      const r = await exec(webCommand({ path, title: base, options, styles, camera: camera(), assets: await assets }));
+      const r = await exec(webCommand({ path, title: base, options, styles, camera: camera(), assets: fileOnly ? {} : await assets, fileOnly }));
       if (!r.ok) return setErr(String(r.error ?? t("app.didntWork")));
-      onToast(t(inWasm ? "web.zipDone" : "web.done").replace("{name}", () => path.split("/").pop() ?? path).replace("{size}", () => bytes(Number(r.bytes))));
+      onToast(t(fileOnly ? "web.fileOnly.done" : inWasm ? "web.zipDone" : "web.done").replace("{name}", () => path.split("/").pop() ?? path).replace("{size}", () => bytes(Number(r.bytes))));
       onClose();
     } catch {
       setErr(t("web.noViewer"));
@@ -115,6 +118,9 @@ export function WebExportDialog({ scene, styles, camera, base, onClose, onToast 
         </p>
       )}
       {!inWasm && <p className="muted small">{t("web.where").replace("{name}", () => name)}</p>}
+      <p className="muted small" data-testid="web-file-note">
+        {t("web.fileOnly.note")}
+      </p>
       {err && (
         <div className="muted" role="alert" data-testid="web-error">
           {err}
@@ -123,6 +129,9 @@ export function WebExportDialog({ scene, styles, camera, base, onClose, onToast 
       <div className="web-actions">
         <button className="btn small" disabled={busy || empty || size == null} onClick={() => void go()} data-testid="web-go">
           {busy ? t("web.working") : t("web.go")}
+        </button>
+        <button className="btn small" disabled={busy || empty} onClick={() => void go(true)} data-testid="web-file-only">
+          {t("web.fileOnly")}
         </button>
         <button className="btn small ghost" onClick={onClose}>
           {t("dialog.cancel")}

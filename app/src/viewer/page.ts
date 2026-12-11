@@ -156,9 +156,12 @@ export function readStyle(v: unknown): PageStyle {
   return out;
 }
 
-/** The page's data, or an error saying what is wrong with it. */
+/** The data is not in a version of the format this viewer knows (a newer export, or not a model at all). */
+export class PageFormatError extends Error {}
+
+/** The page's data, or an error saying what is wrong with it. `model.js` carries this as a script, the online viewer's model file as JSON: the same data. */
 export function readPage(raw: unknown): PageData {
-  if (!isObject(raw) || raw.format !== PAGE_FORMAT) throw new Error("this page's data is not in a form the viewer knows");
+  if (!isObject(raw) || raw.format !== PAGE_FORMAT) throw new PageFormatError("this page's data is not in a form the viewer knows");
   const pictures = Array.isArray(raw.pictures) ? raw.pictures.filter((p): p is string => typeof p === "string") : [];
   if (!pictures.length || pictures.length > MAX_PICTURES) throw new Error("this page holds no model");
   const scenes: PageScene[] = [];
