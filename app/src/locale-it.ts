@@ -155,6 +155,8 @@ export default {
   "settings.theme": "Tema",
   "settings.uiSize": "Dimensione dell’interfaccia",
   "settings.uiSizeTip": "Più piccola lascia più spazio al modello sullo schermo del telefono",
+  "settings.inWindowMenus": "Menu nella finestra",
+  "settings.inWindowMenusTip": "Mostra la barra dei menu anche nella finestra, oltre a quella di sistema",
   "settings.selection": "Selezione",
   "settings.selectionNote": "L'aspetto di facce e spigoli selezionati, in ogni modello.",
   "settings.selColor": "Colore",

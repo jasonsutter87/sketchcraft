@@ -155,6 +155,8 @@ export default {
   "settings.theme": "テーマ",
   "settings.uiSize": "画面表示のサイズ",
   "settings.uiSizeTip": "小さくするとスマホの画面でモデルを広く表示できます",
+  "settings.inWindowMenus": "ウィンドウ内のメニュー",
+  "settings.inWindowMenusTip": "システムのメニューバーに加えて、ウィンドウ内にもメニューバーを表示します",
   "settings.selection": "選択",
   "settings.selectionNote": "すべてのモデルでの、選択した面とエッジの見え方。",
   "settings.selColor": "色",

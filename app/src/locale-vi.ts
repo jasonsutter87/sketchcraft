@@ -155,6 +155,8 @@ export default {
   "settings.theme": "Giao diện",
   "settings.uiSize": "Cỡ giao diện",
   "settings.uiSizeTip": "Nhỏ hơn để có thêm chỗ cho mô hình trên màn hình điện thoại",
+  "settings.inWindowMenus": "Menu trong cửa sổ",
+  "settings.inWindowMenusTip": "Hiện thanh menu trong cửa sổ, ngoài thanh menu của hệ thống",
   "settings.selection": "Lựa chọn",
   "settings.selectionNote": "Cách mặt và cạnh được chọn hiển thị, trong mọi mô hình.",
   "settings.selColor": "Màu",

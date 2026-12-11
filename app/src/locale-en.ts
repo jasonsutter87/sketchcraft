@@ -154,6 +154,8 @@ export default {
   "settings.theme": "Theme",
   "settings.uiSize": "Interface size",
   "settings.uiSizeTip": "Smaller fits more of the model on a phone screen",
+  "settings.inWindowMenus": "Menus in the window",
+  "settings.inWindowMenusTip": "Show the menu bar in the window as well as the system menu bar",
   "settings.selection": "Selection",
   "settings.selectionNote": "How selected faces and edges look, in every model.",
   "settings.selColor": "Colour",

@@ -154,6 +154,8 @@ export default {
   "settings.theme": "ທີມ",
   "settings.uiSize": "ຂະໜາດໜ້າຈໍ",
   "settings.uiSizeTip": "ນ້ອຍລົງ ເຮັດໃຫ້ເຫັນແບບຈຳລອງຫຼາຍຂຶ້ນໃນໜ້າຈໍໂທລະສັບ",
+  "settings.inWindowMenus": "ເມນູໃນໜ້າຕ່າງ",
+  "settings.inWindowMenusTip": "ສະແດງແຖບເມນູໃນໜ້າຕ່າງນຳ ນອກຈາກແຖບເມນູຂອງລະບົບ",
   "settings.selection": "ການເລືອກ",
   "settings.selectionNote": "ລັກສະນະຂອງພື້ນໜ້າ ແລະ ເສັ້ນຂອບທີ່ຖືກເລືອກໃນທຸກໂມເດວ.",
   "settings.selColor": "ສີ",

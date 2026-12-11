@@ -155,6 +155,8 @@ export default {
   "settings.theme": "Thema",
   "settings.uiSize": "Grootte van de interface",
   "settings.uiSizeTip": "Kleiner laat meer ruimte voor het model op een telefoonscherm",
+  "settings.inWindowMenus": "Menu’s in het venster",
+  "settings.inWindowMenusTip": "Toont de menubalk ook in het venster, naast de menubalk van het systeem",
   "settings.selection": "Selectie",
   "settings.selectionNote": "Hoe geselecteerde vlakken en randen eruitzien, in elk model.",
   "settings.selColor": "Kleur",

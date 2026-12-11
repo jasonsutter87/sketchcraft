@@ -155,6 +155,8 @@ export default {
   "settings.theme": "Design",
   "settings.uiSize": "Oberflächengröße",
   "settings.uiSizeTip": "Kleiner zeigt mehr vom Modell auf dem Handybildschirm",
+  "settings.inWindowMenus": "Menüs im Fenster",
+  "settings.inWindowMenusTip": "Zeigt die Menüleiste zusätzlich zur Systemmenüleiste im Fenster an",
   "settings.selection": "Auswahl",
   "settings.selectionNote": "Wie ausgewählte Flächen und Kanten aussehen, in jedem Modell.",
   "settings.selColor": "Farbe",
