@@ -3,7 +3,8 @@
 
 /* ---------- the Plugins window: Browse (the plugin library) and Installed ---------- */
 
-.sheet.plugins-dlg {
+.sheet.plugins-dlg,
+.sheet.warehouse-dlg {
   width: min(1180px, calc(100vw - 32px));
   height: min(800px, calc(100vh - 48px));
   display: flex;

@@ -97,6 +97,7 @@ import { WorkspaceStrip } from "./wsstrip";
 import { Toolbar } from "./toolbar";
 import { loadPlugins, PluginFormDialog, PluginResultDialog, PluginsDialog, type Plugin, type PluginsTab } from "./plugins";
 import { usePlugins } from "./useplugins";
+import { WarehouseDialog } from "./warehouseui";
 import { dailyCheck, FIRST_CHECK_MS as PLUGIN_CHECK_DELAY_MS } from "./pluginupdates";
 import { MenuBar, type PluginEntry } from "./menubar";
 import { menusFor } from "./menumodel";
@@ -386,6 +387,7 @@ function ModelingApp() {
   };
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [showPlugins, setShowPlugins] = useState(false);
+  const [showWarehouse, setShowWarehouse] = useState(false);
   const [pluginsTab, setPluginsTab] = useState<PluginsTab>("installed");
   /** the Plugins window, on its Installed tab or (Get plugins…) the library */
   const openPlugins = (tab: PluginsTab) => {
@@ -1313,6 +1315,7 @@ function ModelingApp() {
       ...livePlugins.flatMap((pl) => pl.commands.map((c) => ({ id: `plugin:${pl.id}:${c.id}`, label: c.label, hint: `${tr("palette.g.plugin")} · ${cleanLabel(c.hint ?? pl.name, 120)}`, run: () => void runPluginCommand(pl, c.id) }))),
       ...(PLUGINS_UI
         ? [
+            { id: "file.warehouse", label: tr("menu.warehouse"), hint: tr("palette.d.warehouse"), run: () => setShowWarehouse(true) },
             { id: "file.getplugins", label: tr("menu.getPlugins"), hint: tr("palette.d.getPlugins"), run: () => openPlugins("browse") },
             { id: "win.plugins", label: tr("menu.manage"), hint: tr("palette.d.plugins"), run: () => openPlugins("installed") },
           ]
@@ -1584,6 +1587,7 @@ function ModelingApp() {
       thicken: () => void askThicken(),
       plugins: () => openPlugins("installed"),
       pluginLibrary: () => openPlugins("browse"),
+      warehouse: () => setShowWarehouse(true),
       themes: () => setShowSkins(true),
       settings: () => setShowSettings(true),
       keys: () => setShowKeys(true),
@@ -1751,6 +1755,7 @@ function ModelingApp() {
       }
       run={run}
       onToast={say}
+      onWarehouse={() => setShowWarehouse(true)}
       place={(k) => {
         // components and assets would land inside the open component's own table
         if (k && scene.editing != null) return say(tr("app.closeFirst"), true);
@@ -2589,6 +2594,21 @@ function ModelingApp() {
               {tr("plugins.stop")}
             </button>
           </div>
+        )}
+        {showWarehouse && scene && (
+          <WarehouseDialog
+            units={scene.units || "m"}
+            onClose={() => setShowWarehouse(false)}
+            onToast={say}
+            // the model is placed like a Library file: click in the model where it goes
+            onInsert={(path, name) => {
+              if (scene.editing != null) return say(tr("app.closeFirst"), true);
+              setShowWarehouse(false);
+              setPlacing(`file:${path}`);
+              setTool("place");
+              say(tr("wh.placeIt").replace("{name}", () => cleanLabel(name, 60)));
+            }}
+          />
         )}
         {showPlugins && <PluginsDialog start={pluginsTab} list={plugins} reload={reloadPlugins} onClose={() => setShowPlugins(false)} onToast={say} commandsOf={(p) => livePlugins.find((x) => x.id === p.id)?.commands ?? p.commands} />}
         {pluginShown && (

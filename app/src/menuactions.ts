@@ -132,7 +132,7 @@ export interface MenuCtx {
     tangent: (i: "auto" | "linear" | "stepped" | "flat") => void;
   };
   // dialogs and links
-  open: Record<"graphEditor" | "dopeSheet" | "displaySettings" | "restore" | "render" | "renderBlender" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "liveLink" | "groupBuild" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "textureCraft" | "fixModel" | "checkModel" | "printCheck" | "loft" | "deform" | "cutPlan" | "roundCorner" | "simplify" | "dado" | "rabbet" | "tenon" | "makeFaces" | "railing" | "profileSweep" | "flatten" | "thicken" | "plugins" | "pluginLibrary" | "themes" | "settings" | "keys" | "keyEditor" | "spaceMouse" | "mouseSettings" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
+  open: Record<"graphEditor" | "dopeSheet" | "displaySettings" | "restore" | "render" | "renderBlender" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "liveLink" | "groupBuild" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "textureCraft" | "fixModel" | "checkModel" | "printCheck" | "loft" | "deform" | "cutPlan" | "roundCorner" | "simplify" | "dado" | "rabbet" | "tenon" | "makeFaces" | "railing" | "profileSweep" | "flatten" | "thicken" | "plugins" | "pluginLibrary" | "warehouse" | "themes" | "settings" | "keys" | "keyEditor" | "spaceMouse" | "mouseSettings" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
   checkForUpdates: () => void;
   openLink: (which: "issues") => void;
 }
@@ -178,6 +178,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   out["file.livelink"].hidden = !c.desktop;
   add("file.groupbuild", c.open.groupBuild, !c.onPaper);
   out["file.groupbuild"].hidden = !c.groupBuild;
+  add("file.warehouse", c.open.warehouse, !c.onPaper);
   add("file.report", c.file.report);
   add("win.plugins", c.open.plugins);
   add("file.getplugins", c.open.pluginLibrary);

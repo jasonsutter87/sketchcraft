@@ -59,6 +59,7 @@ export function Library({
   run,
   onToast,
   textures,
+  onWarehouse,
 }: {
   scene: Scene;
   place: (k: string | null) => void;
@@ -67,6 +68,8 @@ export function Library({
   onToast: (t: string, bad?: boolean) => void;
   /** the model's textures as tiles too (the Design workspace): which one the paint bucket holds, and picking one */
   textures?: { chosen: string | null; choose: (name: string) => void };
+  /** open the Warehouse window (free models to insert) */
+  onWarehouse?: () => void;
 }) {
   const { t } = useLocale();
   const [q, setQ] = useState("");
@@ -136,6 +139,11 @@ export function Library({
   return (
     <>
       <input className="lib-search" placeholder={t("library.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+      {onWarehouse && (
+        <button className="btn small wh-open" data-testid="open-warehouse" title={t("wh.openTip")} onClick={onWarehouse}>
+          {t("wh.open")}
+        </button>
+      )}
 
       <div className="section-title sub row-between">
         <span>{t("library.inModel")}</span>

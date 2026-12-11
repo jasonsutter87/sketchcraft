@@ -360,6 +360,13 @@ pub enum Command {
     },
     /// Picture `n` of a plugin in the library, as a data: URL (kept on disk after the first look).
     PluginLibraryPicture { id: String, n: usize },
+    /// The warehouse at trysketchcraft.com (or the copy kept from last time, offline): free models, category > pack > model
+    /// (core/src/warehouse.rs).
+    Warehouse,
+    /// A warehouse model variant's file, downloaded (once), checked against the index's size and SHA-256 and kept: its path, for insert_file.
+    WarehouseGet { model: String, variant: String },
+    /// A warehouse model variant's picture, as a data: URL.
+    WarehousePicture { model: String, variant: String },
     /// Remove a plugin you installed (moved aside to Plugins/.removed, not deleted).
     RemovePlugin { id: String },
     /// Write text to a file (the app's Save CSV; plugins can't reach it).
