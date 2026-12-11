@@ -56,6 +56,8 @@ What changed in each SketchCraft release, newest first. The format follows
 - **No Blender on phones and tablets.** The Android app offered Render with Blender (in the Render window, the File menu
   and the Previz panel), which can't work there: Blender runs beside the desktop app. It's left out on a phone or tablet
   and in the browser version, like PhotoCraft.
+- **The flipbook no longer leaves a stray "Frame" group** in a model started (by an agent, say) while a flipbook model was
+  opening.
 - **Picking something no longer makes the whole view jump (#601).** In the Classic and Desktop layouts the strip of quick
   actions above the model wrapped to a second row when a selection filled it, pushing the model (and the axes) down a row.
   It stays one row now; what doesn't fit scrolls sideways, with the mouse wheel too.
@@ -73,7 +75,19 @@ What changed in each SketchCraft release, newest first. The format follows
   both showing; now only the submenu and its Back row show, upright and sideways. Computers still cascade. Refs #508.
 
 ### Security
-- Hardening for 0.3.18.
+- **Hardening for 0.3.18.**
+  - A locked tag, group or component can't be changed by any tool or command: Push/Pull, Offset, Paint, Soften, Divide,
+    Group, Explode, Resize, Raise walls, Rename and Make unique all refuse, and moving a door doesn't rebuild a locked wall.
+  - Plugin updates: an update whose download names a host its library entry doesn't is refused, so an automatic update
+    can never add a site you didn't agree to. The plugin library shows each download host in full.
+  - Exported web pages: the model file escapes markup characters, the page builds only what it shows so a doctored
+    model file can't exhaust a visitor's browser, and scene pictures stop at 64 MB (a model too big for a page is refused).
+  - A tag named like a JavaScript built-in (`constructor`, `__proto__`) no longer crashes the window.
+  - SketchUp files: the record reader walks records one at a time, so a crafted or broken file can't make it hold
+    millions of records at once, and a big file's bytes are let go as soon as they're read.
+  - Play mode ignores marker names over 256 characters, and checkpoint names are matched in linear time.
+  - The triangles an agent or plugin can ask for are capped at 100,000, with points kept to a micrometre.
+  - Big models free old copies one at a time, and on Android the daily plugin check doesn't run while plugins are hidden.
 
 ## [0.3.17] - 2026-12-07
 
