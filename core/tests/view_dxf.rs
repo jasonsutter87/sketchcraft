@@ -203,3 +203,34 @@ fn it_is_a_file_command_an_agent_may_only_write_a_dxf_inside_its_workspace() {
     assert!(vetted(dir.join("v.txt").to_str().unwrap()).is_err());
     assert!(!permits(&Caller::Plugin, "export_view_dxf"), "a plugin never writes files");
 }
+
+/// A 6 x 4 x 3 m box with a gable ridge along y at x = 3, 1.5 m above the eaves: the front and back gable edges
+/// coincide in a front elevation, which the hidden-line pass cuts into many short pieces.
+fn gabled() -> Engine {
+    let mut e = Engine::new();
+    ok(&mut e, json!({"cmd": "rect", "from": [0, 0, 0], "to": [6, 4, 0]}));
+    let f = ok(&mut e, json!({"cmd": "faces"}))["faces"][0]["id"].clone();
+    ok(&mut e, json!({"cmd": "pushpull", "face": f, "distance": 3.0}));
+    for (a, b) in [([0.0, 0.0, 3.0], [3.0, 0.0, 4.5]), ([3.0, 0.0, 4.5], [6.0, 0.0, 3.0]), ([0.0, 4.0, 3.0], [3.0, 4.0, 4.5]), ([3.0, 4.0, 4.5], [6.0, 4.0, 3.0]), ([3.0, 0.0, 4.5], [3.0, 4.0, 4.5])] {
+        ok(&mut e, json!({"cmd": "line", "points": [a, b]}));
+    }
+    e
+}
+
+#[test]
+fn coincident_and_cut_edges_come_out_as_one_line_each() {
+    let dir = scratch("joined");
+    let mut e = gabled();
+    let (_, g) = export(&mut e, &dir, json!({"camera": {"eye": [3.0, -30.0, 1.5], "target": [3.0, 0.0, 1.5], "fov": 40}}));
+    let ls = lines(&g);
+    // the base, the eaves, the two walls and the two roof slopes
+    let (w, eave, ridge) = (6000.0, 3000.0, 4500.0);
+    let want: [([f64; 2], [f64; 2]); 6] = [([0.0, 0.0], [w, 0.0]), ([0.0, eave], [w, eave]), ([0.0, 0.0], [0.0, eave]), ([w, 0.0], [w, eave]), ([0.0, eave], [w / 2.0, ridge]), ([w / 2.0, ridge], [w, eave])];
+    assert_eq!(ls.len(), want.len(), "{ls:?}");
+    for (a, b) in want {
+        assert!(
+            ls.iter().any(|(_, p, q)| (near(p[0], a[0]) && near(p[1], a[1]) && near(q[0], b[0]) && near(q[1], b[1])) || (near(p[0], b[0]) && near(p[1], b[1]) && near(q[0], a[0]) && near(q[1], a[1]))),
+            "no line from {a:?} to {b:?} in {ls:?}"
+        );
+    }
+}

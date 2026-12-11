@@ -516,7 +516,8 @@ pub(crate) fn flat_view(m: &Model, v: &ViewportSpec, pens: &Pens) -> Result<Page
     let proj = Proj::new(DVec3::ZERO, look, FLAT_MM_PER_M, [-min[0], -min[1]]);
     let rect = [-FLAT_MARGIN_MM, -FLAT_MARGIN_MM, w + 2.0 * FLAT_MARGIN_MM, h + 2.0 * FLAT_MARGIN_MM];
     let hv = View { m, proj, rect, clip: None, beyond: v.beyond, pens, inject_panic: false, cover: true };
-    let items = hv.lines()?;
+    // a CAD program wants one line per edge, not the pieces the hidden-line pass cut it into
+    let items = super::join::join_lines(&hv.lines()?, super::join::JOIN_OFFSET_MM, super::join::JOIN_GAP_MM);
     Ok(Page { w, h, bg: None, title: v.view.clone(), items })
 }
 
