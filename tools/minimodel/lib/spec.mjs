@@ -19,7 +19,7 @@ const BASE_COMMANDS = [
   ["rect", { from: "v3", to: "v3", as: "s?" }, "axis-aligned rectangle; both corners share one coordinate (z equal = on the ground). On an existing face it cuts a hole (window) or splits it (door)"],
   ["polygon", { points: "pts", as: "s?" }, "flat face from points"],
   ["line", { points: "pts", as: "s?" }, "edges"],
-  ["circle", { center: "v3", radius: "n", as: "s?" }, "flat circle (radius, not diameter)"],
+  ["circle", { center: "v3", radius: "n", normal: "v3?", segments: "i?", as: "s?" }, "flat circle (radius, not diameter); normal default [0,0,1] (flat on the ground), [1,0,0] stands it up facing east; segments default 24"],
   ["offset", { face: "id", distance: "n", as: "s?" }, "+ shrinks a face inward (new inner face), - grows outward"],
   ["pushpull", { face: "id", distance: "n", toward: "v3?", as: "s?" }, "extrude a face by distance (- pushes in); returns the new far face as `face`; toward:[0,0,1] forces up"],
   ["move", { ids: "ids", by: "v3" }, "move groups/faces by an offset"],
