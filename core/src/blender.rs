@@ -630,6 +630,21 @@ mod find_tests {
         assert!(not_found_message(Some("D:\\nope")).contains("D:\\nope"));
     }
 
+    /// Run a fake program a test just wrote. On Linux, a process another test forks at that moment can still hold
+    /// the file open for writing until it starts its own program, and running ours then fails with "Text file busy"
+    /// (ETXTBSY, #583): wait a little and run it again.
+    #[cfg(unix)]
+    fn ran<T>(run: impl Fn() -> Result<T>) -> Result<T> {
+        const BUSY: &str = "os error 26";
+        for _ in 0..40 {
+            match run() {
+                Err(e) if e.to_string().contains(BUSY) => std::thread::sleep(std::time::Duration::from_millis(50)),
+                r => return r,
+            }
+        }
+        run()
+    }
+
     #[test]
     fn version_says_why_not() {
         let d = tree("ver");
@@ -641,10 +656,10 @@ mod find_tests {
             let f = d.join("fake");
             std::fs::write(&f, "#!/bin/sh\necho 'not a real program' >&2\n").unwrap();
             std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
-            let e = version(&f).unwrap_err().to_string();
+            let e = ran(|| version(&f)).unwrap_err().to_string();
             assert!(e.contains("doesn't look like Blender") && e.contains("not a real program"), "{e}");
             std::fs::write(&f, "#!/bin/sh\necho 'Blender 4.2.1 LTS'\n").unwrap();
-            assert_eq!(version(&f).unwrap(), "Blender 4.2.1 LTS");
+            assert_eq!(ran(|| version(&f)).unwrap(), "Blender 4.2.1 LTS");
         }
         let _ = std::fs::remove_dir_all(d);
     }
@@ -662,11 +677,11 @@ mod find_tests {
         };
         let sleeper = make("sleeper", "#!/bin/sh\nsleep 30\n");
         let t = std::time::Instant::now();
-        let e = version_within(&sleeper, std::time::Duration::from_millis(400)).unwrap_err().to_string();
+        let e = ran(|| version_within(&sleeper, std::time::Duration::from_millis(400))).unwrap_err().to_string();
         assert!(t.elapsed() < std::time::Duration::from_secs(5) && e.contains("stopped"), "{e}");
         let talker = make("talker", "#!/bin/sh\nwhile :; do echo yes yes yes yes yes yes yes yes; done\n");
         let t = std::time::Instant::now();
-        let e = version_within(&talker, std::time::Duration::from_millis(600)).unwrap_err().to_string();
+        let e = ran(|| version_within(&talker, std::time::Duration::from_millis(600))).unwrap_err().to_string();
         assert!(t.elapsed() < std::time::Duration::from_secs(5), "{e}");
         let _ = std::fs::remove_dir_all(d);
     }

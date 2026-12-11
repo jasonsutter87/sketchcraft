@@ -175,20 +175,6 @@ export function Welcome({
         <button className="welcome-tab" onClick={onLearn}>
           {t("welcome.learn")}
         </button>
-        <div className="welcome-foot">
-          <label className="field">
-            <input
-              type="checkbox"
-              checked={atStart}
-              onChange={(e) => {
-                setAtStart(e.target.checked);
-                setWelcomeAtStart(e.target.checked);
-              }}
-            />
-            <span>{t("welcome.showAtStart")}</span>
-          </label>
-          <p className="muted small">{t("welcome.free")}</p>
-        </div>
       </nav>
       <div className="welcome-main">
         <div className="welcome-head">
@@ -279,6 +265,20 @@ export function Welcome({
         ) : (
           <p className="muted small">{t("welcome.recentEmpty")}</p>
         )}
+      </div>
+      <div className="welcome-foot">
+        <label className="field">
+          <input
+            type="checkbox"
+            checked={atStart}
+            onChange={(e) => {
+              setAtStart(e.target.checked);
+              setWelcomeAtStart(e.target.checked);
+            }}
+          />
+          <span>{t("welcome.showAtStart")}</span>
+        </label>
+        <p className="muted small">{t("welcome.free")}</p>
       </div>
     </Sheet>
   );

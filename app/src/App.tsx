@@ -27,7 +27,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { drainOpenRequests } from "./openrequest";
 import { oneAtATime } from "./callqueue";
-import { browserSnapshot, exec, execPlugin, inTauri, inWasm, loadScene, modelRevision, onMobileApp, sync, type Reply, type Scene, type Vec3 } from "./engine";
+import { blenderHere, browserSnapshot, exec, execPlugin, inTauri, inWasm, loadScene, modelRevision, onMobileApp, sync, type Reply, type Scene, type Vec3 } from "./engine";
 import { forgetBrowserCopy, loadAutosaveMinutes, readBrowserCopy, saveAutosaveMinutes, worthKeeping, writeBrowserCopy, type BrowserCopy } from "./autosave";
 import { isModelPath } from "./files";
 import { SettingsDialog } from "./settingsdialog";
@@ -90,8 +90,9 @@ import { LayoutInspector } from "./paper/Inspector";
 import { AppearanceDialog, WorkspaceDialog } from "./appearance";
 import { WorkspaceStrip } from "./wsstrip";
 import { Toolbar } from "./toolbar";
-import { loadPlugins, PluginFormDialog, PluginResultDialog, PluginsDialog, type Plugin } from "./plugins";
+import { loadPlugins, PluginFormDialog, PluginResultDialog, PluginsDialog, type Plugin, type PluginsTab } from "./plugins";
 import { usePlugins } from "./useplugins";
+import { dailyCheck, FIRST_CHECK_MS as PLUGIN_CHECK_DELAY_MS } from "./pluginupdates";
 import { MenuBar, type PluginEntry } from "./menubar";
 import { menusFor } from "./menumodel";
 import type { WheelMode } from "./viewport/wheel";
@@ -101,6 +102,7 @@ import { buildMenuActions, type MenuCtx } from "./menuactions";
 import { AboutDialog } from "./about";
 import { openLink } from "./links";
 import { PluginsMovedNotice } from "./pluginsnotice";
+import { PLUGINS_UI } from "./pluginsui";
 import { makeSubdBox, subdivideEntity, SubdivideDialog, type SubdivideOptions } from "./subdivide";
 import { modelBase, readFigure, skippedText, useFileActions, type FigureChoice } from "./usefiles";
 import { ImportReportDialog } from "./importreportdialog";
@@ -109,6 +111,7 @@ import { ErrorBoundary } from "./boundary";
 import { PhotoModeler } from "./photomodel";
 import { RefImageDialog } from "./refimage";
 import { FlipbookBar, FlipbookExportDialog } from "./flipbookbar";
+import { WebExportDialog } from "./webexportdialog";
 import { Text3dDialog } from "./text3d";
 import { ProjectionPanel } from "./projectionpanel";
 import { VertexPaintPanel } from "./vertexpaintpanel";
@@ -210,6 +213,8 @@ function SectionHeight({ api, units, tick }: { api: React.RefObject<ViewportApi 
 
 /** a command that takes longer than this shows the "Working…" sign */
 const BUSY_AFTER_MS = 300;
+/** The shortest gap between two refreshes of the model on screen while a plugin is working. */
+const PLUGIN_REFRESH_MS = 400;
 const SWATCHES: [number, number, number][] = [
   [0.95, 0.94, 0.91], [0.93, 0.86, 0.72], [0.96, 0.8, 0.7], [0.82, 0.88, 0.8], [0.78, 0.85, 0.93], [0.87, 0.82, 0.92],
   [0.98, 0.93, 0.62], [0.78, 0.78, 0.76], [0.72, 0.16, 0.18], [0.45, 0.28, 0.18], [0.42, 0.55, 0.66], [0.42, 0.6, 0.36],
@@ -290,6 +295,7 @@ function ModelingApp() {
   const [showPhotoModel, setShowPhotoModel] = useState(false);
   const [showRef, setShowRef] = useState(false);
   const [showFlipExport, setShowFlipExport] = useState(false);
+  const [showWebExport, setShowWebExport] = useState(false);
   const liveLinkRef = useRef<LiveLink | null>(null);
   const [showText3d, setShowText3d] = useState(false);
   // Live link (#299): the model re-exported for a renderer after changes settle (desktop app only)
@@ -353,7 +359,7 @@ function ModelingApp() {
   const [showRoundCorner, setShowRoundCorner] = useState(false);
   const [showSimplify, setShowSimplify] = useState(false);
   const [joint, setJoint] = useState<{ kind: JointKind; boards: [number, number] } | null>(null);
-  const { preference, setPreference, t: tr } = useLocale();
+  const { t: tr } = useLocale();
   // the latest wording, for callbacks that must keep their identity
   const trRef = useRef(tr);
   trRef.current = tr;
@@ -372,6 +378,13 @@ function ModelingApp() {
   };
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [showPlugins, setShowPlugins] = useState(false);
+  const [pluginsTab, setPluginsTab] = useState<PluginsTab>("installed");
+  /** the Plugins window, on its Installed tab or (Get plugins…) the library */
+  const openPlugins = (tab: PluginsTab) => {
+    void reloadPlugins();
+    setPluginsTab(tab);
+    setShowPlugins(true);
+  };
   // who stands at the origin of a new model, for scale
   // Mouse & trackpad settings (#402); View › Scroll wheel › Auto, Mouse, Trackpad is their `device`
   const [mousePrefs, setMousePrefsRaw] = useState<MousePrefs>(() =>
@@ -499,13 +512,17 @@ function ModelingApp() {
 
   const runInner = useCallback(
     async (cmd: Record<string, unknown>): Promise<Reply> => {
+      const started = performance.now();
       const r = await exec(cmd);
+      const stepping = cmd.cmd === "undo" || cmd.cmd === "redo";
       if (!r.ok) say(r.error ?? trRef.current("app.didntWork"), true);
-      else if ((cmd.cmd === "undo" || cmd.cmd === "redo") && typeof r.origin === "string" && r.origin !== "you") say(trRef.current(cmd.cmd === "undo" ? "app.undid" : "app.redid").replace("{origin}", () => String(r.origin)));
+      else if (stepping && typeof r.origin === "string" && r.origin !== "you") say(trRef.current(cmd.cmd === "undo" ? "app.undid" : "app.redid").replace("{origin}", () => String(r.origin)));
       else if (r.save_error) say(trRef.current("app.cantSave").replace("{error}", () => String(String(r.save_error))), true);
       else if (Array.isArray(r.skipped_pictures) && r.skipped_pictures.length) say(skippedText(r.skipped_pictures as string[], trRef.current), true);
       else if (groupRepairOf(r)) say(groupRepairNotice(trRef.current, groupRepairOf(r)!, cmd.cmd === "insert_file" ? "part" : cmd.cmd === "restore_backup" ? "backup" : "file"), true);
       await refresh();
+      // a slow one (a big model's) says it ran: the picture changes late, and nothing else shows that the key was taken (#559)
+      if (r.ok && stepping && !r.save_error && (typeof r.origin !== "string" || r.origin === "you") && performance.now() - started > BUSY_AFTER_MS) say(trRef.current(cmd.cmd === "undo" ? "app.undone" : "app.redone"));
       return r;
     },
     [refresh, say]
@@ -557,15 +574,34 @@ function ModelingApp() {
   }, [refresh]);
 
   // what plugin code asks for (JavaScript or Ruby): the engine only lets it model
-  const pluginRefresh = useRef<{ timer: ReturnType<typeof setTimeout> | null; last: number }>({ timer: null, last: 0 });
+  // the model on screen follows a plugin's commands at most every PLUGIN_REFRESH_MS, and never more than half the
+  // time: a big model takes a while to bring on screen (its meshes too), and refreshing back to back would crowd out
+  // the plugin's own commands (a 30,000-face terrain went from 2 s to 55 s). A change asked for during a refresh gets
+  // one more after it, so the last of a run is always shown.
+  const pluginRefresh = useRef<{ timer: ReturnType<typeof setTimeout> | null; busy: boolean; again: boolean; last: number; took: number }>({ timer: null, busy: false, again: false, last: 0, took: 0 });
   const refreshSoon = useCallback(() => {
     const r = pluginRefresh.current;
+    if (r.busy) return void (r.again = true);
     if (r.timer != null) return;
-    r.timer = setTimeout(() => {
+    const gap = Math.max(PLUGIN_REFRESH_MS, r.took);
+    r.timer = setTimeout(async () => {
       r.timer = null;
-      r.last = Date.now();
-      void refresh();
-    }, Math.max(0, 400 - (Date.now() - r.last)));
+      r.busy = true;
+      const t0 = Date.now();
+      try {
+        await refresh();
+        // the new meshes are built when the next frame draws
+        await new Promise((done) => requestAnimationFrame(() => done(null)));
+      } finally {
+        r.busy = false;
+        r.last = Date.now();
+        r.took = r.last - t0;
+        if (r.again) {
+          r.again = false;
+          refreshSoon();
+        }
+      }
+    }, Math.max(0, gap - (Date.now() - r.last)));
   }, [refresh]);
   const runForPlugin = useCallback(
     async (cmd: Record<string, unknown>, plugin?: Plugin): Promise<Reply> => {
@@ -584,14 +620,33 @@ function ModelingApp() {
   // what a plugin says is shown as the plugin's, never in the app's own voice
   const sayAs = useCallback((plugin: Plugin, t: string, bad?: boolean, undo?: boolean) => say(plugin.builtin ? t : trRef.current("app.pluginSays").replace("{name}", () => String(cleanLabel(plugin.name, 40))).replace("{text}", () => String(t)), bad, undo), [say]);
   const { plugins, setPlugins, pluginShown, setPluginShown, pluginRuns, toolSession, pluginTool, pluginForm, runningPlugins, reloadPlugins, livePlugins, pluginButtons, runPluginCommand } = usePlugins({ sel, setSel, scene, tool, setTool, say, sayAs, runForPlugin, refresh, appCommand: (pid, cid) => (pid === PLAY_PLUGIN && cid === "play" ? (startPlayRef.current(), true) : false) });
+  // once a day, a quiet look at the plugin library for newer versions of the plugins that came from it (#590)
+  const pluginReloadRef = useRef(reloadPlugins);
+  pluginReloadRef.current = reloadPlugins;
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const t = trRef.current;
+      void dailyCheck({ ask: async () => false, reload: () => pluginReloadRef.current(), toast: say, t }).then((r) => {
+        if (r?.waiting.length) say(t(r.waiting.length === 1 ? "lib.updatesReadyOne" : "lib.updatesReadyMany").replace("{n}", () => String(r.waiting.length)));
+      });
+    }, PLUGIN_CHECK_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [say]);
   // Play mode (#413): the view walks the model. It is an app mode the Play mode download turns on; the plugin's own commands only place spawn points and triggers
   const startPlayRef = useRef<() => void>(() => {});
   const playSession = useRef<PlaySession | null>(null);
   const [playHud, setPlayHud] = useState<PlayHud | null>(null);
-  // while it plays, spawn points and triggers are not drawn (they are for the builder)
+  // while it plays, spawn points, triggers, checkpoints and the finish are not drawn (they are for the builder), nor a
+  // collectible once it's picked up
   const playing = playHud != null;
-  const viewScene = useMemo(() => (playing && scene ? withoutGroups(scene, findMarkers(scene).ids) : scene), [playing, scene]);
+  const picked = playHud?.game?.got ?? 0;
+  const viewScene = useMemo(
+    () => (playing && scene ? withoutGroups(scene, playSession.current?.hiddenGroups() ?? findMarkers(scene).hidden) : scene),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `picked` changes what hiddenGroups() gives
+    [playing, scene, picked]
+  );
   const stopPlay = useCallback(() => playSession.current?.stop(), []);
+  const pressPlayKey = useCallback((code: string, down: boolean) => playSession.current?.press(code, down), []);
   // a new picture of the model (an animation pose) is what Play collides with; closing the window ends Play
   useEffect(() => {
     if (scene) playSession.current?.setScene(scene);
@@ -1220,8 +1275,12 @@ function ModelingApp() {
       { id: "win.themes", label: tr("menu.themes"), hint: tr("palette.d.themes"), run: () => setShowSkins(true) },
       { id: "help.welcome", label: tr("menu.welcome"), hint: hn("menu.help", "palette.d.welcome"), run: () => setShowWelcome(true) },
       ...livePlugins.flatMap((pl) => pl.commands.map((c) => ({ id: `plugin:${pl.id}:${c.id}`, label: c.label, hint: `${tr("palette.g.plugin")} · ${cleanLabel(c.hint ?? pl.name, 120)}`, run: () => void runPluginCommand(pl, c.id) }))),
-      { id: "file.getplugins", label: tr("menu.getPlugins"), hint: tr("palette.d.getPlugins"), run: () => openLink("plugins") },
-      { id: "win.plugins", label: tr("menu.manage"), hint: tr("palette.d.plugins"), run: () => (reloadPlugins(), setShowPlugins(true)) },
+      ...(PLUGINS_UI
+        ? [
+            { id: "file.getplugins", label: tr("menu.getPlugins"), hint: tr("palette.d.getPlugins"), run: () => openPlugins("browse") },
+            { id: "win.plugins", label: tr("menu.manage"), hint: tr("palette.d.plugins"), run: () => openPlugins("installed") },
+          ]
+        : []),
       ...(layout === "classic" ? [{ id: "win.tray", label: tr(tray ? "palette.hideTray" : "palette.showTray"), hint: hn("palette.g.classic", "palette.d.tray"), run: () => setTray(!tray) }] : []),
       {
         label: tr(ws.dock === "classic" ? "palette.floating" : "palette.classic"),
@@ -1327,7 +1386,6 @@ function ModelingApp() {
     workspace: wsId,
     styles,
     layout,
-    language: preference,
     showLeft: oneSidebar(layout) ? ws.showLeft || ws.showRight : ws.showLeft,
     showRight: oneSidebar(layout) ? ws.showLeft || ws.showRight : ws.showRight,
     leftTabs: panelTabs(wsId, layout),
@@ -1359,6 +1417,7 @@ function ModelingApp() {
       },
     },
     desktop: inTauri,
+    blender: blenderHere,
     textureCraft,
     file: {
       new: file.new,
@@ -1372,6 +1431,7 @@ function ModelingApp() {
       exportTexture: askExportTexture,
       tour: file.animation,
       flipbook: () => setShowFlipExport(true),
+      webPage: () => setShowWebExport(true),
       blueprint: file.blueprint,
       report: file.report,
     },
@@ -1448,7 +1508,6 @@ function ModelingApp() {
       api.current?.pickSolids(op, label);
     },
     mesh: (op) => void meshOp(op),
-    setLanguage: setPreference,
     open: {
       graphEditor: () => setAnim({ graph: true }),
       dopeSheet: () => setAnim({ sheet: true }),
@@ -1484,7 +1543,8 @@ function ModelingApp() {
       profileSweep: () => void askSweep(),
       flatten: () => void askFlatten(),
       thicken: () => void askThicken(),
-      plugins: () => (reloadPlugins(), setShowPlugins(true)),
+      plugins: () => openPlugins("installed"),
+      pluginLibrary: () => openPlugins("browse"),
       themes: () => setShowSkins(true),
       settings: () => setShowSettings(true),
       keys: () => setShowKeys(true),
@@ -1913,7 +1973,7 @@ function ModelingApp() {
             setStyles={setStyles}
             onLocation={() => setShowLocation(true)}
             onRender={() => setShowRender("photo")}
-            onBlender={() => setShowRender("blender")}
+            onBlender={blenderHere ? () => setShowRender("blender") : undefined}
             onTimeline={() => setShowTimeline(true)}
             paint={
               <>
@@ -2376,7 +2436,7 @@ function ModelingApp() {
           />
         )}
         <UpdateCard />
-        <PluginsMovedNotice />
+        {PLUGINS_UI && <PluginsMovedNotice />}
         {scene && showTimeline && <TimelinePanel scene={scene} run={run} api={api} setTool={chooseTool} onToast={say} onClose={() => setShowTimeline(false)} />}
         {scene && (animateWs || animWindows > 0) && <AnimDriver scene={scene} run={run} refresh={refresh} sel={sel} onToast={say} keys={animateWs} />}
         {scene && (animWindows & 1) !== 0 && <DopeSheetWindow scene={scene} run={run} refresh={refresh} sel={sel} onToast={say} onClose={() => setAnim({ sheet: false })} />}
@@ -2469,6 +2529,7 @@ function ModelingApp() {
           />
         )}
         {showText3d && scene && <Text3dDialog scene={scene} run={run} camera={() => api.current!.camera()} onClose={() => setShowText3d(false)} onToast={say} />}
+        {showWebExport && scene && <WebExportDialog scene={scene} styles={styles} camera={() => ({ ...api.current!.camera() })} base={modelBase(currentFile)} onClose={() => setShowWebExport(false)} onToast={say} />}
         {showFlipExport && scene && <FlipbookExportDialog scene={scene} camera={() => ({ ...api.current!.camera() })} base={modelBase(currentFile)} onClose={() => setShowFlipExport(false)} onToast={say} />}
         {showRef && scene && <RefImageDialog scene={scene} run={run} onClose={() => setShowRef(false)} onToast={say} />}
         {showPhotoModel && scene && <PhotoModeler scene={scene} run={run} onClose={() => setShowPhotoModel(false)} onToast={say} />}
@@ -2486,7 +2547,7 @@ function ModelingApp() {
             </button>
           </div>
         )}
-        {showPlugins && <PluginsDialog list={plugins} reload={reloadPlugins} onClose={() => setShowPlugins(false)} onToast={say} commandsOf={(p) => livePlugins.find((x) => x.id === p.id)?.commands ?? p.commands} />}
+        {showPlugins && <PluginsDialog start={pluginsTab} list={plugins} reload={reloadPlugins} onClose={() => setShowPlugins(false)} onToast={say} commandsOf={(p) => livePlugins.find((x) => x.id === p.id)?.commands ?? p.commands} />}
         {pluginShown && (
           <ErrorBoundary onError={() => setPluginShown(null)} fallback={() => null}>
             <PluginResultDialog result={pluginShown.result} plugin={pluginShown.plugin} onClose={() => setPluginShown(null)} onToast={say} onCutPlan={() => (setPluginShown(null), setShowCutPlan(true))} />
@@ -2502,7 +2563,7 @@ function ModelingApp() {
         {scene && loftPanel && <LoftPanel key={loftPanel.group ?? "new"} sel={sel} run={run} group={loftPanel.group} onSay={say} onClose={() => setLoftPanel(null)} />}
         {scene && <FlipbookBar scene={scene} run={run} refresh={refresh} busy={runningPlugins.length > 0} />}
         {scene?.laid_out && <LaidOutBar laid={scene.laid_out} selected={selIds(sel)} units={scene.units || "m"} onBack={backFromLaidOut} />}
-        {playHud && <PlayOverlay hud={playHud} onLeave={stopPlay} />}
+        {playHud && <PlayOverlay hud={playHud} onLeave={stopPlay} onKey={pressPlayKey} />}
         {working > 0 && (
           <div className="working" role="status" aria-live="polite">
             <span className="working-spin" aria-hidden="true" />

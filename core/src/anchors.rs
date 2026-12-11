@@ -442,12 +442,6 @@ pub struct Segment {
     pub value: Option<f64>,
 }
 
-impl Measure {
-    pub fn is_broken(&self) -> bool {
-        self.points.iter().any(Option::is_none)
-    }
-}
-
 /// The centre of a curve (arc or circle): the centre of the circle through three of its vertices.
 fn curve_center(m: &Model, curve: Id) -> Option<DVec3> {
     let mut ids: Vec<Id> = m.edges.values().filter(|e| e.curve == Some(curve)).flat_map(|e| [e.a, e.b]).collect();

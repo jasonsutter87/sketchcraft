@@ -12,6 +12,10 @@ node tools/bench/big-models.mjs --runs 1 --models house,nested-1m
 node tools/bench/big-models.mjs --no-browser       # engine, bridge and transfer only
 ```
 
+`cargo run --release -p sketchcraft-core --example big_actions -- interior-220k` times the actions of #559 one by one on a model
+(open and close a group, a change and its undo, a tag turned off and on, a component and a group taken apart): the engine's
+command, the scene the page would be sent next, and its bytes. `-- --skp FILE.skp` does the same on a SketchUp file you hold.
+
 It starts its own bridge and dev page on 5185 / 8092 (never 5174/5175, the live app) and removes its scratch folder at
 the end. `sketchcraft fixture NAME --out FILE` writes any of the models on its own.
 
@@ -19,6 +23,7 @@ the end. `sketchcraft fixture NAME --out FILE` writes any of the models on its o
 
 | name | what it is | expanded edges + faces |
 |---|---|---|
+| `interior-220k` | a furnished interior like the tester's SketchUp file (#559): 10 rooms in groups, 5 furniture groups each, 3 part groups in each (210 groups, 225,000 faces), 6 tags, 180 components placed 2,000 times | 225 k faces |
 | `house` | 6 x 5 rooms on 2 floors: rooms as groups, windows and a dining set as components | 33 k |
 | `flat-150k` | one welded terrain-like mesh, no placements (the size #332 measured) | 376 k |
 | `nested-1m` | a box part x10 in an assembly x10 in an assembly, placed 500 times | 983 k |

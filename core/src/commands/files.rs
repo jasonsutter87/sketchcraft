@@ -78,6 +78,15 @@ impl Engine {
                 v
             }
             Command::ExportGlb { path, only } => json!({"path": path, "triangles": export::write_glb_only(&self.model, &path, &only)?}),
+            Command::ExportWeb { path, title, background, auto_rotate, start, style, camera, controls, assets, dry_run } => {
+                let req = crate::webexport::Request { title: title.unwrap_or_default(), background, auto_rotate, start, style, camera, controls };
+                let assets: Vec<(String, String)> = assets.into_iter().map(|a| (a.name, a.data)).collect();
+                let page = crate::webexport::build(&self.model, &req, &assets)?;
+                if !dry_run {
+                    crate::webexport::write(&page, &path)?;
+                }
+                json!({"path": path, "bytes": page.bytes(), "files": page.files.iter().map(|(n, b)| json!({"name": n, "bytes": b.len()})).collect::<Vec<_>>(), "scenes": self.model.views.len(), "scene_pictures": page.pictures, "scenes_left_out": page.left_out, "dry_run": dry_run})
+            }
             Command::ExportFbx { path, binary } => {
                 let r = crate::fbx_export::write_fbx(&self.model, &path, binary.unwrap_or(true))?;
                 json!({"path": path, "meshes": r.meshes, "triangles": r.triangles, "binary": binary.unwrap_or(true)})
@@ -177,7 +186,7 @@ impl Engine {
                         .unwrap_or_else(|| "SketchUp model".into())
                 });
                 // the person's own pick may be a big model (#549); an agent's or a plugin's keeps the tighter limits
-                let r = if self.untrusted { crate::skp::import(m, &bytes, v3(at), &label)? } else { crate::skp::import_person_file(m, &bytes, v3(at), &label)? };
+                let r = crate::skp::import_owned(m, bytes, v3(at), &label, !self.untrusted)?;
                 // opened as the model: the wrapper goes, what was in it lands where SketchUp had it
                 let group = if top_level {
                     m.ungroup(r.group)?;

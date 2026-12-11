@@ -126,6 +126,21 @@ fn decimate_is_the_same() {
     }
 }
 
+/// #465: a mid-size mesh (150,000 triangles) through the parallel gather, edge lookup and result shaping: the model, the
+/// report (counts and error bound) and the undo are the same on any thread count.
+#[test]
+fn decimate_a_mid_size_mesh_is_the_same() {
+    let model = sketchcraft::bigfix::by_name("flat-150k", 1).unwrap();
+    let ids: Vec<u32> = model.groups.keys().copied().take(1).collect();
+    same("flat-150k decimate", || {
+        let mut e = Engine::new();
+        e.model = model.clone();
+        let r = e.exec_json(&json!({"cmd": "decimate", "ids": ids, "ratio": 0.1}).to_string());
+        assert_eq!(r["ok"], true, "{r}");
+        (r.to_string(), model_json(&e.model))
+    });
+}
+
 #[test]
 fn booleans_are_the_same() {
     use glam::{DQuat, DVec3};

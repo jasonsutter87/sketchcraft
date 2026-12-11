@@ -191,7 +191,7 @@ pub fn manifest_of(id: &str) -> Option<Value> {
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// "0.3.15" as numbers (one to three dot-separated whole numbers; missing ones are 0).
-fn parse_version(s: &str) -> Option<[u32; 3]> {
+pub fn parse_version(s: &str) -> Option<[u32; 3]> {
     let parts: Vec<&str> = s.trim().split('.').collect();
     if parts.is_empty() || parts.len() > 3 {
         return None;
@@ -281,7 +281,7 @@ pub fn slug(s: &str) -> String {
     cut.trim_end_matches('-').to_string()
 }
 
-const MAX_ZIP: usize = 8 << 20;
+pub const MAX_ZIP: usize = 8 << 20;
 const MAX_FILES: usize = 64;
 const MAX_UNPACKED: u64 = 16 << 20;
 /// How many set-aside plugins `.removed` keeps (the newest).
@@ -631,6 +631,21 @@ pub fn remove(id: &str) -> Result<Value> {
     Ok(json!({"id": id, "moved_to": away}))
 }
 
+/// The name a plugin shows (its plugin.json `name`), from the id it runs as: for the history ("from plugin
+/// “Cabinets”", #579). None when no plugin has that id, or its manifest has no name.
+pub fn name_of(id: &str) -> Option<String> {
+    // an id is one folder name, never a path: letters, digits, dashes and underscores only
+    if id.is_empty() || id.len() > 80 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return None;
+    }
+    let manifest = match BUILTIN.iter().find(|(b, ..)| *b == id) {
+        Some((_, m, _)) => m.to_string(),
+        None => std::fs::read_to_string(dir().join(id).join("plugin.json")).ok()?,
+    };
+    let v: Value = serde_json::from_str(&manifest).ok()?;
+    v["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).map(String::from)
+}
+
 /// Every plugin: manifest fields, its code, and whether it's built in. A
 /// folder that can't be read is listed in `problems` instead.
 pub fn list() -> Value {
@@ -724,6 +739,38 @@ pub fn wanted_parts(m: &Model, ids: &[Id]) -> Vec<Id> {
         let mut seen = std::collections::HashSet::new();
         ids.iter().copied().filter(|i| seen.insert(*i)).collect()
     }
+}
+
+/// `ids` with each assembly in them (a group of groups with no faces of its own, like a framed wall or a roof's
+/// framing) opened into its parts: the shown groups inside it with nothing grouped inside them. A part listed twice,
+/// or inside an assembly listed too, is one part. (Lay out parts keeps a picked group whole; a parts list wants its boards.)
+pub fn open_assemblies(m: &Model, ids: &[Id]) -> Vec<Id> {
+    use std::collections::{HashMap, HashSet};
+    let mut kids: HashMap<Id, Vec<Id>> = HashMap::new();
+    for (&id, g) in &m.groups {
+        if let Some(p) = g.parent {
+            kids.entry(p).or_default().push(id);
+        }
+    }
+    let owns_faces: HashSet<Id> = m.faces.values().filter_map(|f| f.group).collect();
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    let mut todo: Vec<Id> = ids.iter().rev().copied().collect();
+    while let Some(id) = todo.pop() {
+        match kids.get(&id) {
+            Some(inside) if !owns_faces.contains(&id) => {
+                let mut inside: Vec<Id> = inside.iter().copied().filter(|k| !m.groups[k].hidden).collect();
+                inside.sort_unstable();
+                todo.extend(inside.into_iter().rev());
+            }
+            _ => {
+                if seen.insert(id) {
+                    out.push(id);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Measure these parts (see `measure`). The model's faces are sorted into their groups once, so the work grows with the
@@ -846,10 +893,10 @@ pub(crate) fn tidy3(v: DVec3, step: f64) -> [f64; 3] {
     v.to_array().map(|x| tidy(x, step))
 }
 
-/// What `parts` answers for each part: name, kind, material, `size` as [length, width, thickness] (largest first),
+/// What `parts` answers for each part (a picked assembly answers for its parts, see `open_assemblies`): name, kind, material, `size` as [length, width, thickness] (largest first),
 /// and its frame: `origin`, `axes` {u, w, n} and the `extent` along each (see `Measured`).
 pub fn parts(m: &Model, ids: &[Id]) -> Vec<Value> {
-    measure(m, ids)
+    measure(m, &open_assemblies(m, ids))
         .into_iter()
         .map(|p| {
             json!({

@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { exec, type Scene } from "./engine";
+import { FLOOR_NAMES } from "./floornames";
 import { useLocale } from "./locale";
 import { formatLength } from "./units";
 import type { ViewportApi } from "./Viewport";
@@ -22,7 +23,6 @@ export function useLevels(scene: Scene): number[] {
   return levels;
 }
 
-export const FLOOR_NAMES = ["wsstrip.floor.1", "wsstrip.floor.2", "wsstrip.floor.3", "wsstrip.floor.4", "wsstrip.floor.5"];
 
 export function FloorsPanel({ scene, api, section, setSection }: { scene: Scene; api: React.MutableRefObject<ViewportApi | null>; section: boolean; setSection: (on: boolean) => void }) {
   const { t } = useLocale();

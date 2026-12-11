@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 import type { Scene } from "../src/engine";
 import { PlayBody, type PlayInput } from "../src/play/body";
 import { withoutGroups } from "../src/play/hide";
-import { findMarkers, spawnName, triggerName, triggersAt } from "../src/play/markers";
+import { NOTICE_MS, PlayGoals } from "../src/play/goals";
+import { collectibleName, findMarkers, spawnName, triggerName, triggersAt } from "../src/play/markers";
 import { EYE, HEIGHT, PlayWorld, STEP } from "../src/play/world";
 
 /** a quad (two triangles) with these corners */
@@ -330,11 +331,99 @@ function ctxFor(selection: { faces?: number[]; groups?: number[] }, answers: Rec
   return { ctx, log, toasts };
 }
 
+describe("the game", () => {
+  // faces sit at x = id * 10 (1 m wide, y 0 to 1, z 0 to 2)
+  const course = sceneWith(
+    [
+      { id: 1, name: "Collectible: Gem" },
+      { id: 2, name: "Gem facets", parent: 1 },
+      { id: 3, name: collectibleName("") },
+      { id: 4, name: "Checkpoint 1" },
+      { id: 5, name: "Finish" },
+      { id: 6, name: "Walls" },
+      { id: 7, name: "Finish carpentry" },
+    ],
+    [1, 2, 3, 4, 5, 6, 7].map((id) => ({ id, group: id })),
+  );
+  const at = (x: number): [number, number, number] => [x, 0.5, 0];
+  /** a game on these markers, started at x = 0 facing 0 */
+  const begin = (scene = course) => {
+    const m = findMarkers(scene);
+    const g = new PlayGoals(() => m);
+    g.start(at(0), 0);
+    return { g, m };
+  };
+
+  it("finds collectibles (drawn), checkpoints and the finish (not drawn), and none is solid", () => {
+    const m = findMarkers(course);
+    expect(m.collectibles.map((c) => [c.group, c.name, c.parts])).toEqual([
+      [1, "Gem", [1, 2]],
+      [3, "Coin", [3]],
+    ]);
+    expect(m.collectibles[0].min[0]).toBe(10);
+    expect(m.collectibles[0].max[0]).toBe(21);
+    expect(m.checkpoints.map((c) => c.group)).toEqual([4]);
+    expect(m.finish?.group).toBe(5);
+    expect([...m.ids].sort()).toEqual([1, 2, 3, 4, 5]);
+    expect([...m.hidden].sort()).toEqual([4, 5]);
+  });
+
+  it("picks things up once, keeps time, moves the checkpoint, and stops the clock at the finish", () => {
+    const { g } = begin();
+    expect(g.game()).toEqual({ got: 0, total: 2, tenths: 0, done: false, checkpoint: false });
+    g.step(at(5), 0, 1.25, 1000);
+    expect(g.game()?.tenths).toBe(12);
+    g.step(at(30.5), 0, 0.5, 1500);
+    expect(g.notice).toEqual({ kind: "got", name: "Coin", got: 1, total: 2 });
+    expect([...g.hidden()].sort()).toEqual([3, 4, 5]);
+    g.step(at(30.5), 0, 0.5, 2000); // standing in it: picked up once
+    g.step(at(40.5), Math.PI, 0.5, 2500);
+    expect(g.back).toEqual({ at: [40.5, 0.5, 0], yaw: Math.PI, checkpoint: true });
+    expect(g.game()?.checkpoint).toBe(true);
+    g.step(at(40.6), 0, 0.5, 3000); // still in it: no second checkpoint
+    // the last one, but there is a finish: not the end yet
+    g.step(at(20.5), 0, 0.5, 3500);
+    expect(g.game()).toMatchObject({ got: 2, done: false });
+    expect([...g.hidden()].sort()).toEqual([1, 2, 3, 4, 5]);
+    g.step(at(50.5), 0, 0.5, 4000);
+    expect(g.game()).toMatchObject({ got: 2, total: 2, tenths: 42, done: true });
+    expect(g.notice).toEqual({ kind: "finish", tenths: 42, got: 2, total: 2 });
+    g.step(at(5), 0, 3, 5000);
+    g.step(at(50.5), 0, 1, 6000);
+    expect(g.game()?.tenths).toBe(42);
+    expect(g.log).toEqual(["got Coin 1/2", "checkpoint", "got Gem 2/2", "finish 4.2 2/2"]);
+    // the notice goes after a while
+    g.step(at(5), 0, 0, 4000 + NOTICE_MS + 1);
+    expect(g.notice).toBeNull();
+  });
+
+  it("ends at the last collectible when there's no finish, and has no game with neither", () => {
+    const { g } = begin(sceneWith([{ id: 3, name: "Collectible" }], [{ id: 3, group: 3 }]));
+    g.step(at(31.3), 0, 2, 0); // just past its edge (31): within reach
+    expect(g.game()).toEqual({ got: 1, total: 1, tenths: 20, done: true, checkpoint: false });
+    expect(g.log).toEqual(["got Coin 1/1", "finish 2.0 1/1"]);
+    expect(begin(sceneWith([{ id: 6, name: "Walls" }], [{ id: 6, group: 6 }])).g.game()).toBeNull();
+  });
+
+  it("doesn't count starting in a checkpoint, or being put back in one, as walking in", () => {
+    const { g, m } = begin();
+    g.start(at(40.5), 0);
+    g.step(at(40.5), 0, 0.1, 0);
+    expect(g.log).toEqual([]);
+    expect(g.back.at).toEqual(at(40.5));
+    g.step(at(5), 0, 0.1, 0);
+    g.cameBack(at(40.5));
+    g.step(at(40.5), 0, 0.1, 0);
+    expect(g.log).toEqual([]);
+    expect(m.checkpoints).toHaveLength(1);
+  });
+});
+
 describe("the plugin", () => {
-  it("has Play with a toolbar icon and the game piece commands, and needs 0.3.17", () => {
+  it("has Play with a toolbar icon and the game piece commands, and needs 0.3.18", () => {
     expect(manifest.name).toBe("Play mode");
-    expect(manifest.commands.map((c: { id: string }) => c.id)).toEqual(["play", "place-spawn", "add-trigger", "make-trigger", "sample-island"]);
-    expect(manifest.requires).toBe("0.3.17");
+    expect(manifest.commands.map((c: { id: string }) => c.id)).toEqual(["play", "place-spawn", "add-trigger", "make-trigger", "add-collectible", "add-checkpoint", "add-finish", "sample-island"]);
+    expect(manifest.requires).toBe("0.3.18");
     expect(String(manifest.commands[0].icon)).toContain("<svg");
   });
   it("places a spawn point on the picked face, facing the way asked, and takes the old one away", async () => {
@@ -367,5 +456,36 @@ describe("the plugin", () => {
     const c = ctxFor({ groups: [4] }, null);
     await commands["make-trigger"](c.ctx);
     expect(c.log).toEqual([]);
+  });
+  it("adds a row of gold collectibles over the picked face, named as the app reads them", async () => {
+    const r = ctxFor({ faces: [7] }, { what: " Star ", count: 3, gap: 2, along: "Green", x: 3, y: 4, z: 0.5 });
+    await commands["add-collectible"](r.ctx);
+    expect(r.log.filter((c) => c.cmd === "begin_group").map((c) => c.name)).toEqual(["Collectible: Star", "Collectible: Star", "Collectible: Star"]);
+    // a gem of 8 triangles a metre over each spot, 2 m apart along green
+    const gems = r.log.filter((c) => c.cmd === "polygons").map((c) => c.items as number[][][]);
+    expect(gems.map((g) => g.length)).toEqual([8, 8, 8]);
+    const middle = (g: number[][][]) => [0, 1, 2].map((d) => (Math.min(...g.flat().map((p) => p[d])) + Math.max(...g.flat().map((p) => p[d]))) / 2);
+    expect(gems.map(middle)).toEqual([[3, 4, 1.5], [3, 6, 1.5], [3, 8, 1.5]].map((p) => p.map((v) => expect.closeTo(v, 9))));
+    expect(r.log.filter((c) => c.cmd === "paint")).toEqual([{ cmd: "paint", ids: [50, 50, 50], material: "Collectible gold" }]);
+    expect(r.toasts[0]).toBe("Added 3 stars: walking into one in Play picks it up.");
+    expect(findMarkers(sceneWith([{ id: 1, name: "Collectible: Star" }], [{ id: 1, group: 1 }])).collectibles[0].name).toBe("Star");
+  });
+  it("adds a checkpoint with a flag beside it", async () => {
+    const r = ctxFor({}, { w: 2, d: 2, h: 2.5, x: 1, y: 1, z: 0 });
+    await commands["add-checkpoint"](r.ctx);
+    expect(r.log.filter((c) => c.cmd === "begin_group").map((c) => c.name)).toEqual(["Checkpoint", "Checkpoint flag"]);
+    expect(r.toasts[0]).toMatch(/^Checkpoint added/);
+    expect(findMarkers(sceneWith([{ id: 1, name: "Checkpoint" }, { id: 2, name: "Checkpoint flag" }], [{ id: 1, group: 1 }, { id: 2, group: 2 }])).checkpoints.map((c) => c.group)).toEqual([1]);
+  });
+  it("adds the one finish with an arch, taking an earlier finish away but nothing else named Finish…", async () => {
+    const r = ctxFor({}, { w: 3, d: 1, h: 2.5, x: 0, y: 0, z: 0 }, [{ id: 9, name: "Finish" }, { id: 10, name: "Finish carpentry" }]);
+    await commands["add-finish"](r.ctx);
+    expect(r.log.find((c) => c.cmd === "delete")).toEqual({ cmd: "delete", ids: [9] });
+    expect(r.log.filter((c) => c.cmd === "begin_group").map((c) => c.name)).toEqual(["Finish", "Finish posts", "Finish banner"]);
+    expect(r.toasts[0]).toMatch(/^Finish added/);
+    // cancelled: nothing
+    const c = ctxFor({}, null);
+    await commands["add-finish"](c.ctx);
+    expect(c.log.filter((x) => x.cmd !== "faces")).toEqual([]);
   });
 });

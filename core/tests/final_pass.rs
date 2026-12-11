@@ -204,6 +204,43 @@ fn undo_steps_carry_who_made_them_and_a_plugin_run_reports_what_it_changed() {
     assert_ne!(e.undo_origin(), Some("you"));
 }
 
+/// #579: the app tags a plugin's commands with its id; the history names it by its plugin.json name.
+#[test]
+fn a_plugin_step_is_named_by_the_plugins_name_not_its_id() {
+    use sketchcraft::policy::Caller;
+    let mut e = Engine::new();
+    let r = e.exec_value_as_from(&Caller::Plugin, json!({"cmd": "rect", "from": [0, 0, 0], "to": [1, 1, 0]}), Some("cutlist"));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(e.undo_origin(), Some("plugin “Cut list”"));
+    // a plugin the engine can't find (or an id that isn't a folder name) keeps what the app sent
+    e.exec_value_as_from(&Caller::Plugin, json!({"cmd": "rect", "from": [3, 0, 0], "to": [4, 1, 0]}), Some("not-installed"));
+    assert_eq!(e.undo_origin(), Some("plugin “not-installed”"));
+    e.exec_value_as_from(&Caller::Plugin, json!({"cmd": "rect", "from": [6, 0, 0], "to": [7, 1, 0]}), Some("../cutlist"));
+    assert_eq!(e.undo_origin(), Some("plugin “../cutlist”"));
+    assert_eq!(sketchcraft::plugins::name_of("mapregion").as_deref(), Some("Map region"));
+    assert_eq!(sketchcraft::plugins::name_of("../mapregion"), None);
+}
+
+/// #580: quitting while a plugin is still running keeps what it changed so far.
+#[test]
+fn quitting_during_a_plugin_run_keeps_what_it_changed() {
+    use sketchcraft::live::Live;
+    use sketchcraft::policy::Caller;
+    let dir = scratch("quit-batch");
+    let doc = dir.join("live.sketchcraft");
+    let mut app = Live::open(doc.clone());
+    assert_eq!(app.exec(&json!({"cmd": "begin_batch"}))["ok"], true);
+    let r = app.exec_as_from(&Caller::Plugin, &json!({"cmd": "rect", "from": [0, 0, 0], "to": [2, 2, 0]}), Some("cutlist"));
+    assert_eq!(r["ok"], true, "{r}");
+    // the app quits mid-run: it flushes, and its process ends without dropping anything
+    app.flush_on_exit();
+    assert!(!app.engine.in_batch());
+    std::mem::forget(app);
+    let back = Live::open(doc);
+    assert_eq!(back.engine.model.faces.len(), 1, "the plugin's rectangle was saved");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// SPECTER-006: what an agent saved while the app was closed is announced when the person's window opens.
 #[test]
 fn the_person_is_told_what_an_agent_changed_while_the_app_was_closed() {

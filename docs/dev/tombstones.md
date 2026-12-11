@@ -139,8 +139,16 @@ install. When in doubt, add the path to the list.
 
 ### Cadence, and report or PR
 
-- **Cadence:** once per release, on the staging branch, before the red team (a full Playwright run is already part of
-  that). Weekly would mostly produce the same report, and each run costs a full suite run plus an instrumented build.
+- **Cadence (decided in #404):** two layers.
+  1. **Every pull request:** `node tools/tombstones/leads.mjs` (a CI step, annotations only). It lists exported
+     TypeScript names and Rust `pub fn`s that no file in the repo mentions but their own declaration. It needs no test
+     run, so it costs seconds and catches dead code the week it is written. It is a lead list: remove what grep and
+     the tests prove unused, tombstone the rest.
+  2. **Once per release, on staging, before the red team:** the full flow above (marks, suites, report). Weekly would
+     mostly produce the same report, and each run costs a full suite run plus an instrumented build. Rust needs about
+     10 GB free for it. File the report under `.claude/tombstone-reports/`, and open one cleanup PR into develop.
+     The first pass (0.3.18) removed what the leads scan and the compiler's dead-code warnings proved unused and
+     put `@deprecate` blocks on the rest.
 - **Report, not PR.** The run writes `report.md` and `report.json` and stops. A person reads it, adds by-hand entries
   to the allowlist, and picks entries to deprecate (`deprecate --write`, then build and test). The cleanup, never the
   marks, goes into a normal PR to staging, and code-janitor removes the expired blocks later in its own PR. Opening

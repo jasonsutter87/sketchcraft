@@ -285,3 +285,78 @@ fn a_window_follows_its_wall_when_the_wall_gets_thicker() {
     assert!((e.model.instances[&(inst as u32)].transform.w_axis.y + 0.075).abs() < 1e-9, "and back in when thinner");
     assert!(solid(&mut e, g));
 }
+
+fn window(e: &mut Engine, front: u32, x: f64) -> u32 {
+    ok(e, json!({"cmd": "opening", "kind": "window", "host": front, "at": [x, -0.1, 1.5], "width": 1.0, "height": 1.2, "sill": 0.9}))["instance"].as_u64().unwrap() as u32
+}
+
+#[test]
+fn moving_a_window_moves_its_hole_with_it() {
+    let mut e = Engine::new();
+    let (g, front) = wall(&mut e);
+    let inst = window(&mut e, front, 2.0);
+    assert!(!wall_at(&e, g, 2.0, 1.5));
+    ok(&mut e, json!({"cmd": "move", "ids": [inst], "by": [1.5, 0, 0]}));
+    assert!(wall_at(&e, g, 2.0, 1.5), "the old hole is filled");
+    assert!(!wall_at(&e, g, 3.5, 1.5), "the new hole is cut");
+    assert!(!e.model.faces.iter().any(|(&k, f)| f.group == Some(g as u32) && e.model.contains(k, DVec3::new(3.5, 0.1, 1.5))), "through the back too");
+    assert!((e.model.instances[&inst].transform.w_axis.x - 3.0).abs() < 1e-9);
+    assert!(solid(&mut e, g), "the wall is still a closed solid");
+    ok(&mut e, json!({"cmd": "undo"}));
+    assert!(!wall_at(&e, g, 2.0, 1.5), "one Undo puts the hole back");
+    assert!(wall_at(&e, g, 3.5, 1.5));
+}
+
+#[test]
+fn deleting_a_door_or_window_fills_its_hole() {
+    let mut e = Engine::new();
+    let (g, front) = wall(&mut e);
+    let inst = window(&mut e, front, 2.0);
+    let door = ok(&mut e, json!({"cmd": "opening", "kind": "door", "host": front, "at": [4.5, -0.1, 1.0], "width": 0.9, "height": 2.1}))["instance"].as_u64().unwrap() as u32;
+    ok(&mut e, json!({"cmd": "delete", "ids": [inst]}));
+    assert!(wall_at(&e, g, 2.0, 1.5), "the window's hole is filled");
+    assert!(!wall_at(&e, g, 4.5, 1.0), "the door's is still open");
+    ok(&mut e, json!({"cmd": "delete", "ids": [door]}));
+    assert!(wall_at(&e, g, 4.5, 0.05), "the doorway is filled down to the floor");
+    assert!(solid(&mut e, g));
+}
+
+#[test]
+fn a_window_moved_onto_another_is_refused_and_changes_nothing() {
+    let mut e = Engine::new();
+    let (g, front) = wall(&mut e);
+    let a = window(&mut e, front, 1.5);
+    window(&mut e, front, 4.0);
+    let faces = wall_faces(&e, g);
+    let msg = fails(&mut e, json!({"cmd": "move", "ids": [a], "by": [2.0, 0, 0]}));
+    assert!(msg.contains("overlap"), "{msg}");
+    assert_eq!(wall_faces(&e, g), faces);
+    assert!((e.model.instances[&a].transform.w_axis.x - 1.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_rough_opening_is_a_hidden_component_that_cuts_and_goes_like_a_window() {
+    let mut e = Engine::new();
+    let (g, front) = wall(&mut e);
+    let r = ok(&mut e, json!({"cmd": "opening", "kind": "rough", "host": front, "at": [2, -0.1, 1.5], "width": 1.0, "height": 1.2, "sill": 0.9}));
+    let inst = r["instance"].as_u64().unwrap() as u32;
+    assert!(!wall_at(&e, g, 2.0, 1.5));
+    assert!(e.model.instances[&inst].hidden, "nothing stands in a rough opening");
+    assert!(!e.model.classes.contains_key(&inst), "and it is no IfcWindow");
+    ok(&mut e, json!({"cmd": "opening_edit", "instance": inst, "width": 1.4}));
+    assert!(!wall_at(&e, g, 2.6, 1.5), "resizes like a window");
+    ok(&mut e, json!({"cmd": "delete", "ids": [inst]}));
+    assert!(wall_at(&e, g, 2.0, 1.5), "deleting it fills the hole");
+}
+
+#[test]
+fn a_hand_edited_wall_keeps_its_hole_when_the_window_goes() {
+    let mut e = Engine::new();
+    let (g, front) = wall(&mut e);
+    let inst = window(&mut e, front, 2.0);
+    // pushing a bit of the wall's side in is a hand edit: the wall can't be rebuilt around its openings any more
+    ok(&mut e, json!({"cmd": "pushpull", "face": front, "distance": -0.01}));
+    assert_eq!(ok(&mut e, json!({"cmd": "part_info", "group": g}))["edited"], true);
+    ok(&mut e, json!({"cmd": "delete", "ids": [inst]}));
+    assert!(!wall_at(&e, g, 2.0, 1.5), "an edited wall can't be rebuilt: the hole stays, as before");
+}

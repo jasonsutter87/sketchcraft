@@ -96,9 +96,11 @@ const isMac = process.platform === 'darwin';
   await press(p, 'l');
   check((await activeTool(p)) === 'Line', 'L selects Line before changing language');
 
-  await p.getByRole('menuitem', { name: 'View', exact: true }).click();
-  await p.getByRole('menuitem', { name: 'Language' }).click();
-  await p.getByRole('menuitemradio', { name: 'Italiano' }).click();
+  // the language lives in Window › Settings (#599)
+  await p.getByRole('menuitem', { name: 'Window', exact: true }).click();
+  await p.getByRole('menuitem', { name: /^Settings/ }).click();
+  await p.getByTestId('settings-language').selectOption({ label: 'Italiano' });
+  await p.keyboard.press('Escape');
   check(await p.locator('html').getAttribute('lang') === 'it', 'the language switches without a reload');
   await p.getByRole('menuitem', { name: 'File', exact: true }).click();
   const italian = await sendNew(/^Nuovo/);

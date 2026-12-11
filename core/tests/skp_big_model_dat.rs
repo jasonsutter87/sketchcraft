@@ -39,3 +39,24 @@ fn a_model_dat_over_256_mb() {
     let e = sketchcraft::skp::import(&mut Model::default(), &d, DVec3::ZERO, "big").unwrap_err().to_string();
     assert!(e.contains("up to 256 MB"), "{e}");
 }
+
+/// A file handed over by value (what Open and Import do, #580) reads the same as one lent: same model, same limits,
+/// and the person's limit is off again afterwards.
+#[test]
+fn an_owned_file_imports_like_a_lent_one() {
+    let real = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/skp_corpus/v21-components.skp")).unwrap();
+    let mut lent = Model::default();
+    let mut owned = Model::default();
+    let a = sketchcraft::skp::import(&mut lent, &real, DVec3::ZERO, "x").unwrap();
+    let b = sketchcraft::skp::import_owned(&mut owned, real, DVec3::ZERO, "x", false).unwrap();
+    assert_eq!((a.faces, a.components, a.placed, a.scenes), (b.faces, b.components, b.placed, b.scenes));
+    assert_eq!(lent.faces.len(), owned.faces.len());
+
+    let big = big_file();
+    let e = sketchcraft::skp::import_owned(&mut Model::default(), big.clone(), DVec3::ZERO, "big", false).unwrap_err().to_string();
+    assert!(e.contains("up to 256 MB"), "{e}");
+    let e = sketchcraft::skp::import_owned(&mut Model::default(), big.clone(), DVec3::ZERO, "big", true).unwrap_err().to_string();
+    assert!(!e.contains("MB"), "{e}");
+    let e = sketchcraft::skp::import(&mut Model::default(), &big, DVec3::ZERO, "big").unwrap_err().to_string();
+    assert!(e.contains("up to 256 MB"), "{e}");
+}

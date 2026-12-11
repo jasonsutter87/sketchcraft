@@ -237,7 +237,7 @@ it locked to (`endpoint`, `midpoint`, `center`, `origin`, `on-edge`, `face`,
 
 | | |
 | --- | --- |
-| `ctx.preview(lines)` | lines to draw: `[[from, to], ...]`, in meters; `[]` clears them |
+| `ctx.preview(lines, { color })` | lines to draw: `[[from, to], ...]`, in meters; `[]` clears them. They're the accent colour (the selection's) unless `color` names one for all of them; a line written `{ from, to, color }` has its own. A colour is `"red"`, `"orange"`, `"yellow"`, `"green"`, `"blue"`, `"black"`, `"white"`, `"accent"` or `"#rrggbb"` / `"#rgb"`; anything else is the accent. Needs 0.3.18: an older app draws `[from, to]` lines in the accent and leaves out `{ from, to }` ones |
 | `ctx.anchor(point)` | where the rubber band and the arrow-key axis locks start (`null`: none) |
 | `ctx.hint(text)` | the hint in the corner while the tool runs |
 | `ctx.finish()` | leave the tool (Esc or picking another tool does too) |
@@ -293,7 +293,10 @@ app code (`app/src/play/`); the plugin's `play` command is what the app answers 
 when the plugin is installed and on, like the dope sheet). The plugin's other commands make the game pieces with
 ordinary groups, found by name, so they save with the model: **Spawn point** (`Spawn point 90`: the way it faces, in
 degrees from red toward green) and **Trigger: a message**. Both are left out of the picture and are not solid while
-Play runs. Playing never edits the model: the model's animation is shown with `anim_show`, as in the dope sheet.
+Play runs. From 0.3.18 there are three more: **Collectible: Coin** (drawn until walked into, then picked up), a
+**Checkpoint** (where R brings you back to) and the **Finish** (it stops the clock; without one, the last collectible
+does). The time and the count show while you play; the rules are `app/src/play/goals.ts`. None of them is solid.
+Playing never edits the model: the model's animation is shown with `anim_show`, as in the dope sheet.
 
 ## What plugins can't do
 

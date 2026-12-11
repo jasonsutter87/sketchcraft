@@ -11,6 +11,7 @@ import { Sheet, SheetHead } from "./sheet";
 import { keyText, useKeymap, withKeys } from "./keymapstore";
 import { useLocale } from "./locale";
 import { openLink } from "./links";
+import { PLUGINS_UI } from "./pluginsui";
 
 /** What a step can look at. */
 export interface LearnCtx {
@@ -406,7 +407,7 @@ export function LessonCard({ id, ctx, onClose, onToast }: { id: string; ctx: Lea
             <span>
               {t(`learn.step.${lesson.id}.${i}.do`)}
               {i === current && s.how && <em>{withKeys(t(`learn.step.${lesson.id}.${i}.how`))}</em>}
-              {i === current && s.button === "getPlugins" && (
+              {i === current && s.button === "getPlugins" && PLUGINS_UI && (
                 <button className="btn small" data-testid="lesson-get-plugins" onClick={() => openLink("plugins")}>
                   {t("menu.getPlugins")}
                 </button>

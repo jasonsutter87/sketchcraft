@@ -55,6 +55,7 @@ mod autodraft;
 mod tags;
 
 pub use command::{Command, Factor};
+pub use sections::cut_answer;
 
 
 
@@ -115,6 +116,7 @@ impl Command {
         !matches!(
             self,
             Command::Faces { .. }
+                | Command::Triangles { .. }
                 | Command::Volume { .. }
                 | Command::CheckSolid { .. }
                 | Command::PrintCheck { .. }
@@ -160,6 +162,9 @@ impl Command {
                 | Command::InstallPlugin { .. }
                 | Command::PluginSample { .. }
                 | Command::RemovePlugin { .. }
+                | Command::PluginLibrary
+                | Command::PluginLibraryInstall { .. }
+                | Command::PluginLibraryPicture { .. }
                 | Command::SaveText { .. }
                 | Command::Components
                 | Command::Pick { .. }
@@ -171,6 +176,7 @@ impl Command {
                 | Command::Save { .. }
                 | Command::ExportObj { .. }
                 | Command::ExportGlb { .. }
+                | Command::ExportWeb { .. }
                 | Command::ExportFbx { .. }
                 | Command::ExportStl { .. }
                 | Command::Export3mf { .. }
@@ -201,6 +207,7 @@ impl Command {
                 | Command::VideoFinish { .. }
                 | Command::GifFrames { .. }
                 | Command::TracePlan { .. }
+                | Command::ImageHeights { .. }
                 | Command::FlipbookExport { .. }
                 | Command::ExportDwg { .. }
                 | Command::ExportDxf { .. }
@@ -305,6 +312,9 @@ pub struct Engine {
     redo_origins: Vec<String>,
     /// who the open batch's changes are from (the last plugin to send a command into it)
     batch_origin: Option<String>,
+    /// each plugin's display name by the id it runs as, looked up once (#579); emptied when plugins are installed,
+    /// updated or removed
+    plugin_names: HashMap<String, Option<String>>,
     /// what the last batch that a plugin made changed: who, and how many things (read by `end_batch`'s reply)
     last_batch: Option<(String, usize)>,
     /// drawings of sheet viewports and hatches kept between page views and exports (never saved; see `draft::cache`)
@@ -452,6 +462,13 @@ impl Engine {
         }
     }
 
+    /// The program is ending: a render's frames go (see `VideoJob::discard`).
+    pub fn discard_video_frames(&mut self) {
+        if let Some(job) = self.video_job.take() {
+            job.discard();
+        }
+    }
+
     /// Who made the step Undo would take back, and the one Redo would do again.
     pub fn undo_origin(&self) -> Option<&str> {
         if self.undo.is_empty() { None } else { self.step_origins.last().map(String::as_str) }
@@ -460,10 +477,22 @@ impl Engine {
         if self.redo.is_empty() { None } else { self.redo_origins.last().map(String::as_str) }
     }
 
+    /// The name the history shows for the plugin `from` (its plugin.json name; else its id).
+    fn plugin_shown(&mut self, from: Option<&str>) -> Option<String> {
+        let id = from?;
+        let name = self.plugin_names.entry(id.to_string()).or_insert_with(|| crate::plugins::name_of(id)).clone();
+        Some(name.unwrap_or_else(|| id.to_string()))
+    }
+
     /// Keep each step's origin beside the step: the commands that push or take steps say who made them.
     fn exec_value_tracked(&mut self, caller: &Caller, v: Value, from: Option<&str>) -> Value {
-        let label = Self::origin_label(caller, from);
         let cmd = v.get("cmd").and_then(Value::as_str).unwrap_or("").to_string();
+        // a plugin's steps are labeled with its name; `from` (its id) still keys anything by plugin
+        let shown = if matches!(caller, Caller::Plugin) { self.plugin_shown(from) } else { None };
+        let label = Self::origin_label(caller, shown.as_deref());
+        if PLUGIN_CHANGES.contains(&cmd.as_str()) {
+            self.plugin_names.clear();
+        }
         let (u0, r0) = (self.undo.len(), self.redo.len());
         // a plugin's commands inside a batch make the batch the plugin's
         if self.batch.is_some() && !matches!(caller, Caller::Ui) {
@@ -832,12 +861,6 @@ impl Engine {
         s.undo_len
     }
 
-    /// Forget the steps Redo would go forward through (after a call's own steps were taken back one by one).
-    pub fn drop_redo(&mut self) {
-        self.redo.clear();
-        self.redo_origins.clear();
-    }
-
     /// Close an open batch now (the person went on working): what it did becomes one undo step.
     pub fn close_batch(&mut self) {
         self.end_batch();
@@ -1071,6 +1094,9 @@ impl Engine {
         // step back to a model that isn't the one on disk
         let is_open = matches!(cmd, Command::Open { .. });
         let mutates = cmd.mutates() || is_env;
+        // Edit and Close only move where the person works: no copy of the model for Undo, no checks of the model, no step (#559: on a
+        // big model the copy alone took a good part of a second)
+        let moves_work_only = matches!(cmd, Command::Edit { .. } | Command::Close);
         if mutates {
             self.refused = None;
         }
@@ -1081,12 +1107,12 @@ impl Engine {
             }
         }
         // everything needed to put things back as they were
-        let saved = mutates.then(|| (self.model.clone(), self.ctx, self.names.clone(), self.undo.len()));
+        let saved = (mutates && !moves_work_only).then(|| (self.model.clone(), self.ctx, self.names.clone(), self.undo.len()));
         // Undo and Redo replace the model too: what kept drawings it reaches is worked out from the model before
         let pre_step = (matches!(cmd, Command::Undo | Command::Redo) && !self.drawings.is_empty()).then(|| self.model.clone());
         let count_before = self.model.entity_count();
-        let bytes_before = if mutates { self.model.size_estimate() } else { 0 };
-        let text_before = if mutates { self.model.text_bytes() } else { 0 };
+        let bytes_before = if mutates && !moves_work_only { self.model.size_estimate() } else { 0 };
+        let text_before = if mutates && !moves_work_only { self.model.text_bytes() } else { 0 };
         let oversize_before = self.oversize;
         // how much one command may add: the person's importers and terrain may use up to the model's total; everything
         // else (repeat commands such as `array`, and anything an agent or a plugin runs) is held to MAX_GROWTH
@@ -1117,7 +1143,7 @@ impl Engine {
                     self.anim_at = None;
                 }
                 // dimensions on sheets follow what the command did, in the same undo step (see `anchors`)
-                if mutates && !is_new && !is_open {
+                if mutates && !moves_work_only && !is_new && !is_open {
                     self.settle_anchors();
                 }
                 v["ok"] = json!(true);
@@ -1140,7 +1166,7 @@ impl Engine {
         };
         match outcome {
             Ok(Ok((v, push_undo))) => {
-                if mutates {
+                if mutates && !moves_work_only {
                     // a model over the geometry limit (opened that way) may only get smaller; one command may not add more than MAX_GROWTH
                     let count = self.model.entity_count();
                     let bytes = self.model.size_estimate();
@@ -1383,7 +1409,7 @@ impl Engine {
             ) => self.run_build(c),
             c @ (
                 Command::BeginGroup { .. } | Command::EndGroup { .. } | Command::Group { .. } |
-                Command::Faces { .. } | Command::Pick { .. } | Command::Copy { .. } | Command::MakeComponent { .. } |
+                Command::Faces { .. } | Command::Triangles { .. } | Command::Pick { .. } | Command::Copy { .. } | Command::MakeComponent { .. } |
                 Command::Place { .. } | Command::PlaceMany { .. } | Command::ComponentFaceMe { .. } | Command::ComponentCuts { .. } |
                 Command::Edit { .. } | Command::Close { .. } | Command::Explode { .. } | Command::Components { .. } |
                 Command::Ungroup { .. } | Command::MakeUnique { .. } | Command::Connected { .. } |
@@ -1391,7 +1417,7 @@ impl Engine {
                 Command::SameAs { .. } | Command::Entities { .. } | Command::Resize { .. } | Command::SetAxes { .. } | Command::AlignAxes { .. }
             ) => self.run_groups(c),
             c @ (
-                Command::Hide { .. } | Command::Unhide { .. } | Command::Tag { .. } | Command::TagVisible { .. } |
+                Command::Hide { .. } | Command::Unhide { .. } | Command::Tag { .. } | Command::TagVisible { .. } | Command::TagLock { .. } |
                 Command::TagColor { .. } | Command::RenameTag { .. } | Command::SetParent { .. } |
                 Command::TagStyle { .. } | Command::EdgeStyle { .. } | Command::HatchPattern { .. } | Command::HatchPatterns { .. } |
                 Command::Lock { .. } | Command::Soften { .. } | Command::Rename { .. } | Command::Opacity { .. } |
@@ -1425,7 +1451,7 @@ impl Engine {
                 Command::Finish { .. } | Command::Options { .. } | Command::Report { .. }
             ) => self.run_annotate(c),
             c @ (
-                Command::Save { .. } | Command::Open { .. } | Command::ExportGlb { .. } | Command::ExportFbx { .. } | Command::ExportStl { .. } | Command::Export3mf { .. } |
+                Command::Save { .. } | Command::Open { .. } | Command::ExportGlb { .. } | Command::ExportWeb { .. } | Command::ExportFbx { .. } | Command::ExportStl { .. } | Command::Export3mf { .. } |
                 Command::ImportDxf { .. } | Command::ImportDwg { .. } | Command::ExportDwg { .. } |
                 Command::ExportIfc { .. } | Command::ExportDae { .. } | Command::ExportDxf { .. } |
                 Command::ExportPdf { .. } | Command::ImportObj { .. } | Command::ImportSkp { .. } | Command::ImportSketchcraft { .. } |
@@ -1434,14 +1460,15 @@ impl Engine {
             ) => self.run_files(c),
             c @ (
                 Command::Plugins { .. } | Command::PluginEnable { .. } | Command::PluginNetwork { .. } | Command::PluginFetch { .. } | Command::InstallPlugin { .. } |
-                Command::PluginSample { .. } | Command::RemovePlugin { .. } | Command::SaveText { .. } | Command::Library { .. } |
+                Command::PluginSample { .. } | Command::RemovePlugin { .. } | Command::PluginLibrary | Command::PluginLibraryInstall { .. } |
+                Command::PluginLibraryPicture { .. } | Command::SaveText { .. } | Command::Library { .. } |
                 Command::InsertFile { .. } | Command::SaveToLibrary { .. } | Command::LibraryAdd { .. }
             ) => self.run_library(c),
             c @ (
                 Command::Animate { .. } | Command::Blueprint { .. } | Command::Levels { .. } |
                 Command::Timeline { .. } | Command::TimelineFrames { .. } | Command::AnimKey { .. } | Command::AnimClear { .. } |
                 Command::AnimRange { .. } | Command::AnimShow { .. } | Command::AnimCurve { .. } | Command::AnimExport { .. } | Command::AnimInfo { .. } | Command::AnimEval { .. } | Command::VideoFrame { .. } |
-                Command::VideoFinish { .. } | Command::GifFrames { .. } | Command::TracePlan { .. } | Command::FlipbookExport { .. }
+                Command::VideoFinish { .. } | Command::GifFrames { .. } | Command::TracePlan { .. } | Command::ImageHeights { .. } | Command::FlipbookExport { .. }
             ) => self.run_media(c),
             c @ (
                 Command::Sheets { .. } | Command::ExportSheets { .. } | Command::SheetAdd { .. } | Command::SheetEdit { .. } |
@@ -1601,6 +1628,9 @@ fn step_bytes(memo: &mut HashMap<(usize, usize, usize), usize>, s: &Step) -> usi
 }
 
 /// A plugin's id as `plugin_data` keys it: the same slug the install gives its folder.
+/// Commands that install, update or remove plugins: a plugin's name may change with them.
+const PLUGIN_CHANGES: &[&str] = &["install_plugin", "remove_plugin", "plugin_library_install"];
+
 fn plugin_key(name: &str) -> String {
     crate::plugins::slug(name)
 }

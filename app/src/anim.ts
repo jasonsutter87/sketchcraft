@@ -22,13 +22,14 @@ export interface AnimData {
 
 export const CHANNELS: ChannelId[] = ["px", "py", "pz", "rx", "ry", "rz", "sx", "sy", "sz", "vis"];
 
-/** the channels in the order the dope sheet lists them, by what they change */
-export const CHANNEL_GROUPS: { id: "position" | "rotation" | "scale" | "visibility"; label: string; channels: ChannelId[] }[] = [
-  { id: "position", label: "anim.pos", channels: ["px", "py", "pz"] },
-  { id: "rotation", label: "anim.rot", channels: ["rx", "ry", "rz"] },
-  { id: "scale", label: "anim.scale", channels: ["sx", "sy", "sz"] },
-  { id: "visibility", label: "anim.vis", channels: ["vis"] },
-];
+// @deprecate 12-31-2026 reason: tombstone pass #404 found no reference in app/, tests, tools or plugins; remove in 0.3.19
+// /** the channels in the order the dope sheet lists them, by what they change */
+// export const CHANNEL_GROUPS: { id: "position" | "rotation" | "scale" | "visibility"; label: string; channels: ChannelId[] }[] = [
+//   { id: "position", label: "anim.pos", channels: ["px", "py", "pz"] },
+//   { id: "rotation", label: "anim.rot", channels: ["rx", "ry", "rz"] },
+//   { id: "scale", label: "anim.scale", channels: ["sx", "sy", "sz"] },
+//   { id: "visibility", label: "anim.vis", channels: ["vis"] },
+// ];
 
 export const INTERPS: Interp[] = ["auto", "linear", "stepped", "flat"];
 export const EASES: Ease[] = ["none", "in", "out", "in_out"];

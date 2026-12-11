@@ -1,0 +1,25 @@
+{
+  "name": "Openings",
+  "version": "1.0.1",
+  "requires": "0.3.18",
+  "author": "SketchCraft",
+  "description": "Punch windows, doors, garage doors and rough openings into a wall: a row or a grid by count, spread evenly or centred at a gap, with sill and head heights. Then frame the wall: plates and studs at your spacing, and round every opening a header, king and jack studs, a sill and cripples, each its own part so Cut list counts the lumber. One Undo per run.",
+  "commands": [
+    {
+      "id": "openings-punch",
+      "label": "Openings: punch into a wall…",
+      "hint": "Pick a wall, then place a row or grid of windows, doors or rough openings in it",
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6b6f7d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"2.5\" y=\"4\" width=\"19\" height=\"16\" rx=\"1\"/><rect x=\"5\" y=\"8\" width=\"4\" height=\"5\"/><rect x=\"15\" y=\"8\" width=\"4\" height=\"5\"/><path d=\"M10.5 20v-7h3v7\"/></svg>"
+    },
+    {
+      "id": "openings-frame",
+      "label": "Openings: frame the wall…",
+      "hint": "Pick a wall: studs and plates, with a header, kings, jacks, a sill and cripples round each opening"
+    },
+    {
+      "id": "openings-sample",
+      "label": "Openings: sample wall",
+      "hint": "A 6 m wall framed round a door and three windows, and the same wall solid behind it"
+    }
+  ]
+}

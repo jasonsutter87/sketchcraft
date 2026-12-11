@@ -58,6 +58,8 @@ const showDisplay = async (p) => {
   await p.getByRole('menuitem', { name: /Display settings/ }).click();
   await p.locator('.sheet.display-settings').waitFor();
 };
+// the Style section of the Display settings window (not the Tags panel's "Line styles" beside it)
+const styleSection = (p) => p.locator('.sheet.display-settings .section', { hasText: 'Style' });
 
 // ---- a fresh page starts in the Classic look ------------------------------------------------------
 {
@@ -69,19 +71,19 @@ const showDisplay = async (p) => {
   check(sky === true, 'a fresh page shows the sky and ground');
   // Style is in Window > Display settings now (the right panel is the Channel Box)
   await showDisplay(p);
-  const bg = await p.locator('.section', { hasText: 'Style' }).locator('select').nth(2).inputValue();
+  const bg = await styleSection(p).locator('select').nth(2).inputValue();
   check(bg === 'sky', `the Background setting reads Sky and ground (${bg})`);
   const prof = await p.getByLabel('Profiles', { exact: true }).isChecked();
   const lw = await p.getByLabel('Line weights', { exact: true }).isChecked();
   check(prof === true && lw === false, `Profiles on, Line weights off (${prof}, ${lw})`);
   // choosing another preset is remembered across a reload
-  await p.locator('.section', { hasText: 'Style' }).locator('select').first().selectOption('Blueprint');
+  await styleSection(p).locator('select').first().selectOption('Blueprint');
   await wait(300);
   await p.keyboard.press('Escape');
   await reshow(p);
   await showDisplay(p);
   const sky2 = await p.evaluate(() => window.__sketchcraftView.current.sky.visible);
-  const bg2 = await p.locator('.section', { hasText: 'Style' }).locator('select').nth(2).inputValue();
+  const bg2 = await styleSection(p).locator('select').nth(2).inputValue();
   check(sky2 === false && bg2 === 'blueprint', `a chosen preset is remembered (${bg2})`);
   await p.keyboard.press('Escape');
   await ctx.close();

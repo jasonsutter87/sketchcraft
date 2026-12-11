@@ -6,6 +6,13 @@ use crate::render::RenderOpts;
 use serde::Deserialize;
 use serde_json::Value;
 
+/// One of the viewer's files, handed over with `export_web` (as `data`, which commands may carry at length).
+#[derive(Debug, Clone, Deserialize)]
+pub struct WebAsset {
+    pub name: String,
+    pub data: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum Command {
@@ -187,6 +194,10 @@ pub enum Command {
         #[serde(default)]
         outlines: bool,
     },
+    /// The shown faces of groups and component placements as world-space triangles (a group's nested groups too), for
+    /// a plugin that needs their shape (what cloth falls on): `triangles`, each a flat [x, y, z, x, y, z, x, y, z] in
+    /// meters, and `total`. At most 200,000; past that, `truncated`.
+    Triangles { ids: Vec<Id> },
     /// The face under a point (on its plane, inside its outline), or the
     /// nearest face center if none contains it. Optional facing filter.
     Pick {
@@ -335,6 +346,20 @@ pub enum Command {
     },
     /// The sample file an installed plugin ships beside its main.js (a plain name, up to 4 MB), as base64.
     PluginSample { id: String, name: String },
+    /// The plugin library at trysketchcraft.com (or the copy kept from last time, offline), matched with what is
+    /// installed: updates, plugins too new for this app, hosts an update would add (core/src/plugcatalog.rs).
+    PluginLibrary,
+    /// Install `id` from the plugin library: its zip is downloaded and refused unless its size and SHA-256 match the
+    /// library's entry, then installed as install_plugin does (`preview`: describe it only; `replace`: an update).
+    PluginLibraryInstall {
+        id: String,
+        #[serde(default)]
+        preview: bool,
+        #[serde(default)]
+        replace: bool,
+    },
+    /// Picture `n` of a plugin in the library, as a data: URL (kept on disk after the first look).
+    PluginLibraryPicture { id: String, n: usize },
     /// Remove a plugin you installed (moved aside to Plugins/.removed, not deleted).
     RemovePlugin { id: String },
     /// Write text to a file (the app's Save CSV; plugins can't reach it).
@@ -389,6 +414,8 @@ pub enum Command {
     /// Put groups/components on a tag (layer); null tag removes it.
     Tag { ids: Vec<Id>, tag: Option<String> },
     TagVisible { tag: String, visible: bool },
+    /// Lock a tag: what is on it can't be edited, moved or deleted (#558); `locked: false` unlocks it.
+    TagLock { tag: String, locked: bool },
     /// A tag's color (for Color by tag); null clears it.
     TagColor { tag: String, color: Option<[f32; 3]> },
     /// A tag's line weight (paper mm, 0.05 to 2; 0 clears it), line style (solid, dashed, hidden, center, or a line
@@ -542,6 +569,30 @@ pub enum Command {
     },
     /// Wavefront OBJ (+ .mtl) for Blender and friends.
     ExportObj { path: String },
+    /// A view-only 3D web page of the model: a folder (or, ending in .zip, a zip of it) to put on any static host.
+    /// `assets` are the viewer's files the app supplies (index.html, viewer.js, viewer.css); `dry_run` writes nothing and
+    /// only says how big the page would be.
+    ExportWeb {
+        path: String,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        background: Option<String>,
+        #[serde(default)]
+        auto_rotate: bool,
+        #[serde(default)]
+        start: Option<String>,
+        #[serde(default)]
+        style: Option<Value>,
+        #[serde(default)]
+        camera: Option<Value>,
+        /// the controls the page shows (see `webexport::CONTROLS`); none: the default set
+        #[serde(default)]
+        controls: Option<Vec<String>>,
+        assets: Vec<WebAsset>,
+        #[serde(default)]
+        dry_run: bool,
+    },
     /// Binary glTF (.glb): Blender, three.js, game engines, Quick Look. `only`: just these groups, placed components and
     /// faces (what is inside them too); none or empty: the whole model.
     ExportGlb { path: String, #[serde(default)] only: Vec<Id> },
@@ -1433,6 +1484,12 @@ pub enum Command {
         sky_strength: f32,
         #[serde(default = "pt_exposure")]
         exposure: f32,
+        /// the sun's colour: -1 cool (blue hour) … 0 daylight … 1 warm (golden hour)
+        #[serde(default)]
+        warmth: f32,
+        /// mist in the air, 0 (none) … 1 (the far ground nearly gone): a volume around the scene
+        #[serde(default)]
+        haze: f32,
         #[serde(default = "yes")]
         denoise: bool,
         #[serde(default = "yes")]
@@ -1764,6 +1821,14 @@ pub enum Command {
     /// 2400 px at most), the frame all later answers are measured in. With `scale` (pixels per metre of that picture) it is
     /// traced: `{walls, doors, passages, windows, stairs, ...}` in pixels, y down. `deskew: false` skips the levelling (for the
     /// picture the first call returned). At most 36 million pixels.
+    /// Read-only: a heightmap picture (PNG or JPEG, base64 or a data: URL) as heights, for Terrain builder: the picture
+    /// shrunk to at most `size` samples on its longer side (2 to 1025, default 257), grey from black 0 to white 1, rows from
+    /// the top. `{width, height, heights}`. At most 36 million pixels, as trace_plan.
+    ImageHeights {
+        data: String,
+        #[serde(default = "heightmap_side")]
+        size: usize,
+    },
     TracePlan {
         data: String,
         #[serde(default)]
@@ -2572,6 +2637,9 @@ fn anim_turntable() -> f64 {
 
 fn contour_spacing() -> f64 {
     1.0
+}
+fn heightmap_side() -> usize {
+    257
 }
 
 fn with_model() -> String {

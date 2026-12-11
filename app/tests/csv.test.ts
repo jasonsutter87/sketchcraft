@@ -47,4 +47,8 @@ describe("tableTsv (Copy table)", () => {
     const t = { columns: ["Name", "Qty"], rows: [["=1+1", "+SUM(1)"], ["@x", -2], ["-5", 7], ["=HYPERLINK(\"http://x\",\"y\")", "\t=1+1"]] };
     expect(tableTsv(t).split("\n")).toEqual(["Name\tQty", "'=1+1\t'+SUM(1)", "'@x\t-2", "-5\t7", "'=HYPERLINK(\"http://x\",\"y\")\t' =1+1"]);
   });
+  it("leaves a negative number alone however it is written, and guards anything else starting with a minus (#580)", () => {
+    const rows = ["-3.5", "-.5", "-3,5", "-1,234.5", "-1.234,5", "+2e3", "-3.5 m", "-1+2", "-A1", "-"].map((c) => [c]);
+    expect(tableTsv({ columns: ["n"], rows }).split("\n").slice(1)).toEqual(["-3.5", "-.5", "-3,5", "-1,234.5", "-1.234,5", "+2e3", "'-3.5 m", "'-1+2", "'-A1", "'-"]);
+  });
 });

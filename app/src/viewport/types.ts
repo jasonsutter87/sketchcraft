@@ -1,6 +1,7 @@
 // The 3D view's shared types: tools, styles, the camera and the operation in progress.
 import type * as THREE from "three";
 import type { FaceInfo, Reply, Scene, Vec3 } from "../engine";
+import type { PreviewLine } from "../pluginclean";
 import type { Sel, SelMode } from "../selection";
 import type { VPaintSettings } from "../vertexpaint";
 import type { PaintTri, Painter, TPaintSettings } from "../texturepaint";
@@ -214,7 +215,7 @@ export interface Props {
   pluginTool?: {
     name: string;
     hint: string;
-    preview: [number, number, number][][];
+    preview: PreviewLine[];
     anchor: [number, number, number] | null;
     move: (at: PluginPoint) => void;
     click: (at: PluginPoint) => void;
@@ -305,7 +306,9 @@ export type Op =
   | { t: "rotate"; center: THREE.Vector3; n: THREE.Vector3; ref: THREE.Vector3 | null; angle: number; ids: number[]; copy?: boolean }
   | { t: "scale"; center: THREE.Vector3; start: THREE.Vector3; factor: number; ids: number[] }
   | { t: "tape"; p0: THREE.Vector3; along: THREE.Vector3 | null; cur: THREE.Vector3 }
-  | { t: "box"; x0: number; y0: number; x1: number; y1: number; mode: SelMode }
+  /** Select's drag box. `before`: the selection before the press, when the press itself selected something (a drag
+   *  from on top of a thing, a reference image say, is still a box, which then replaces that click: #597) */
+  | { t: "box"; x0: number; y0: number; x1: number; y1: number; mode: SelMode; before?: Sel; dragging?: boolean }
   | { t: "dim"; a: THREE.Vector3; b: THREE.Vector3 | null; off: THREE.Vector3; /** the face's or locked axis's plane normal, when the dimension lies in one (#445) */ n: THREE.Vector3 | null; cur: THREE.Vector3 }
   | { t: "text"; leader: THREE.Vector3; cur: THREE.Vector3 }
   | { t: "wall"; pts: THREE.Vector3[]; cur: THREE.Vector3 }

@@ -10,6 +10,7 @@ impl Engine {
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
             Command::RaiseWalls { group, height, max_thickness, sill, head } => {
+                m.check_unlocked(&[group])?;
                 let r = crate::dxf::raise_walls_with(m, group, height, max_thickness, sill, head)?;
                 json!({"walls": r.walls, "windows": r.windows, "layers": r.layers})
             }
@@ -31,14 +32,20 @@ impl Engine {
             }
             Command::TerrainFromContours { ids, spacing } => json!({"group": m.terrain_from_contours(&ids, spacing)?}),
             Command::TerrainGrid { at, width, depth, spacing } => json!({"group": m.terrain_grid(v3(at), width, depth, spacing)?}),
-            Command::Smoove { group, at, radius, height } => json!({"moved": m.smoove(group, v3(at), radius, height)?}),
-            Command::Stamp { group, face, offset } => json!({"moved": m.stamp(group, face, offset)?}),
+            Command::Smoove { group, at, radius, height } => {
+                m.check_unlocked(&[group])?;
+                json!({"moved": m.smoove(group, v3(at), radius, height)?})
+            }
+            Command::Stamp { group, face, offset } => {
+                m.check_unlocked(&[group])?;
+                json!({"moved": m.stamp(group, face, offset)?})
+            }
             Command::Drape { group, ids } => json!({"lines": m.drape(group, &ids)?}),
             Command::Wall { points, thickness, height, closed } => json!({"group": m.build_part(Part::Wall { points, thickness, height, closed })?.0}),
             Command::PartInfo { group } => m.part_info(group)?,
             Command::Opening { kind, host, at, width, height, sill } => {
-                if kind != "door" && kind != "window" {
-                    bail!("kind is door or window");
+                if !matches!(kind.as_str(), "door" | "window" | "rough") {
+                    bail!("kind is door, window or rough");
                 }
                 m.keep_closed(|m| m.place_opening(&kind, host, v3(at), width, height, sill))?
             }

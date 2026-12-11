@@ -131,7 +131,6 @@ export const HANDLE_EDGES: [boolean, boolean, boolean, boolean][] = [
   [true, false, false, false],
 ];
 export const HANDLE_CURSORS = ["nwse-resize", "ns-resize", "nesw-resize", "ew-resize", "nwse-resize", "ns-resize", "nesw-resize", "ew-resize"];
-export const HANDLE_NAMES = ["top left corner", "top edge", "top right corner", "right edge", "bottom right corner", "bottom edge", "bottom left corner", "left edge"];
 
 /** Handle positions on a frame (paper mm), in `HANDLE_EDGES` order. */
 export function handlePoints([x, y, w, h]: Rect): P[] {

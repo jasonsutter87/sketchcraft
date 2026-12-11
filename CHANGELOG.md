@@ -6,6 +6,75 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.18] - 2026-12-10
+
+### Added
+- **Plugin library in the app** (Refs #594, #590): File › Plugins › Browse lists every plugin on trysketchcraft.com with
+  pictures and an Install button, and an Installed tab. **Updates in one click**: a daily (and manual) check for newer
+  versions of plugins installed from the library, with Update and Update all; automatic updates are a switch, off by default.
+- **Tags panel** (Refs #558): one compact row per tag (colour, name, count, solo, eye, lock), line styles folded behind a
+  switch, a row of colour presets, a sort order, and **lock**: a locked tag's geometry can't be edited.
+- **Play mode: collectibles, checkpoints, a finish and a timer**: groups named `Collectible: …`, `Checkpoint` and `Finish`
+  turn a model into a small game. **Render looks**: Clear day, Golden hour, Overcast, Hazy and Blue hour in Render › More
+  settings, with warmth and haze in Blender too (Refs #593).
+- **Plugins: `ctx.preview` lines can have a colour**, for the whole call or per line.
+- **Lao** (ລາວ): the app in Lao, with its own fonts and line breaking.
+- **New download plugins** (trysketchcraft.com/plugins, offline, no account): Cabinets 2 (bath, garage, bedroom, closet and
+  built-ins, 21 presets; Refs #588), Openings (windows, doors and garage doors punched into a wall and framed like Stud wall;
+  Refs #589), Roof framing (rafters or trusses; Refs #545), Stairs: L, U and spiral (Refs #593), Image to shape (a logo or
+  silhouette traced into faces with holes; Refs #546), Elevations & sections (one sheet of drawings for one thing), Room from
+  a 360° photo, Terrain builder (hills, mountains, canyons, islands or a heightmap; Refs #592), Block world, Kitbash, Backdrop
+  ring, Cloth drape (Refs #547), Turntable and Walkers (Refs #593).
+- **File > Export > Web page (#641).** One folder (or a .zip in the browser build) that shows the model in a view-only 3D page:
+  turn, pan and zoom with mouse or touch, the saved scenes as buttons, Fit, the saved style and shadows, a background and
+  auto-rotate of your choice, and a page title from the model name. Put it on any static host (Netlify Drop, GitHub Pages) and
+  share the link. It opens straight from disk too. SketchCraft never uploads or hosts anything, the page loads only its own
+  files, and the model carries nothing about where it came from.
+  The page also has view controls, which you pick in the export dialog (Refs #641): Iso, Top, Front and Right with a smooth
+  camera move, X-ray, Parallel, Shadows, Edges and Back edges, and the model's saved section planes with their cut fills, on or
+  off and which one when there are several (view only: no planes can be moved or added). On a phone they fold into one View menu.
+  Plan shows each floor's plan, cut 4 ft above the floor as the Floors panel cuts it, with the cut walls filled: it opens
+  looking down, the floors (Main, Upper, ...) are one click apart, and Iso or a drag looks into the cut-away rooms in 3D.
+
+### Changed
+- **Bigger models open**: a model whose component copies add up to 4 million edges and faces opens (the limit was 2 million;
+  a 60 MB SketchUp house placed one component 364 times).
+- **Simplify uses every core** (Refs #465): gathering, the edge scan and shaping the result run in parallel, so more threads
+  make it faster instead of slower on 2-million-triangle models.
+- **Phones** (Refs #508, #619): every screen fits upright and sideways; Settings › Interface size (100 to 65%) on Android;
+  a close button on every full-screen sheet, bigger rows, and on-screen keyboard fixes.
+- **Big models: opening a group, a tag turned off and a group taken apart are much lighter.** Going into a group or out of
+  it no longer copies the model for Undo or counts as an undo step (so the first Undo takes back your last change, not a
+  visit to a group). A tag turned off or on, a group or component taken apart, a group hidden or moved, and the Undo of each
+  now reach the view as what changed, not the whole model again (a 225,000-face interior sent 105 MB for a tag; it sends
+  about 3 MB). On a slow Undo or Redo a short **Undone** / **Redone** note shows beside the Working sign. Refs #559.
+- **Android: plugins are hidden.** The phone app no longer shows File › Plugins, Manage plugins, Install from file… or the plugin
+  library (one switch, `HIDE_PLUGINS_ON_ANDROID` in `pluginsui.ts`, turns them back on). The built-ins, Cut list and Map region,
+  are at the end of the Tools menu. Desktop and the browser build are unchanged. Refs #508.
+
+### Fixed
+- **No Blender on phones and tablets.** The Android app offered Render with Blender (in the Render window, the File menu
+  and the Previz panel), which can't work there: Blender runs beside the desktop app. It's left out on a phone or tablet
+  and in the browser version, like PhotoCraft.
+- **Picking something no longer makes the whole view jump (#601).** In the Classic and Desktop layouts the strip of quick
+  actions above the model wrapped to a second row when a selection filled it, pushing the model (and the axes) down a row.
+  It stays one row now; what doesn't fit scrolls sideways, with the mouse wheel too.
+- **Push/Pull (and Offset, Inset, Follow Me, Wall, Room, Roof) on a face inside a closed component** did nothing, silently.
+  It now says which component the face is in and to double-click to open it (Refs #562).
+- **Undo names a plugin by its name** ("from plugin “Cabinets”"), not its id; quitting while a plugin runs keeps its work
+  (Refs #579).
+- **Bug pass** from testers' reports: moving a single corner took the whole edge; picks at the same depth chose the wrong
+  thing; dragging from a reference image; the View menu; the tag picker.
+- **Linux without a GPU**: the window drew but took no clicks; the app now turns on WebKit's software paths there (Refs #619).
+- **SketchUp import**: scenes past the shared tag budget are counted in the import report instead of silently dropped
+  (Refs #580).
+- Flaky tests: the Blender "Text file busy" test and two browser stories (Refs #583, #474).
+- **Phones: a submenu replaces its menu.** Opening File › Plugins (or any submenu) on a phone drew it over the File menu with
+  both showing; now only the submenu and its Back row show, upright and sideways. Computers still cascade. Refs #508.
+
+### Security
+- Hardening for 0.3.18.
+
 ## [0.3.17] - 2026-12-07
 
 ### Added
@@ -103,6 +172,55 @@ What changed in each SketchCraft release, newest first. The format follows
   sample hill** draws a hill, a tree and a painted path to try it on. For plugins, the engine gains `place_many` (many
   placements of one component in one go, each with a point, an up direction, a turn and a size) and `faces` reports each
   face's tag; the plugin needs SketchCraft 0.3.17. Refs #485.
+
+### Fixed
+- **SketchUp 2021+ files come in more completely.** Tags (layers) are read, so faces, groups and components land on their
+  tags and hidden tags stay hidden; paint on a group or component placement goes onto the faces inside; objects SketchUp
+  hides come in hidden; and more material pictures are found. Scenes come in as saved views, each with its camera and
+  which tags it shows, and the model's own camera is read. Classic (2020 and older) files' scenes are not read yet.
+  Refs #555, #563.
+- **Opening a .skp puts its contents at the top level** instead of inside one group named after the file. Refs #564.
+- **Big SketchUp files you open yourself load.** A 172 MB file was refused because its model unpacked past a 256 MB
+  limit; a file you pick now gets up to 1.5 GB (2 GB in all, less in the browser) and up to 10 minutes, while files from
+  plugins, agents and the library keep the old limits. The message now says whether a file was missing a part, damaged
+  or too big. Refs #549.
+- **Big models stay responsive.** On a model over 30,000 faces, opening and closing a group no longer resends the whole
+  model, the file is written a moment after a change instead of during it, and a small **Working…** sign shows when
+  something takes longer than a moment. Undo, erase and tag changes on textured models are faster but still redraw the
+  view. Refs #559, #457.
+- **Zoom reaches what's under the pointer.** Wheel, pinch and the Zoom tool no longer stop short of a surface behind the
+  orbit point, and **Zoom Window** has a shortcut. The **Tags** panel shows with nothing selected. Refs #557, #556.
+- **Windows: clicks no longer stop working after a model loads.** The app's background check for changes could queue up
+  in front of every click; it no longer waits in line. Refs #551.
+- **From testers on /try:**
+  - The typed length shows in the Value box and on the line's length tag while you type. Refs #512.
+  - Selected edges are drawn wide and selected faces tinted more strongly, in every style. Refs #513.
+  - No black square at the origin after changing a line's width. Refs #514.
+  - Rotate snaps its points, draws a protractor and shows the angle. Refs #515.
+  - Lines no longer snap to points that are gone or leave the ground on an empty model. Refs #516.
+  - /try speaks the website's language. Refs #517.
+  - The start window has a Units picker (m, cm, mm, ft, in) for any template. Refs #518.
+  - **Window › Settings…** gathers language, units, theme, selection look, background, autosave and the editors. Refs #519.
+  - Drawing picks up an edge's direction: parallel to it, or carrying on past its end. Refs #520.
+  - Autosave: every 2 minutes in the browser, with Restore on the next visit; on the desktop, an optional timed save. Refs #521.
+- **Smaller fixes:**
+  - The Style panel's Preset list shows the preset in use. Refs #553.
+  - The Cut plan no longer shows "-0.00" board ft for sheet goods, and its Total names materials without a price. Refs #356.
+  - A 0.01 mm rectangle or arc is accepted wherever it is drawn. Refs #498.
+  - The "plugins moved" note shows only in the desktop app. Refs #509.
+  - Flipbook opens frame 1 after an import, every time. Refs #474.
+
+### Security
+- **Hardening for 0.3.17.**
+  - A pending save is written when the app quits or the window closes, waiting at most 3 seconds for a running command.
+  - Scenes imported from a SketchUp file share a bounded tag budget and respect the command time limit.
+  - Exporting an animation to glTF caps the total number of samples across all objects, and frame range counting no
+    longer overflows.
+  - Each plugin keeps and reads only its own data in the model, keyed by its id, and agents read it as text.
+  - Video and Blender temporary folders are removed when a render is stopped, and stale ones are cleared at startup.
+  - Copying a plugin's table guards cells that start like a formula, the same way saving a CSV does.
+  - Scatter skips faces with more than 400 corners, Quantities only keeps finite saved prices, and Play trigger messages
+    are cut to 200 characters.
 
 ## [0.3.16] - 2026-12-04
 
@@ -1773,7 +1891,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.17...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.18...HEAD
+[0.3.18]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.17...v0.3.18
 [0.3.17]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.16...v0.3.17
 [0.3.16]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.15...v0.3.16
 [0.3.15]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.14...v0.3.15
