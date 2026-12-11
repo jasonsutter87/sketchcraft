@@ -180,6 +180,9 @@ const dialogs = [
     const stem = path.basename(process.env.SKETCHCRAFT_DOC).replace(/\.[^.]*$/, '');
     fs.mkdirSync(dir, { recursive: true });
     for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f), { force: true });
+    // ...and the work the engine set aside beside the model (`<model>.unsaved-<secs>` / `.damaged-<secs>`, left by suites that hand it a bad file) is listed too
+    const beside = path.dirname(process.env.SKETCHCRAFT_DOC);
+    for (const f of fs.readdirSync(beside)) if (/\.(unsaved|damaged)-/.test(f)) fs.rmSync(path.join(beside, f), { force: true });
     const now = Math.floor(Date.now() / 1000);
     ['new', 'new', 'del', 'new', 'open', 'new'].forEach((kind, i) => fs.writeFileSync(path.join(dir, `${stem}-${now - 30 - i * 40}-pre-${kind}.sketchcraft`), 'x'.repeat(2048 * (i + 1))));
     await p.getByRole('menuitem', { name: 'File', exact: true }).click();
