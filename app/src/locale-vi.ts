@@ -3344,6 +3344,7 @@ export default {
   "web.shell.drop": "Hoặc thả tệp mô hình vào trang này. Tệp bạn chọn ở lại trên thiết bị của bạn và không bao giờ được tải lên.",
   "web.shell.sourceUrl": "Mô hình từ {host}. Do chủ sở hữu chia sẻ; SketchCraft chưa kiểm tra.",
   "web.shell.sourceFile": "Mô hình từ một tệp trên thiết bị này.",
+  "web.shell.sourceWarehouse": "Từ Kho mô hình SketchCraft: tự do dùng cho mọi mục đích (CC0).",
   "web.shell.loading": "Đang tải mô hình…",
   "web.shell.err.blocked": "Không thể mở liên kết này ở đây. Nó phải là địa chỉ https trên internet công cộng.",
   "web.shell.err.format": "Mô hình này có định dạng mà trình xem không nhận ra. Có thể nó đến từ phiên bản SketchCraft mới hơn.",

@@ -15,10 +15,16 @@ const showStatus = (kind: "loading" | SourceFailure) => {
   status.hidden = false;
 };
 
-/** "Model from my-bucket.s3.amazonaws.com": the source, as text only, always on screen once a model is shown. */
+/** "Model from my-bucket.s3.amazonaws.com": the source, as text only, always on screen once a model is shown. Our own Warehouse says so instead. */
+function sourceText(line: HTMLElement, source: ModelSource): string {
+  if (source.kind === "file") return line.dataset.file ?? "";
+  if (source.warehouse) return line.dataset.warehouse ?? "";
+  return (line.dataset.url ?? "").replace("{host}", () => source.host);
+}
+
 function showSource(source: ModelSource) {
   const line = $("source");
-  line.textContent = source.kind === "url" ? (line.dataset.url ?? "").replace("{host}", () => source.host) : (line.dataset.file ?? "");
+  line.textContent = sourceText(line, source);
   $("source-bar").hidden = false;
 }
 

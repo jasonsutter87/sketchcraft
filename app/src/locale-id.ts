@@ -3344,6 +3344,7 @@ export default {
   "web.shell.drop": "Atau jatuhkan file model ke halaman ini. File yang Anda pilih tetap di perangkat Anda dan tidak pernah diunggah.",
   "web.shell.sourceUrl": "Model dari {host}. Dibagikan oleh pemiliknya; SketchCraft belum memeriksanya.",
   "web.shell.sourceFile": "Model dari file di perangkat ini.",
+  "web.shell.sourceWarehouse": "Dari Gudang SketchCraft: bebas dipakai untuk apa saja (CC0).",
   "web.shell.loading": "Memuat model…",
   "web.shell.err.blocked": "Tautan ini tidak dapat dibuka di sini. Harus berupa alamat https di internet publik.",
   "web.shell.err.format": "Model ini berformat yang tidak dikenal penampil ini. Mungkin berasal dari SketchCraft versi lebih baru.",

@@ -49,6 +49,7 @@ export const SHELL_WORDS = {
   shellDrop: "web.shell.drop",
   shellSourceUrl: "web.shell.sourceUrl",
   shellSourceFile: "web.shell.sourceFile",
+  shellSourceWarehouse: "web.shell.sourceWarehouse",
   shellLoading: "web.shell.loading",
   shellBlocked: "web.shell.err.blocked",
   shellFormat: "web.shell.err.format",
