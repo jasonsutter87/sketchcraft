@@ -28,6 +28,9 @@ impl Engine {
             Command::PluginLibrary => crate::plugcatalog::library()?,
             Command::PluginLibraryInstall { id, preview, replace } => crate::plugcatalog::install(&id, preview, replace)?,
             Command::PluginLibraryPicture { id, n } => crate::plugcatalog::picture(&id, n)?,
+            Command::Warehouse => crate::warehouse::browse()?,
+            Command::WarehouseGet { model, variant } => crate::warehouse::fetch(&model, &variant)?,
+            Command::WarehousePicture { model, variant } => crate::warehouse::picture(&model, &variant)?,
             Command::SaveText { path, text } => {
                 crate::safety::write_atomic(&path, text.as_bytes())?;
                 json!({"path": path})

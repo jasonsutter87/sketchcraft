@@ -1,0 +1,144 @@
+{
+ "version": 1,
+ "license": "CC0-1.0",
+ "categories": [
+  {
+   "id": "interior-design",
+   "name": "Interior design",
+   "packs": [
+    {
+     "id": "bathroom",
+     "name": "Bathroom",
+     "models": [
+      {
+       "id": "bathroom-vanity",
+       "name": "Bathroom vanity",
+       "description": "A bathroom vanity cabinet with a stone counter, sunk basin or basins, chrome faucets and handled doors. 90 cm wide, 55 cm deep and 85 cm to the counter by default.",
+       "tags": [
+        "bathroom",
+        "vanity",
+        "sink",
+        "cabinet",
+        "basin",
+        "furniture",
+        "fixture"
+       ],
+       "variants": [
+        {
+         "variant": "default",
+         "size": [
+          0.9,
+          0.55,
+          0.97
+         ],
+         "faces": 126,
+         "model": {
+          "file": "bathroom-vanity.sketchcraft",
+          "path": "interior-design/bathroom/bathroom-vanity.sketchcraft",
+          "bytes": 42120,
+          "sha256": "e2f8624d12795bfb41e127b9be0333e3e71b4d78a2ee61ca80e0fac9347c0733"
+         },
+         "thumbnail": {
+          "file": "bathroom-vanity.png",
+          "path": "interior-design/bathroom/bathroom-vanity.png",
+          "bytes": 47621,
+          "sha256": "66783516e69dd748a2ea95baaa7612ba9faaaed66c66bdda992a871d9c647739"
+         }
+        },
+        {
+         "variant": "double",
+         "size": [
+          1.5,
+          0.55,
+          0.97
+         ],
+         "faces": 222,
+         "model": {
+          "file": "bathroom-vanity--double.sketchcraft",
+          "path": "interior-design/bathroom/bathroom-vanity--double.sketchcraft",
+          "bytes": 77442,
+          "sha256": "790640e16a1631eac61205439f313ee2f8139e3ada9c066c17000eb69d10fa44"
+         },
+         "thumbnail": {
+          "file": "bathroom-vanity.png",
+          "path": "interior-design/bathroom/bathroom-vanity.png",
+          "bytes": 47621,
+          "sha256": "66783516e69dd748a2ea95baaa7612ba9faaaed66c66bdda992a871d9c647739"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "urban",
+   "name": "Urban",
+   "packs": [
+    {
+     "id": "street",
+     "name": "Street",
+     "models": [
+      {
+       "id": "traffic-cone",
+       "name": "Traffic cone",
+       "description": "An orange road cone on a square rubber base with two white reflective collars. 70 cm is the standard on-road size.",
+       "tags": [
+        "road",
+        "safety",
+        "cone",
+        "construction",
+        "traffic"
+       ],
+       "variants": [
+        {
+         "variant": "default",
+         "size": [
+          0.36,
+          0.36,
+          0.7
+         ],
+         "faces": 136,
+         "model": {
+          "file": "traffic-cone.sketchcraft",
+          "path": "urban/street/traffic-cone.sketchcraft",
+          "bytes": 48424,
+          "sha256": "21df2e99e03765ca8b6751610e092d3ef6edc3504d3decf300834f0bbb37ca19"
+         },
+         "thumbnail": {
+          "file": "traffic-cone.png",
+          "path": "urban/street/traffic-cone.png",
+          "bytes": 40732,
+          "sha256": "4ac98e3bfee259a71d2d1395948019758298c93a64b560fa5edeaaf797cf039b"
+         }
+        },
+        {
+         "variant": "small",
+         "size": [
+          0.231,
+          0.231,
+          0.45
+         ],
+         "faces": 136,
+         "model": {
+          "file": "traffic-cone--small.sketchcraft",
+          "path": "urban/street/traffic-cone--small.sketchcraft",
+          "bytes": 47691,
+          "sha256": "f99340521f3a67d874b6af1f3d2603d03d314511051a87bb644187b2f718947a"
+         },
+         "thumbnail": {
+          "file": "traffic-cone.png",
+          "path": "urban/street/traffic-cone.png",
+          "bytes": 40732,
+          "sha256": "4ac98e3bfee259a71d2d1395948019758298c93a64b560fa5edeaaf797cf039b"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

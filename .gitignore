@@ -32,3 +32,4 @@ app/dist-viewer/
 
 # the exported web page's viewer, built by vite (app/vite.config.ts) from app/src/viewer
 app/public/export-viewer/
+!tools/ui-tests/fixtures/warehouse/**/*.png

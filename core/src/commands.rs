@@ -165,6 +165,9 @@ impl Command {
                 | Command::PluginLibrary
                 | Command::PluginLibraryInstall { .. }
                 | Command::PluginLibraryPicture { .. }
+                | Command::Warehouse
+                | Command::WarehouseGet { .. }
+                | Command::WarehousePicture { .. }
                 | Command::SaveText { .. }
                 | Command::Components
                 | Command::Pick { .. }
@@ -1463,7 +1466,7 @@ impl Engine {
             c @ (
                 Command::Plugins { .. } | Command::PluginEnable { .. } | Command::PluginNetwork { .. } | Command::PluginFetch { .. } | Command::InstallPlugin { .. } |
                 Command::PluginSample { .. } | Command::RemovePlugin { .. } | Command::PluginLibrary | Command::PluginLibraryInstall { .. } |
-                Command::PluginLibraryPicture { .. } | Command::SaveText { .. } | Command::Library { .. } |
+                Command::PluginLibraryPicture { .. } | Command::Warehouse | Command::WarehouseGet { .. } | Command::WarehousePicture { .. } | Command::SaveText { .. } | Command::Library { .. } |
                 Command::InsertFile { .. } | Command::SaveToLibrary { .. } | Command::LibraryAdd { .. }
             ) => self.run_library(c),
             c @ (

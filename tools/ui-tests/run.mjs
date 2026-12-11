@@ -85,6 +85,7 @@ const SUITES = [
   ['channel-box', 'tools/ui-tests/channel-box.mjs', 300],
   ['zoom-and-tags', 'tools/ui-tests/zoom-and-tags.mjs', 300],
   ['scatter', 'tools/ui-tests/scatter.mjs', 300],
+  ['warehouse', 'tools/ui-tests/warehouse.mjs', 300],
   ['cabinets', 'tools/ui-tests/cabinets.mjs', 300],
   ['blueprint-trace', 'tools/ui-tests/blueprint-trace.mjs', 300],
   ['edges-to-tubes', 'tools/ui-tests/edges-to-tubes.mjs', 300],
@@ -156,6 +157,8 @@ const env = {
   SKETCHCRAFT_DOC: path.join(scratch, 'live.sketchcraft'),
   // the downloads' plugin.json "requires" the coming release (Play mode's game needs 0.3.18); the source tree's version moves at the release
   SKETCHCRAFT_APP_VERSION: process.env.SKETCHCRAFT_APP_VERSION ?? '0.3.18',
+  // a folder standing in for trysketchcraft.com/warehouse/ (never the network)
+  SKETCHCRAFT_WAREHOUSE: process.env.SKETCHCRAFT_WAREHOUSE ?? path.join(ROOT, 'tools/ui-tests/fixtures/warehouse'),
   SKETCHCRAFT_DEV_PORT: devPort,
   VITE_BRIDGE_PORT: bridgePort,
   SKETCHCRAFT_BRIDGE_TOKEN: [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, '0')).join(''),

@@ -108,7 +108,7 @@ fn a_door_cannot_be_moved_out_of_a_locked_wall() {
 #[test]
 fn the_page_and_library_commands_are_the_persons_alone() {
     let agent = Caller::Mcp(Workspace::anywhere());
-    for c in ["export_web", "plugin_library", "plugin_library_install", "plugin_library_picture", "install_plugin", "plugin_network"] {
+    for c in ["export_web", "plugin_library", "plugin_library_install", "plugin_library_picture", "warehouse", "warehouse_get", "warehouse_picture", "install_plugin", "plugin_network"] {
         assert!(!permits(&Caller::Plugin, c) && !permits(&agent, c), "{c}");
         assert!(permits(&Caller::Ui, c), "{c}");
     }

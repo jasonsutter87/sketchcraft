@@ -81,22 +81,22 @@ fn get(url: &str, max: usize) -> Result<Vec<u8>> {
 }
 
 /// `s` without control and invisible characters, at most `max` characters.
-fn clean(s: &str, max: usize) -> String {
+pub(crate) fn clean(s: &str, max: usize) -> String {
     s.chars().filter(|c| !c.is_control() && !crate::text::is_format_char(*c) && !crate::text::is_invisible_filler(*c)).take(max).collect()
 }
 
 /// A name or address for a message: cleaned, at most 120 characters.
-fn short(s: &str) -> String {
+pub(crate) fn short(s: &str) -> String {
     clean(s, 120)
 }
 
 /// Text from the index: a string, cleaned of control and invisible characters, at most `max` characters.
-fn text(v: &Value, max: usize) -> Option<String> {
+pub(crate) fn text(v: &Value, max: usize) -> Option<String> {
     let s = clean(v.as_str()?.trim(), max);
     (!s.is_empty()).then_some(s)
 }
 
-fn plain_id(id: &str) -> bool {
+pub(crate) fn plain_id(id: &str) -> bool {
     (1..=60).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') && !id.starts_with('-')
 }
 

@@ -7,6 +7,13 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **File > Warehouse… (#688).** Browse the free CC0 models on trysketchcraft.com (category, pack, model), search by name or
+  tag, pick a size (shown in your units, with metric after feet and inches), and **Insert**: click in the model to place it,
+  as with a Library file. The window (and a button at the top of the Library panel) uses the plugin library's gallery. The
+  desktop app reads the site's `warehouse/index.json` (kept for offline), shows the pictures as data, and downloads a model
+  only on Insert: https to trysketchcraft.com only, no redirects, size caps, and the file must match the index's SHA-256
+  (checked again each time it is used from the cache beside the live document). Nothing in it is ever run. Plugins and
+  agents can't use it; in a group build it runs on your own machine and never makes the host fetch anything.
 - **Online viewer, steps 1 and 2 of #652.** File > Export > Web page now also offers **Model file only (for the online
   viewer)**: one `.json` file with the model (the data `model.js` carries, plus its `format` number) for a hosted viewer
   that loads it from any https link (`#src=`) or a file you drop on it, never uploading a local file. The viewer shell

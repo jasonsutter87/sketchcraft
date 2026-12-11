@@ -1,0 +1,36 @@
+@use "variables" as *;
+@use "mixins" as *;
+
+/* ---------- the Warehouse window (the plugin library's own cards and bar, see _pluginlibrary.scss) ---------- */
+
+$thumb-height: 150px;
+
+.wh-pack {
+  margin-bottom: 22px;
+
+  > h3 {
+    margin: 0 0 10px;
+    font-size: 16px;
+  }
+}
+
+/* the models' pictures are whole renders: shown whole, not cropped */
+.lib-thumb.wh-thumb {
+  height: $thumb-height;
+  object-fit: contain;
+}
+
+.wh-sizes {
+  margin-left: 0;
+
+  button {
+    padding: 2px 9px;
+    text-transform: capitalize;
+  }
+}
+
+/* the Library panel's button that opens the window */
+.wh-open {
+  width: 100%;
+  margin: 6px 0;
+}

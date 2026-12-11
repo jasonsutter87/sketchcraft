@@ -95,6 +95,7 @@ pub mod plugins;
 pub mod quantities;
 pub mod plugcatalog;
 pub mod plugnet;
+pub mod warehouse;
 pub mod policy;
 pub mod section;
 pub mod shapes;
