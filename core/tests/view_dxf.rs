@@ -191,6 +191,15 @@ fn a_standard_or_saved_view_is_named_and_a_bad_one_is_refused() {
     let r = e.exec_json(&json!({"cmd": "export_view_dxf", "path": dir.join("z.dxf"), "camera": {"eye": [1, 1, 1], "target": [1, 1, 1]}}).to_string());
     assert_eq!(r["ok"], false, "{r}");
     assert!(!dir.join("z.dxf").exists());
+    // a name that is neither a standard view nor a saved one is refused, not drawn as iso
+    let r = e.exec_json(&json!({"cmd": "export_view_dxf", "path": dir.join("n.dxf"), "view": "no such view"}).to_string());
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(r["error"].as_str().unwrap().contains("no such view"), "{r}");
+    assert!(!dir.join("n.dxf").exists());
+    // a saved view's name is a view
+    ok(&mut e, json!({"cmd": "save_view", "name": "Kitchen", "eye": [5, -6, 3], "target": [0, 0, 0]}));
+    let (_, g) = export(&mut e, &dir, json!({"view": "Kitchen"}));
+    assert!(!lines(&g).is_empty());
 }
 
 #[test]

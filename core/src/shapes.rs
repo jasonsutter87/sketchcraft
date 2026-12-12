@@ -10,6 +10,8 @@ use std::f64::consts::TAU;
 pub const TORUS_SEGMENTS: usize = 32;
 pub const TORUS_TUBE_SEGMENTS: usize = 16;
 pub const TORUS_FULL_SWEEP: f64 = 360.0;
+/// The least sweep (degrees) of a partial ring: a smaller one would put every piece on the same spot.
+pub const TORUS_MIN_SWEEP: f64 = 0.01;
 /// The most pieces around the ring and around the tube (the faces a ring makes are their product).
 pub const TORUS_MAX_SEGMENTS: usize = 256;
 pub const TORUS_MAX_TUBE_SEGMENTS: usize = 128;
@@ -54,8 +56,8 @@ impl Model {
         if minor >= major {
             bail!("the tube radius must be smaller than the ring radius");
         }
-        if sweep <= 0.0 || sweep > TORUS_FULL_SWEEP {
-            bail!("the sweep is above 0 and up to {TORUS_FULL_SWEEP} degrees");
+        if !(TORUS_MIN_SWEEP..=TORUS_FULL_SWEEP).contains(&sweep) {
+            bail!("the sweep is {TORUS_MIN_SWEEP} to {TORUS_FULL_SWEEP} degrees");
         }
         if !(TORUS_MIN_SEGMENTS..=TORUS_MAX_SEGMENTS).contains(&around) || !(TORUS_MIN_SEGMENTS..=TORUS_MAX_TUBE_SEGMENTS).contains(&tube) {
             bail!("segments are {TORUS_MIN_SEGMENTS} to {TORUS_MAX_SEGMENTS} around the ring and {TORUS_MIN_SEGMENTS} to {TORUS_MAX_TUBE_SEGMENTS} around the tube");

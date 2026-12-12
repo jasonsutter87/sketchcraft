@@ -359,6 +359,9 @@ pub fn dimension_lift(cv: &mut Cv, pens: &Pens, da: DVec3, db: DVec3, offset: DV
 
 // ---- elevations, sections, 3D views ---------------------------------------------------------
 
+/// The standard views a name can ask for (anything else must be a saved view's name).
+const STANDARD_VIEWS: [&str; 6] = ["iso", "top", "front", "back", "left", "right"];
+
 /// The way a named standard view looks (from outside, in), as the picture views have always had it.
 fn standard_look(name: &str) -> DVec3 {
     let eye = match name {
@@ -497,6 +500,9 @@ const FLAT_MARGIN_MM: f64 = 1.0;
 /// parallel (a perspective camera contributes only the way it looks). Hidden parts are dashed when `v.beyond`.
 pub(crate) fn flat_view(m: &Model, v: &ViewportSpec, pens: &Pens) -> Result<Page> {
     let Some((lo, hi)) = m.world_bounds() else { bail!("there is nothing to export: the model is empty") };
+    if v.camera.is_none() && !STANDARD_VIEWS.contains(&v.view.as_str()) && !m.views.iter().any(|s| s.name == v.view) {
+        bail!("there is no view called \"{}\": use a saved view's name or one of {}", v.view, STANDARD_VIEWS.join(", "));
+    }
     let (look, _, _) = look_of(m, v, (lo + hi) / 2.0);
     if look.length_squared() < 1e-12 {
         bail!("the view \"{}\" looks at nothing", v.view);

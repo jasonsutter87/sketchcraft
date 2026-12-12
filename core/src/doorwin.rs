@@ -9,6 +9,7 @@
 //! resized afterwards: the wall is rebuilt and every opening in it cut again.
 
 use crate::model::{Definition, Id, Model};
+use crate::openings::{self, Scope};
 use std::collections::BTreeSet;
 use anyhow::{anyhow, bail, Result};
 use glam::{DMat4, DVec3};
@@ -331,16 +332,23 @@ impl Model {
     /// Wall tool made is refused. A hole that can't be filled cleanly stays as it was; returns how many.
     pub(crate) fn recut_after(&mut self, cuts: &OpenCuts) -> Result<usize> {
         self.recut_walls(&cuts.walls)?;
+        let scope = Scope::around(self, &cuts.holes);
+        let mut spent = BTreeSet::new();
         let mut left = 0;
         for outline in &cuts.holes {
-            let Some(hole) = crate::openings::find_hole(self, outline) else { continue };
+            crate::deadline::poll();
+            let Some(hole) = openings::find_hole(self, &scope, outline) else { continue };
             self.check_unlocked(&[hole.front])?;
-            let saved = (self.faces.clone(), self.edges.clone(), self.vertices.clone());
-            if crate::openings::fill(self, &hole).is_err() {
-                (self.faces, self.edges, self.vertices) = saved;
-                left += 1;
+            let before = scope.undo_point(self);
+            match openings::fill(self, &scope, &hole) {
+                Ok(sides) => spent.extend(sides),
+                Err(_) => {
+                    before.restore(self);
+                    left += 1;
+                }
             }
         }
+        openings::drop_spent(self, &scope, &spent);
         self.cut_where_they_lie(&cuts.components)?;
         Ok(left)
     }
@@ -356,13 +364,15 @@ impl Model {
     /// Cut a hole for each of the components among `ids` that cuts and now lies on a face, unless one is already there
     /// (placed, moved or copied by hand, as the Window tool does when it places one).
     pub(crate) fn cut_where_they_lie(&mut self, ids: &[Id]) -> Result<()> {
-        for &id in ids {
-            let Some(outline) = self.cutting_outline(id) else { continue };
-            let Some(host) = crate::openings::host_under(self, &outline) else { continue };
+        let outlines: Vec<(Id, Vec<DVec3>)> = ids.iter().filter_map(|&id| Some((id, self.cutting_outline(id)?))).collect();
+        let scope = Scope::around(self, outlines.iter().map(|(_, outline)| outline));
+        for (id, outline) in &outlines {
+            crate::deadline::poll();
+            let Some(host) = openings::host_under(self, &scope, outline) else { continue };
             self.check_unlocked(&[host])?;
-            let i = &self.instances[&id];
+            let i = &self.instances[id];
             let (model, t) = (self.definitions[&i.def].model.clone(), i.transform);
-            crate::openings::cut(self, &model, t, host)?;
+            openings::cut(self, &model, t, host)?;
         }
         Ok(())
     }

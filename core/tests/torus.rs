@@ -120,8 +120,18 @@ fn bad_input_is_refused_with_nothing_made() {
     bad(&mut e, json!({"sweep": 0}));
     bad(&mut e, json!({"sweep": -90}));
     bad(&mut e, json!({"sweep": 361}));
+    // a sliver of a sweep puts every piece on the same spot
+    bad(&mut e, json!({"sweep": 1e-9}));
+    bad(&mut e, json!({"sweep": 0.009}));
     bad(&mut e, json!({"normal": [0, 0, 0]}));
     bad(&mut e, json!({"center": [1e12, 0, 0]}));
+}
+
+#[test]
+fn the_least_sweep_makes_a_ring() {
+    let mut e = Engine::new();
+    ok(&mut e, json!({"cmd": "torus", "center": [0, 0, 0], "major": 1.0, "minor": 0.25, "segments": 4, "tube_segments": 4, "sweep": sketchcraft::shapes::TORUS_MIN_SWEEP}));
+    assert!(!e.model.faces.is_empty());
 }
 
 #[test]
