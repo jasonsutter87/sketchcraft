@@ -136,6 +136,17 @@ pub(crate) fn outlines_clash(a: &[DVec3], b: &[DVec3]) -> bool {
     a0 < b1 + GAP && b0 < a1 + GAP && z0 < y1 + GAP && y0 < z1 + GAP
 }
 
+/// What moving or deleting components that cut leaves to put right (see `Model::cuts_before`).
+#[derive(Default)]
+pub(crate) struct OpenCuts {
+    /// the components among those changed that cut
+    components: Vec<Id>,
+    /// the walls the Wall tool made that they are cut into
+    walls: BTreeSet<Id>,
+    /// the holes they cut into other faces: back outlines in the world, as they were
+    holes: Vec<Vec<DVec3>>,
+}
+
 impl Model {
     /// The definition of a door or window this size, made the first time it's asked for.
     pub fn opening_definition(&mut self, kind: &str, w: f64, h: f64) -> Result<Id> {
@@ -294,26 +305,74 @@ impl Model {
         self.groups.iter().filter(|(_, g)| g.recipe.is_some()).find_map(|(&g, _)| self.wall_face_for(&world, &[g]).map(|f| (g, f)))
     }
 
-    /// The walls the Wall tool made that the components among `ids` that cut are cut into: what to rebuild when they
-    /// move or go. A wall that is itself among `ids` moves whole, with its openings, and isn't one of them.
-    pub(crate) fn walls_cut_by(&self, ids: &[Id]) -> BTreeSet<Id> {
-        ids.iter()
-            .filter(|i| self.instances.get(i).is_some_and(|x| self.definitions.get(&x.def).is_some_and(|d| d.cuts)))
-            .filter_map(|&i| self.opening_wall(i).map(|(wall, _)| wall))
-            .filter(|w| !ids.contains(w))
-            .collect()
+    /// What moving or deleting the components among `ids` that cut will leave to put right: the walls the Wall tool
+    /// made, which are rebuilt with every opening cut again, and the hole each other one cut (its back outline as it is
+    /// now), which is filled and cut again where the component ends up (#608). A wall that is itself among `ids` moves
+    /// whole, with its openings, and isn't one of them; one edited by hand since can't be rebuilt, so its holes are
+    /// filled and cut like any other face's.
+    pub(crate) fn cuts_before(&self, ids: &[Id]) -> OpenCuts {
+        let mut cuts = OpenCuts::default();
+        for &id in ids {
+            let Some(hole) = self.cutting_outline(id) else { continue };
+            cuts.components.push(id);
+            match self.opening_wall(id) {
+                Some((wall, _)) if ids.contains(&wall) => {}
+                Some((wall, _)) if self.part_info(wall).is_ok_and(|p| p["edited"] != true) => {
+                    cuts.walls.insert(wall);
+                }
+                _ => cuts.holes.push(hole),
+            }
+        }
+        cuts
     }
 
-    /// Rebuild `walls` (from `walls_cut_by`, after the components moved or were deleted) with every opening cut where
-    /// its component now is: the old holes fill, the new ones open (#608). A wall edited by hand since can't be
-    /// rebuilt and keeps its holes as they were. A component moved onto another opening is refused.
-    pub(crate) fn recut_walls(&mut self, walls: &BTreeSet<Id>) -> Result<()> {
+    /// Put right what `cuts_before` found, after the components moved or went: the old holes fill, the new ones open
+    /// where a component that is still there now lies on a face. A component moved onto another opening in a wall the
+    /// Wall tool made is refused. A hole that can't be filled cleanly stays as it was; returns how many.
+    pub(crate) fn recut_after(&mut self, cuts: &OpenCuts) -> Result<usize> {
+        self.recut_walls(&cuts.walls)?;
+        let mut left = 0;
+        for outline in &cuts.holes {
+            let Some(hole) = crate::openings::find_hole(self, outline) else { continue };
+            self.check_unlocked(&[hole.front])?;
+            let saved = (self.faces.clone(), self.edges.clone(), self.vertices.clone());
+            if crate::openings::fill(self, &hole).is_err() {
+                (self.faces, self.edges, self.vertices) = saved;
+                left += 1;
+            }
+        }
+        self.cut_where_they_lie(&cuts.components)?;
+        Ok(left)
+    }
+
+    /// The back outline of component `id`, in the world, if it is one that cuts.
+    fn cutting_outline(&self, id: Id) -> Option<Vec<DVec3>> {
+        let i = self.instances.get(&id)?;
+        let def = self.definitions.get(&i.def).filter(|d| d.cuts)?;
+        let back = crate::openings::back_outline(&def.model)?;
+        Some(back.iter().map(|p| i.transform.transform_point3(*p)).collect())
+    }
+
+    /// Cut a hole for each of the components among `ids` that cuts and now lies on a face, unless one is already there
+    /// (placed, moved or copied by hand, as the Window tool does when it places one).
+    pub(crate) fn cut_where_they_lie(&mut self, ids: &[Id]) -> Result<()> {
+        for &id in ids {
+            let Some(outline) = self.cutting_outline(id) else { continue };
+            let Some(host) = crate::openings::host_under(self, &outline) else { continue };
+            self.check_unlocked(&[host])?;
+            let i = &self.instances[&id];
+            let (model, t) = (self.definitions[&i.def].model.clone(), i.transform);
+            crate::openings::cut(self, &model, t, host)?;
+        }
+        Ok(())
+    }
+
+    /// Rebuild `walls` (from `cuts_before`, after the components moved or were deleted) with every opening cut where
+    /// its component now is: the old holes fill, the new ones open. A component moved onto another opening is refused.
+    fn recut_walls(&mut self, walls: &BTreeSet<Id>) -> Result<()> {
         for &wall in walls {
             // a locked wall (or one on a locked tag) keeps its holes: moving a door out of it is refused
             self.check_unlocked(&[wall])?;
-            if self.part_info(wall)?["edited"] == true {
-                continue;
-            }
             let r = self.rebuild_part(wall, &Map::new(), false)?;
             if !r["openings_overlapping"].is_null() {
                 bail!("that would overlap or touch another door or window in the wall: leave at least {} cm of wall between them", GAP * 100.0);

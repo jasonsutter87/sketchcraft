@@ -314,3 +314,41 @@ fn a_group_hidden_moved_or_taken_apart_is_a_delta_that_ends_at_the_whole_scene()
     assert!(step(&mut h, &live), "a group put into another is a delta");
     same(&h, &live, "after set_parent");
 }
+
+/// A door or window that takes its hole with it (#608) changes many faces at once: each step is a delta that ends at
+/// the same scene as the whole one.
+#[test]
+fn a_window_moved_copied_and_deleted_is_a_delta_that_ends_at_the_whole_scene() {
+    let mut live = Live::memory(sketchcraft::Engine::new());
+    run(&mut live, json!({"cmd": "begin_group", "name": "Wall"}));
+    let f = run(&mut live, json!({"cmd": "rect", "from": [0, 0, 0], "to": [6, 0.2, 0]}))["face"].as_u64().unwrap();
+    run(&mut live, json!({"cmd": "pushpull", "face": f, "distance": 2.7, "toward": [0, 0, 1]}));
+    run(&mut live, json!({"cmd": "end_group"}));
+    let front = run(&mut live, json!({"cmd": "pick", "at": [3, 0, 1.35], "facing": [0, -1, 0]}))["face"].as_u64().unwrap();
+    let window = run(&mut live, json!({"cmd": "opening", "kind": "window", "host": front, "at": [2, 0, 1.5], "width": 1, "height": 1.2, "sill": 0.9}))["instance"].as_u64().unwrap();
+    let mut h = whole(&read(&live.scene_binary_since(None)));
+    same(&h, &live, "the wall with its window");
+    let mut copy = 0;
+    // each step is one or more commands between two looks at the scene (the page can ask after several)
+    for (what, cmds) in [
+        ("moved along", vec![json!({"cmd": "move", "ids": [window], "by": [1.5, 0, 0]})]),
+        ("undone", vec![json!({"cmd": "undo"})]),
+        ("copied", vec![json!({"cmd": "duplicate", "ids": [window], "by": [2.5, 0, 0]})]),
+        ("the copy deleted", vec![json!({"cmd": "delete", "ids": ["copy"]})]),
+        ("moved off the wall", vec![json!({"cmd": "move", "ids": [window], "by": [0, -1, 0]})]),
+        ("undone and deleted before the next look", vec![json!({"cmd": "undo"}), json!({"cmd": "delete", "ids": [window]})]),
+        ("undone last", vec![json!({"cmd": "undo"})]),
+    ] {
+        for mut cmd in cmds {
+            if cmd["ids"] == json!(["copy"]) {
+                cmd["ids"] = json!([copy]);
+            }
+            let r = run(&mut live, cmd);
+            if what == "copied" {
+                copy = r["ids"][0].as_u64().unwrap();
+            }
+        }
+        step(&mut h, &live);
+        same(&h, &live, what);
+    }
+}

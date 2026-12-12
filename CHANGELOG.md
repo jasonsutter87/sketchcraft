@@ -52,6 +52,19 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Select drags a box from on top of a reference image (#597).** Drag-selecting what you traced over a reference image
   works from anywhere on the picture (the press still selects at once and a click still takes the picture; once it
   travels it is a box that replaces it), now covered by a browser story. Reported by timrowledge (Refs #597).
+- **Scenes imported from SketchUp keep what they hide (#600).** A scene's own hidden groups and components now come
+  across with it (SketchUp's "hidden geometry" page property), so picking a scene hides what that scene hid and shows the
+  rest, as in SketchUp, next to the tag visibility it already brought. A part hidden inside a component shared by several
+  placements can't be hidden per scene here; the import report says how many scenes hide such parts. Scenes made in
+  SketchCraft already saved and restored hidden things, tag visibility, style and section (kept as a regression test and a
+  browser story).
+- **A door or window in a hand-drawn wall takes its hole with it (#608).** Moving a component that cuts its opening
+  (a door or window from the Door and Window tools or `opening`) now fills the old hole, front, back and the sides between,
+  and cuts a new one where it ends up; moving it off the wall just leaves the wall whole; deleting it fills the hole; and a
+  copy of it cuts a hole of its own. Each is one Undo step and the wall stays a closed solid. A doorway cut down to the floor
+  gets its floor back too. Walls the Wall tool made were already rebuilt this way in 0.3.18; walls edited by hand since are
+  now filled the same way instead of keeping the hole. If a hole can't be filled cleanly it stays as it was, and the move or
+  delete says `holes_left`.
 
 ## [0.3.18] - 2026-12-10
 

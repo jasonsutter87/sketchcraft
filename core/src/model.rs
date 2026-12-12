@@ -658,8 +658,8 @@ impl Face {
 
 /// What `Model::heal` did: which face stayed, which one went, the sides of the one that went, and the sides that
 /// lay between them (each as (smaller id, larger id)).
-struct Healed {
-    keep: Id,
+pub(crate) struct Healed {
+    pub(crate) keep: Id,
     gone: Id,
     gone_sides: Vec<(Id, Id)>,
     shared: BTreeSet<(Id, Id)>,
@@ -2407,7 +2407,7 @@ impl Model {
     /// SketchUp. The bigger face keeps its id, material and picture placement; per-corner data (texture coordinates,
     /// vertex colours) carries over when both faces have it. Returns None, changing nothing, when the faces don't lie
     /// flat together or the merged outline isn't one face (it would pass a corner twice, or have two outlines).
-    fn heal(&mut self, a: Id, b: Id, edge: (Id, Id)) -> Option<Healed> {
+    pub(crate) fn heal(&mut self, a: Id, b: Id, edge: (Id, Id)) -> Option<Healed> {
         let (fa, fb) = (self.faces.get(&a)?, self.faces.get(&b)?);
         if fa.group != fb.group || fa.hidden != fb.hidden {
             return None;
