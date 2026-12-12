@@ -46,13 +46,13 @@ describe("the room's own messages", () => {
   const cmd = { cmd: "rect", from: [0, 0, 0], to: [2, 3, 0] };
 
   it("reads a request, an op, a snapshot piece, a head, a need and a deny", () => {
-    expect(app("req", { rid: 3, cmd })).toEqual({ kind: "req", rid: 3, cmd });
+    expect(app("req", { rid: 3, cmd })).toMatchObject({ kind: "req", rid: 3, cmd });
     expect(app("op", { seq: 5, cmds: [cmd], res: [{ to: me, rid: 3, ok: true, seq: 5, data: { face: 1 } }] })).toMatchObject({ kind: "op", seq: 5 });
     expect(app("snap", { to: me, sid: "abcd1234", i: 0, n: 2, data: "QUJD", seq: 7 })).toMatchObject({ kind: "snap", i: 0, n: 2, seq: 7, room: "" });
     expect(app("snap", { to: me, sid: "abcd1234", i: 0, n: 2, data: "QUJD", seq: 7, room: "Our\u0000 room" })).toMatchObject({ room: "Our room" });
-    expect(app("head", { seq: 9 })).toEqual({ kind: "head", seq: 9 });
-    expect(app("need", { why: "gap" })).toEqual({ kind: "need", why: "gap" });
-    expect(app("deny", { to: me, reason: "full" })).toEqual({ kind: "deny", to: me, reason: "full" });
+    expect(app("head", { seq: 9 })).toMatchObject({ kind: "head", seq: 9 });
+    expect(app("need", { why: "gap" })).toMatchObject({ kind: "need", why: "gap" });
+    expect(app("deny", { to: me, reason: "full" })).toMatchObject({ kind: "deny", to: me, reason: "full" });
   });
 
   it("drops what does not fit, field by field", () => {
@@ -71,9 +71,18 @@ describe("the room's own messages", () => {
     expect(app("mystery", { a: 1 })).toBeNull();
   });
 
-  it("ignores a nudge that is not for this room's object", () => {
-    const env = parseEnvelope(wrap({ object: newUlid(), prop: "head", value: { seq: 1 } }), room)!;
-    expect(parseApp(env)).toBeNull();
+  it("carries each message on an object of its own, so nothing the room says can be silenced by locking one", () => {
+    const objects = new Set(Array.from({ length: 20 }, () => (nudge(new Clock(), room, me, "head", { seq: 1 }).payload as { object: string }).object));
+    expect(objects.size).toBe(20);
+    for (const o of objects) expect(ULID_RE.test(o)).toBe(true);
+    expect(objects.has(room)).toBe(false);
+  });
+
+  it("accepts a nudge on any object, and drops one with no object", () => {
+    const on = (payload: Record<string, unknown>) => parseApp(parseEnvelope(wrap(payload), room)!);
+    expect(on({ object: newUlid(), prop: "head", value: { seq: 1 } })).toMatchObject({ kind: "head", seq: 1, sig: "" });
+    expect(on({ object: room, prop: "head", value: { seq: 1, sig: "abc" } })).toMatchObject({ kind: "head", sig: "abc" });
+    expect(on({ prop: "head", value: { seq: 1 } })).toBeNull();
   });
 
   it("keeps a command to plain data of a sane size, with no file path", () => {
@@ -129,5 +138,12 @@ describe("presence on the wire", () => {
     const p = selectionPayload(sel)!;
     expect(p.f.length + p.e.length + p.g.length + p.i.length).toBe(200);
     expect(selectionPayload(null)).toBeNull();
+  });
+});
+
+describe("a cursor's selection", () => {
+  it("counts the same id once, however often it is sent", () => {
+    const c = parseCursor({ x: 1, y: 2, sel: { f: [], e: [], g: Array(200).fill(7), i: [3, 3, 4] } });
+    expect(c?.sel).toEqual({ faces: [], edges: [], groups: [7], instances: [3, 4] });
   });
 });
