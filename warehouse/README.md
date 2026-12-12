@@ -9,10 +9,14 @@ Models are organised **category > pack > model**, after SketchUp's 3D Warehouse:
 |---|---|---|
 | Urban | Street | traffic cone, traffic barrier, bollard, streetlight, park bench, trash can, fire hydrant, stop sign, bus stop shelter, mailbox |
 | Interior design | Bathroom | bathroom vanity (single and double), toilet, bathtub, shower stall, wall mirror, towel bar, medicine cabinet, pedestal sink, toilet paper holder, linen cabinet |
+| Interior design | Living room | sofa, loveseat, armchair, coffee table, side table, TV stand, bookshelf, floor lamp, rug, ottoman |
+| Interior design | Kitchen | base cabinet, sink base, upper cabinet, pantry cabinet, kitchen island, refrigerator, range, dishwasher, range hood, bar stool |
+| Interior design | Bedroom | bed (twin, full, queen, king), nightstand, dresser, tall chest, wardrobe, desk, desk chair, bench, floor mirror, table lamp |
+| Landscape | Backyard | picnic table, patio table, patio chair, Adirondack chair, raised garden bed, gas grill, fence panel, garden gate, planter, garden shed, fire pit |
 
 Every model has variants (a 2 m and a 3 m shelter, a single and a double vanity). Real-world sizes, in metres: Z is up and the
 front faces -Y. Each model builds at the origin as **one top-level group** named after the model, with a sub-group per part.
-Wall-mounted things (mirror, towel bar, medicine cabinet, wall toilet paper holder) have their back on the plane y = 0.
+Wall-mounted things (mirror, towel bar, medicine cabinet, wall toilet paper holder, upper cabinet, range hood) have their back on the plane y = 0.
 
 ## What a recipe is
 
@@ -28,9 +32,12 @@ The commands use the **SketchCraft AI training format** (`tools/minimodel/lib/sp
 `"as"` names and `"@name"` references and never raw ids. The kit (`kit/`) writes them:
 
 - `kit/palette.mjs`: every material, in one place. Paint by name (`"oak"`, `"chrome"`, `"safetyOrange"`).
-- `kit/shapes.mjs`: `box`, `cyl` (any axis), `frustum` (cones), `extrude` (any outline), `legs`, `cushion`, `panel`, `door` (slab and
-  handle), `counter` (a slab with sunk basins), `signPlate`, `postSign`, `group`.
-- `kit/fixtures.mjs`: shared fixtures (a faucet).
+- `kit/shapes.mjs`: `box`, `cyl` (any axis), `frustum` (cones), `extrude` (any outline), `beam` (a slanted board, in side or front view),
+  `slats` (n boards stepped along a vector: shelves, pickets), `legs`, `table`, `cushion`, `panel`, `door` (slab and handle), `drawers`
+  (fronts with bar pulls, in rows and columns), `counter` (a slab with sunk basins), `signPlate`, `postSign`, `group`.
+- `kit/fixtures.mjs`: shared assemblies: `faucet`, `cabinet` (carcass, toe kick and a front of door and drawer rows), `baseCabinet` (with its
+  stone counter), `chest` (a case piece on legs or a kick), `sofa` (sofa, loveseat and armchair), `lamp`, `fencePanel`, `pullBar`.
+- `kit/dimensions.mjs`: real-world sizes the packs share (counter 91 cm, wall cabinets at 1.37 m, seat 43 cm, mattress sizes).
 - `kit/model.mjs`: `assemble(meta, params, (kit, params) => [...parts])` wraps the parts in the one top-level group and checks
   the params against their ranges.
 
