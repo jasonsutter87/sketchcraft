@@ -46,10 +46,10 @@ export const COLOR_RE = /^#[0-9A-F]{6}$/;
 export const PALETTE = ["#3D8AFF", "#FF8A3D", "#2EB872", "#C04CDB", "#E84545", "#F0C419", "#00B5C0", "#8A6FE8", "#FF6B9D", "#5A8F2E", "#B5651D", "#6E7681"] as const;
 
 /** The room's own messages: the `prop` of a nudge. */
-export const PROPS = ["req", "op", "snap", "need", "head", "deny"] as const;
+export const PROPS = ["req", "op", "snap", "need", "head", "deny", "end"] as const;
 export type Prop = (typeof PROPS)[number];
 /** What only the host says, and signs (hostkey.ts): a guest drops any of these that is not signed by the host's key. */
-export const HOST_PROPS: readonly Prop[] = ["op", "snap", "head", "deny"];
+export const HOST_PROPS: readonly Prop[] = ["op", "snap", "head", "deny", "end"];
 
 export type Cmd = Record<string, unknown>;
 export type Ulid = string;
@@ -187,7 +187,8 @@ export type AppMsg =
   | { kind: "snap"; to: Ulid; sid: string; i: number; n: number; data: string; seq: number; room: string; key: string }
   | { kind: "need"; why: string }
   | { kind: "head"; seq: number }
-  | { kind: "deny"; to: Ulid; reason: string };
+  | { kind: "deny"; to: Ulid; reason: string }
+  | { kind: "end" };
 
 const WHY_RE = /^[a-z-]{1,16}$/;
 const SID_RE = /^[0-9a-z]{4,32}$/;
@@ -249,6 +250,8 @@ function parseBody(prop: Prop, value: Record<string, unknown>): AppMsg | null {
     }
     case "deny":
       return typeof value.to === "string" && ULID_RE.test(value.to) && typeof value.reason === "string" && WHY_RE.test(value.reason) ? { kind: "deny", to: value.to, reason: value.reason } : null;
+    case "end":
+      return { kind: "end" };
     default:
       return null;
   }
