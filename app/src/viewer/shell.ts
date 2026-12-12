@@ -30,7 +30,8 @@ function showSource(source: ModelSource) {
 
 function show({ page, source }: LoadedModel) {
   // the model's own title is never the tab's: `setTitle` stays off
-  if (!mount(page, { setTitle: false })) return;
+  // a page that cannot be drawn is a model that could not be loaded: the gate stays, with its words, and Choose works again
+  if (!mount(page, { setTitle: false, onFail: () => showStatus("load") })) return;
   gate.hidden = true;
   document.body.classList.add("loaded");
   showSource(source);

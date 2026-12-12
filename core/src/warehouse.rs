@@ -17,6 +17,7 @@ use crate::plugcatalog::{clean, plain_id, short, text};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use std::io::Read;
 use std::path::PathBuf;
 
 const BASE: &str = "https://trysketchcraft.com/warehouse/";
@@ -59,10 +60,20 @@ fn site_path<'a>(path: &'a str, exts: &[&str]) -> Option<&'a str> {
     ok.then_some(path)
 }
 
+/// Read a file of at most `max` bytes: a bigger one is refused after `max + 1` bytes, never read whole.
+fn read_capped(file: &std::path::Path, max: usize) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(file)?.take(max as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > max {
+        bail!("{} is bigger than the warehouse allows", short(&file.to_string_lossy()));
+    }
+    Ok(bytes)
+}
+
 /// Download `path` from the site (or read it from the local stand-in).
 fn get(path: &str, max: usize) -> Result<Vec<u8>> {
     let bytes = match local_site() {
-        Some(dir) => std::fs::read(dir.join(path)).with_context(|| format!("the warehouse has no {}", short(path)))?,
+        Some(dir) => read_capped(&dir.join(path), max).with_context(|| format!("the warehouse has no {}", short(path)))?,
         None => crate::plugnet::download("warehouse", &format!("{BASE}{path}"))?,
     };
     if bytes.len() > max {
@@ -177,7 +188,7 @@ fn find<'a>(categories: &'a [Value], model: &str, variant: &str) -> Option<&'a V
 
 /// The index kept from the last look.
 fn kept_index() -> Result<Vec<u8>> {
-    std::fs::read(cache_dir().join(INDEX)).context("the warehouse hasn't been looked at yet")
+    read_capped(&cache_dir().join(INDEX), MAX_INDEX_BYTES).context("the warehouse hasn't been looked at yet")
 }
 
 /// The warehouse, fresh from the site when it can be reached and otherwise the copy kept from last time (`offline`: true,
@@ -190,7 +201,7 @@ pub fn browse() -> Result<Value> {
             crate::safety::write_atomic(&cache, &b).ok();
             (b, false, None)
         }
-        Err(e) => match std::fs::read(&cache) {
+        Err(e) => match read_capped(&cache, MAX_INDEX_BYTES) {
             Ok(b) => (b, true, Some(e.to_string())),
             Err(_) => bail!("couldn't reach the warehouse ({e})"),
         },
@@ -206,7 +217,7 @@ fn verified(file: &Value, exts: &[&str], max: usize, folder: &str) -> Result<(Ve
     let name = f.path.rsplit('/').next().unwrap_or_default();
     let kept = cache_dir().join(folder).join(&f.sha256).join(name);
     let good = |b: &[u8]| b.len() == f.bytes && crate::safety::sha256_hex(b) == f.sha256;
-    if let Ok(b) = std::fs::read(&kept) {
+    if let Ok(b) = read_capped(&kept, max) {
         if good(&b) {
             return Ok((b, kept));
         }
@@ -275,6 +286,22 @@ mod tests {
 
     fn cone() -> Value {
         json!({"id": "traffic-cone", "name": "Traffic cone", "description": "A cone.", "tags": ["street"], "variants": [variant_json("default"), variant_json("small")]})
+    }
+
+    #[test]
+    fn a_file_over_the_cap_is_refused_after_the_cap_not_read_whole() {
+        let dir = std::env::temp_dir().join(format!("sc-warehouse-cap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (small, big) = (dir.join("small.json"), dir.join("big.json"));
+        std::fs::write(&small, vec![b'x'; 100]).unwrap();
+        // sparse: no disk is used for the 256 MB a read-whole would have to build in memory
+        std::fs::File::create(&big).unwrap().set_len(256 << 20).unwrap();
+        assert_eq!(read_capped(&small, 100).unwrap().len(), 100);
+        assert!(read_capped(&small, 99).is_err());
+        let err = read_capped(&big, MAX_INDEX_BYTES).unwrap_err().to_string();
+        assert!(err.contains("bigger than the warehouse allows"), "{err}");
+        assert!(read_capped(&dir.join("none.json"), 10).is_err());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

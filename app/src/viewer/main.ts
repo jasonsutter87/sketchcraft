@@ -50,17 +50,32 @@ export function notice(kind: "broken" | "noGl") {
  *  from someone else's link never renames the tab). */
 export interface MountOptions {
   setTitle: boolean;
+  /** what to do when the page cannot be drawn (default: the page's own notice). Nothing has been added to the page by then. */
+  onFail?: (kind: "broken" | "noGl") => void;
 }
 
 /** Show `page`; false when this browser cannot draw it (the page says so). The data was read by `readPage` already. */
-export function mount(page: PageData, { setTitle }: MountOptions): boolean {
+export function mount(page: PageData, { setTitle, onFail = notice }: MountOptions): boolean {
+  const scenes = new Map<number, Scene>();
+  const sceneOf = (picture: number) => {
+    let s = scenes.get(picture);
+    if (!s) scenes.set(picture, (s = decodeScene(bytesOf(page.pictures[picture]), undefined, { pickLists: false })));
+    return s;
+  };
+  // the first scene is decoded before anything is added to the page: one that cannot be read leaves the page as it was
+  try {
+    sceneOf(page.start == null ? 0 : page.scenes[page.start].picture);
+  } catch {
+    onFail("broken");
+    return false;
+  }
   if (setTitle && page.title) document.title = page.title;
   const stage = $("stage");
   let renderer: THREE.WebGLRenderer;
   try {
     renderer = new THREE.WebGLRenderer({ antialias: true });
   } catch {
-    notice("noGl");
+    onFail("noGl");
     return false;
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
@@ -92,12 +107,6 @@ export function mount(page: PageData, { setTitle }: MountOptions): boolean {
   world.add(hemi, sun, sun.target, grid, catcher, sky, caps);
   let environment: THREE.Texture | null = null;
 
-  const scenes = new Map<number, Scene>();
-  const sceneOf = (picture: number) => {
-    let s = scenes.get(picture);
-    if (!s) scenes.set(picture, (s = decodeScene(bytesOf(page.pictures[picture]), undefined, { pickLists: false })));
-    return s;
-  };
   let built: Built | null = null;
   let dirty = true;
   const invalidate = () => (dirty = true);
@@ -427,7 +436,10 @@ export function mount(page: PageData, { setTitle }: MountOptions): boolean {
   try {
     show(page.start);
   } catch {
-    notice("broken");
+    // drawing it failed after all: take the canvas away again, so the page is as it was
+    renderer.domElement.remove();
+    renderer.dispose();
+    onFail("broken");
     return false;
   }
   setSpin(page.autoRotate);

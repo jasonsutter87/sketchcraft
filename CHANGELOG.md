@@ -70,6 +70,13 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Sheet DXFs write each edge as one LINE (Refs #671)** instead of the hidden-line pass's short pieces.
 - **The townhouse sample's Bed 2 door is clear of the bath wall (Refs #658).**
 - **A guest's Build with friends bar shows the room's name.**
+- **Copying a door or window onto another's opening is refused.** `duplicate` and `array` of a door or window whose copy
+  would overlap or touch an opening already in the wall (an offset of up to its width) now say so, as placing one does,
+  and change nothing; the wall was being left open with an `ok` reply. A copy right on its original still adds nothing.
+- **The online viewer recovers from a model whose first scene can't be read.** The "Loading the model…" line gave way to
+  the "could not be loaded" one and the Choose button works again, instead of the page staying stuck with a canvas behind it.
+- **The Warehouse reads its index with a size limit** (a file in a local folder or kept copy is read up to the limit,
+  never whole first).
 - **SketchUp files open with their hidden faces, edges and placements still hidden (#629).** The reader had read a
   placement's hidden flag in the 2021+ format only: a hidden face was left out of the model altogether (and its edges
   then showed as loose lines), a hidden edge showed as a plain line, and a classic (SketchUp 6 to 2020) file showed

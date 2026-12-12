@@ -1,12 +1,14 @@
 // The hosted viewer's page (viewer/shellpage.ts) and the model file the app writes for it (webexport.ts): what the page may load,
 // and that its words, its title and its links stay ours.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import pageHtml from "../src/viewer/page.html?raw";
 import shellHtml from "../src/viewer/shell.html?raw";
 import shellSource from "../src/viewer/shell.ts?raw";
 import sourceSource from "../src/viewer/source.ts?raw";
 import english from "../src/locale-en";
 import { shellPage, SHELL_CSP } from "../src/viewer/shellpage";
+import { mount } from "../src/viewer/main";
+import { PAGE_FORMAT, readPage } from "../src/viewer/page";
 import { fillTemplate, PAGE_WORDS, SHELL_WORDS } from "../src/viewer/words";
 import { webCommand, type WebOptions } from "../src/webexport";
 import type { Styles } from "../src/viewport/types";
@@ -79,5 +81,20 @@ describe("Export > Web page > Model file only", () => {
   it("asks the engine for the data file alone, and the folder still asks for the page", () => {
     expect(webCommand({ ...base, fileOnly: true })).toMatchObject({ cmd: "export_web", path: "/tmp/Hut.json", file_only: true, assets: [] });
     expect(webCommand({ ...base, assets: { "index.html": "x" } })).toMatchObject({ file_only: false, assets: [{ name: "index.html", data: "x" }] });
+  });
+});
+
+describe("a model whose first scene cannot be read", () => {
+  // no document here: a mount that touched the page (a canvas, the title, a button) would throw instead of answering false
+  const page = readPage({ format: PAGE_FORMAT, pictures: [btoa("not a picture")], scenes: [{ name: "A", camera: { eye: [1, 1, 1], target: [0, 0, 0], fov: 40 }, picture: 0 }], start: 0 });
+
+  it("is refused before anything is added to the page, and the shell is told", () => {
+    const onFail = vi.fn();
+    expect(mount(page, { setTitle: true, onFail })).toBe(false);
+    expect(onFail).toHaveBeenCalledWith("broken");
+  });
+
+  it("gives the gate its own words, so Choose is still there and the loading line is gone", () => {
+    expect(shellSource).toMatch(/onFail: \(\) => showStatus\("load"\)/);
   });
 });
