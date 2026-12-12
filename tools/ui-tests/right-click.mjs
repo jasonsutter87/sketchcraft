@@ -27,6 +27,7 @@ const open = async (storage = {}) => {
   }, storage);
   const p = await ctx.newPage();
   p.on('pageerror', (e) => problems.push(String(e)));
+  p.on('console', (m) => m.type() === 'error' && problems.push('console: ' + m.text().slice(0, 200))); // TEMP
   await p.goto(PAGE);
   await p.waitForSelector('.viewport canvas');
   await wait(700);
@@ -69,6 +70,11 @@ const styleSection = (p) => p.locator('.sheet.display-settings .section', { hasT
     .waitForFunction(() => window.__sketchcraftView.current?.sky?.visible === true, null, { timeout: 10000 })
     .then(() => true, () => false);
   check(sky === true, 'a fresh page shows the sky and ground');
+  if (!sky) {
+    // TEMP diagnostics (CI only fails here)
+    console.log('DIAG', JSON.stringify(await p.evaluate(() => ({ view: !!window.__sketchcraftView, cur: !!window.__sketchcraftView?.current, sky: window.__sketchcraftView?.current?.sky?.visible, dark: matchMedia('(prefers-color-scheme: dark)').matches, ls: { ...localStorage }, body: document.body.innerText.slice(0, 400), canvases: document.querySelectorAll('canvas').length }))), problems);
+    await p.screenshot({ path: `${process.env.SHOT_DIR ?? '.'}/right-click-fresh.png` });
+  }
   // Style is in Window > Display settings now (the right panel is the Channel Box)
   await showDisplay(p);
   const bg = await styleSection(p).locator('select').nth(2).inputValue();

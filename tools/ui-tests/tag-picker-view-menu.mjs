@@ -42,7 +42,9 @@ await story('#602: the Tag value is the picker', async () => {
 
   await field.selectOption('Roof');
   check(!!(await until((s) => s.groups.filter((g) => [g1, g2].includes(g.id)).every((g) => g.tag === 'Roof'))), 'choosing Roof tags both at once');
-  check((await field.inputValue()) === 'Roof', 'the field now reads Roof');
+  // the field follows the model on the next frame: wait for it instead of reading it at once
+  const reads = await p.waitForFunction(() => document.querySelector('[data-testid="cb-tag"]')?.value === 'Roof', null, { timeout: 3000 }).then(() => true, () => false);
+  check(reads, 'the field now reads Roof');
   await shot('tag-picker-after-applied');
   await X({ cmd: 'undo' });
   await until((s) => s.groups.find((g) => g.id === g1)?.tag === 'Walls');
