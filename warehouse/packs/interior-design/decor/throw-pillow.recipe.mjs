@@ -1,9 +1,10 @@
 import { assemble } from "../../../kit/model.mjs";
 import { UPHOLSTERY_PARAM } from "../../../kit/fixtures.mjs";
 
-const LAYERS = 6; // the puffed top is built up in this many slices
-const EDGE_ROUND = 0.07; // how far the top's edge steps in from the pillow's outline
-const CORNER_CUT = 0.18; // each corner is cut off by this share of the shorter side
+const DOME = [[1, 0.31], [0.95, 0.22], [0.85, 0.18], [0.7, 0.16], [0.5, 0.1], [0.25, 0.03]]; // [outline at a tier's foot as a share of the pillow's, share of the dome's height]: the profile of a half ellipsoid
+const TOP_SCALE = 0.1; // the outline the top tier closes to
+const SEAM = 0.03; // the flat band round the pillow's foot, where the two covers are sewn
+const CORNER_CUT = 0.2; // each corner is cut off by this share of the shorter side
 const BUTTON = { radius: 0.014, height: 0.012 };
 
 export const meta = {
@@ -32,10 +33,13 @@ export const variants = {
 const cutRect = (w, l, c) => [[-w / 2 + c, -l / 2], [w / 2 - c, -l / 2], [w / 2, -l / 2 + c], [w / 2, l / 2 - c], [w / 2 - c, l / 2], [-w / 2 + c, l / 2], [-w / 2, l / 2 - c], [-w / 2, -l / 2 + c]];
 
 export const build = (input) => assemble(meta, input, (k, { width, length, thickness, cover }) => {
-  const step = thickness / LAYERS, cut = CORNER_CUT * Math.min(width, length);
-  const layers = Array.from({ length: LAYERS }, (_, i) => {
-    const t = (i + 1) / LAYERS, inset = EDGE_ROUND * (1 - Math.sqrt(1 - t * t)), z = i * step;
-    return k.extrude(`Layer ${i + 1}`, { points: cutRect(width - 2 * inset, length - 2 * inset, cut).map(([x, y]) => [x, y, z]), dist: step, toward: [0, 0, 1], mat: cover });
+  const cut = CORNER_CUT * Math.min(width, length), domeH = thickness - SEAM;
+  const outline = (scale) => cutRect(width * scale, length * scale, cut * scale);
+  let z = SEAM;
+  const tiers = DOME.map(([scale, share], i) => {
+    const h = share * domeH, tier = k.plan(`Tier ${i + 1}`, { points: outline(scale), z, h, taper: (DOME[i + 1]?.[0] ?? TOP_SCALE) / scale, mat: cover });
+    z += h;
+    return tier;
   });
-  return [k.group("Pillow", ...layers), k.cyl("Button", { at: [0, 0, thickness], r: BUTTON.radius, h: BUTTON.height, mat: "charcoal" })];
+  return [k.plan("Seam", { points: outline(1), h: SEAM, mat: cover }), k.group("Pillow", ...tiers), k.cyl("Button", { at: [0, 0, thickness], r: BUTTON.radius, h: BUTTON.height, mat: "charcoal" })];
 });
