@@ -13,8 +13,9 @@ import { decide, type Role } from "./filter";
 import { OpBatcher, OpSequencer, type OpFrame } from "./ops";
 import { Outbox, type Priority } from "./outbox";
 import { packSnapshot, Reassembler, SnapshotTooBig, unpackSnapshot } from "./snapshot";
-import { Clock, CLIENT_VERSION, MAX_REPLY_BYTES, MAX_SELECTED, SERVER_SENTINEL, type Prop, cleanCursorLabel, cleanName, cleanRoomName, envelope, newUlid, nudge, parseApp, parseCmd, parseCursor, parseEnvelope, parsePerson, selectionPayload, type Answer, type Cmd, type CursorState, type PeerSelection, type Person, type Ulid } from "./wire";
+import { Clock, CLIENT_VERSION, HOST_PROPS, MAX_REPLY_BYTES, MAX_SELECTED, SERVER_SENTINEL, type Prop, cleanCursorLabel, cleanName, cleanRoomName, envelope, newUlid, newSecret, nudge, parseApp, parseCmd, parseCursor, parseEnvelope, parsePerson, selectionPayload, type Answer, type SignedApp, type Cmd, type CursorState, type PeerSelection, type Person, type Ulid } from "./wire";
 import { MAX_BUILDERS } from "./code";
+import { makeHostKey, pinKey, signedText, type HostKey, type PinnedKey } from "./hostkey";
 
 export type Phase = "connecting" | "loading" | "live" | "reconnecting" | "host-left" | "closed";
 export type RoomErrorReason = "unreachable" | "no-room" | "full" | "taken" | "closed";
@@ -38,6 +39,10 @@ export interface RoomView {
   people: Peer[];
   /** while the model arrives: 0 to 1 */
   progress: number;
+  /** the host's key in short, to read out and compare ("A1B2 C3D4 E5F6 0718"); null until a guest has the host's first model */
+  fingerprint: string | null;
+  /** a guest has heard nothing from the host for a while although the host has been busy: this copy may be behind */
+  behind: boolean;
 }
 
 export interface Remote {
@@ -97,6 +102,8 @@ export interface SessionOptions {
 export const CONNECT_TIMEOUT_MS = 8000;
 export const FLUSH_MS = 80;
 export const HEAD_MS = 3000;
+/** a guest that has heard nothing from a busy host for this long says its copy may be behind (the host's `head` comes every HEAD_MS) */
+export const STALE_MS = 3 * HEAD_MS + 1000;
 /** At most 5 cursor sends a second (and none while it is still): each message counts against the free relay's daily quota. */
 export const CURSOR_MS = 200;
 export const FORWARD_TIMEOUT_MS = 15000;
@@ -128,6 +135,7 @@ export class GroupSession {
   readonly code: string;
   private readonly roomId: Ulid;
   private readonly me: Person;
+  private readonly secret = newSecret();
   private roomName: string;
   private readonly url: string;
   private readonly clock = new Clock();
@@ -161,7 +169,15 @@ export class GroupSession {
   private deferred = new Set<Ulid>();
   private queued = new Map<Ulid, number>();
   private lastHead = -1;
+  private hostKey: HostKey | null = null;
+  private signChain: Promise<unknown> = Promise.resolve();
   // guest
+  private pinned: PinnedKey | null = null;
+  private verifyChain: Promise<unknown> = Promise.resolve();
+  private lastHeard = 0;
+  private hostBusy = false;
+  private behind = false;
+  private keyWarned = false;
   private readonly seqr = new OpSequencer();
   private readonly pieces = new Reassembler();
   private applyChain: Promise<unknown> = Promise.resolve();
@@ -229,7 +245,7 @@ export class GroupSession {
   }
 
   private makeView(): RoomView {
-    return { phase: this.phase, role: this.role, code: this.code, roomName: this.roomName, people: this.people, progress: this.progress };
+    return { phase: this.phase, role: this.role, code: this.code, roomName: this.roomName, people: this.people, progress: this.progress, fingerprint: (this.hostKey ?? this.pinned)?.fingerprint ?? null, behind: this.behind };
   }
   private publish(): void {
     this.view_ = this.makeView();
@@ -263,9 +279,16 @@ export class GroupSession {
         stopTimer();
         resolve();
       };
-      this.attach(
-        (reason) => (stopTimer(), fail(reason)),
-        ok,
+      // the host's signing key is made before the room is opened (it never leaves this window)
+      const keyed = this.role === "host" && !this.hostKey ? makeHostKey().then((k) => void (this.hostKey = k)) : Promise.resolve();
+      keyed.then(
+        () =>
+          !settled &&
+          this.attach(
+            (reason) => (stopTimer(), fail(reason)),
+            ok,
+          ),
+        () => (stopTimer(), fail("unreachable")),
       );
     });
   }
@@ -280,7 +303,7 @@ export class GroupSession {
       return bad("unreachable");
     }
     this.socket = socket;
-    socket.onopen = () => this.sendRaw(envelope(this.clock, "hello", this.roomId, this.me.userId, { userId: this.me.userId, displayName: this.me.name, color: this.me.color, clientVersion: CLIENT_VERSION }, 0));
+    socket.onopen = () => this.sendRaw(envelope(this.clock, "hello", this.roomId, this.me.userId, { userId: this.me.userId, displayName: this.me.name, color: this.me.color, clientVersion: CLIENT_VERSION, secret: this.secret }, 0));
     socket.onerror = () => {};
     socket.onclose = (ev) => {
       if (this.socket !== socket) return;
@@ -334,7 +357,7 @@ export class GroupSession {
     if (!this.running) {
       this.running = true;
       this.stops.push(this.deps.timers.every(() => this.pump(), FLUSH_MS));
-      if (this.role === "host") this.stops.push(this.deps.timers.every(() => this.head(), HEAD_MS));
+      this.stops.push(this.deps.timers.every(() => (this.role === "host" ? this.head() : this.checkBehind()), HEAD_MS));
     }
     if (this.role === "host") {
       this.phase = "live";
@@ -413,8 +436,17 @@ export class GroupSession {
       /* the close handler reports it */
     }
   }
-  private queue(prop: Prop, value: unknown, priority: Priority = 0): boolean {
-    return this.out.push(priority, JSON.stringify(nudge(this.clock, this.roomId, this.me.userId, prop, value)));
+  private queue(prop: Prop, value: Record<string, unknown>, priority: Priority = 0): boolean {
+    const key = this.hostKey;
+    if (!key || !HOST_PROPS.includes(prop)) return this.out.push(priority, JSON.stringify(nudge(this.clock, this.roomId, this.me.userId, prop, value)));
+    // the host signs what only it may say; one at a time, so the order they were queued in is the order they go out in
+    this.signChain = this.signChain
+      .then(async () => {
+        const sig = await key.sign(signedText(this.roomId, prop, value));
+        if (!this.left) this.out.push(priority, JSON.stringify(nudge(this.clock, this.roomId, this.me.userId, prop, { ...value, sig })));
+      })
+      .catch(() => undefined);
+    return true;
   }
   private pump(): void {
     if (this.role === "host") this.flush();
@@ -502,14 +534,56 @@ export class GroupSession {
     return at >= 0 && at < MAX_BUILDERS;
   }
 
-  private app(from: Ulid, m: NonNullable<ReturnType<typeof parseApp>>): void {
+  private app(from: Ulid, m: SignedApp): void {
     if (this.role === "host") {
       if (m.kind === "req" && this.admitted(from)) this.request(from, m.rid, m.cmd);
       else if (m.kind === "need" && this.admitted(from)) this.wantSnapshot(from);
       return;
     }
-    // a guest believes the host, and only the host
-    if (from !== this.hostId) return;
+    // a guest believes the host, and only the host: what is signed by the key it has pinned, in the order it came
+    if (!HOST_PROPS.includes(m.prop)) return;
+    this.verifyChain = this.verifyChain.then(() => this.fromHost(from, m)).catch(() => undefined);
+  }
+
+  /** (guest) Is this the host's? The first model (and only a model) that the room's first person sends names the key; after that only that key counts, whoever the relay says sent it. */
+  private async trusted(from: Ulid, m: SignedApp): Promise<boolean> {
+    const text = signedText(this.roomId, m.prop, m.value);
+    if (this.pinned) {
+      if (m.kind === "snap" && m.key && m.key !== this.pinned.pub) {
+        if (from === this.hostId && !this.keyWarned) (this.keyWarned = true), this.deps.notify("group.err.hostKey", true);
+        return false;
+      }
+      return !!m.sig && (await this.pinned.verify(text, m.sig));
+    }
+    if (m.kind !== "snap" || from !== this.hostId) return false;
+    if (!m.key) {
+      // a host from before the signing key: it can be neither trusted nor spoken to
+      this.deps.notify("group.err.oldHost", true);
+      this.end("closed");
+      return false;
+    }
+    const key = await pinKey(m.key);
+    if (!key || !m.sig || !(await key.verify(text, m.sig))) return false;
+    this.pinned = key;
+    this.publish();
+    return true;
+  }
+
+  private async fromHost(from: Ulid, m: SignedApp): Promise<void> {
+    if (this.phase === "closed" || this.phase === "host-left" || !(await this.trusted(from, m))) return;
+    // whoever signs is the host (the relay's id for it may have changed: the key is what counts)
+    if (from !== this.hostId && this.people.some((p) => p.userId === from)) {
+      this.hostId = from;
+      for (const p of this.people) p.host = p.userId === from;
+      this.publish();
+    }
+    this.lastHeard = this.deps.now();
+    if (m.kind === "op" || (m.kind === "head" && m.seq > 0)) this.hostBusy = true;
+    this.setBehind(false);
+    this.fromTrustedHost(m);
+  }
+
+  private fromTrustedHost(m: SignedApp): void {
     switch (m.kind) {
       case "op":
         return this.operations({ seq: m.seq, cmds: m.cmds, res: m.res });
@@ -535,6 +609,16 @@ export class GroupSession {
     }
   }
 
+  /** (guest) The host is busy but has said nothing for a while: say this copy may be behind. */
+  private checkBehind(): void {
+    this.setBehind(this.phase === "live" && this.hostBusy && this.deps.now() - this.lastHeard > STALE_MS);
+  }
+  private setBehind(on: boolean): void {
+    if (on === this.behind) return;
+    this.behind = on;
+    this.publish();
+  }
+
   // ---- host: running what guests ask ----
   private request(from: Ulid, rid: number, cmd: Cmd): void {
     const who = this.people.find((p) => p.userId === from);
@@ -553,12 +637,13 @@ export class GroupSession {
       let r: ReplyLike;
       try {
         r = await this.deps.runShared(cmd, `${who.name} (room)`);
-      } catch (e) {
-        r = { ok: false, error: String(e) };
+      } catch {
+        r = { ok: false };
       }
       this.queued.set(from, Math.max(0, (this.queued.get(from) ?? 1) - 1));
       const seq = r.ok ? this.batcher.add(cmd) : 0;
-      this.batcher.answer({ to: from, rid, ok: !!r.ok, seq, ...(r.ok ? { data: smallReply(r) } : { error: String(r.error ?? "") }) });
+      // what went wrong stays on the host's machine: the guest is told only that it was not accepted
+      this.batcher.answer({ to: from, rid, ok: !!r.ok, seq, ...(r.ok ? { data: smallReply(r) } : {}) });
       this.deps.changed();
     });
   }
@@ -610,7 +695,7 @@ export class GroupSession {
         }
         const sid = newUlid().slice(-12).toLowerCase();
         const to = targets.length === 1 ? targets[0] : ALL;
-        pieces.forEach((data, i) => this.queue("snap", { to, sid, i, n: pieces.length, data, seq: taken.seq, room: this.roomName }, 1));
+        pieces.forEach((data, i) => this.queue("snap", { to, sid, i, n: pieces.length, data, seq: taken.seq, room: this.roomName, key: this.hostKey?.pub }, 1));
       }
     } finally {
       this.snapBusy = false;
@@ -669,6 +754,7 @@ export class GroupSession {
       return this.need("decode");
     }
     this.applied = whole.seq;
+    this.lastHeard = this.deps.now();
     this.needOpen = false;
     const { ready, gap } = this.seqr.start(whole.seq);
     this.progress = 1;

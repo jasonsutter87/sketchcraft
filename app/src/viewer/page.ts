@@ -1,5 +1,6 @@
 // What the page File > Export > Web page writes carries (core/src/webexport.rs): read here, checked as the untrusted input
 // it is (the folder may have been edited or served from anywhere), with no DOM, so tests can use it.
+import { cleanLabel } from "../pluginclean";
 import { BACKGROUNDS, FACES } from "../styledefaults";
 import type { Backdrop, FaceStyle, Styles } from "../viewport/types";
 import type { Vec3 } from "../engine";
@@ -128,7 +129,7 @@ function readSection(v: unknown): PageSection | null {
   if (!isObject(v) || typeof v.name !== "string") return null;
   const origin = vec3(v.origin);
   const normal = vec3(v.normal);
-  return origin && normal && (normal[0] || normal[1] || normal[2]) ? { name: v.name, origin, normal, cut: readCut(v.cut) } : null;
+  return origin && normal && (normal[0] || normal[1] || normal[2]) ? { name: cleanLabel(v.name), origin, normal, cut: readCut(v.cut) } : null;
 }
 
 function readPlan(v: unknown): PagePlan | null {
@@ -170,7 +171,7 @@ export function readPage(raw: unknown): PageData {
     const camera = readCamera(s.camera);
     if (!camera) continue;
     const picture = Number.isInteger(s.picture) && (s.picture as number) >= 0 && (s.picture as number) < pictures.length ? (s.picture as number) : 0;
-    const out: PageScene = { name: s.name, camera, picture };
+    const out: PageScene = { name: cleanLabel(s.name), camera, picture };
     if (isObject(s.style)) out.style = readStyle(s.style);
     if (isObject(s.section)) {
       const origin = vec3(s.section.origin);

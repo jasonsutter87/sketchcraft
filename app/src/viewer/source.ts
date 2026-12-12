@@ -203,6 +203,15 @@ export interface FetchOptions {
   maxBytes?: number;
 }
 
+/** Where an answer came from after redirects: the same check as the link, but a refusal reads as any failed load. */
+function afterRedirect(address: string): URL {
+  try {
+    return checkSourceUrl(address);
+  } catch {
+    throw new ModelSourceError("load", "redirected away");
+  }
+}
+
 /** Fetch the model at `link` and read it. Refuses with a `ModelSourceError`; the person sees only its `kind`. */
 export async function loadModelFromUrl(link: string, { fetch: fetcher = fetch, timeoutMs = FETCH_TIMEOUT_MS, maxBytes = MAX_MODEL_BYTES }: FetchOptions = {}): Promise<LoadedModel> {
   const url = checkSourceUrl(link);
@@ -221,7 +230,8 @@ export async function loadModelFromUrl(link: string, { fetch: fetcher = fetch, t
       throw new ModelSourceError("load", abort.signal.aborted ? "timed out" : "request failed");
     });
     // a redirect may lead anywhere: the address the answer came from has to pass the same check
-    const final = response.redirected || (response.url && response.url !== url.href) ? checkSourceUrl(response.url) : url;
+    // (it says "could not be loaded", as a failed load does: whether the target answered is not the link owner's to learn)
+    const final = response.redirected || (response.url && response.url !== url.href) ? afterRedirect(response.url) : url;
     if (!response.ok) throw new ModelSourceError("load", `status ${response.status}`);
     if (NOT_DATA.test(response.headers.get("content-type") ?? "")) throw new ModelSourceError("load", "not data");
     const bytes = await readCapped(response.body, maxBytes).catch((e: unknown) => {
