@@ -27,7 +27,13 @@ const refuse = (reason: string): never => {
 };
 
 /** Where a loaded model came from, as the page shows it. */
-export type ModelSource = { kind: "url"; host: string } | { kind: "file" };
+/** SketchCraft's own Warehouse (free CC0 models): a model from exactly here is ours, so the source line says so. */
+export const WAREHOUSE_ORIGIN = "https://trysketchcraft.com";
+export const WAREHOUSE_PATH = "/warehouse/";
+export type ModelSource = { kind: "url"; host: string; warehouse: boolean } | { kind: "file" };
+
+/** Is `url` (already checked and normalised by `URL`, so no `..` is left in its path) a file in SketchCraft's Warehouse? */
+export const isWarehouseUrl = (url: URL): boolean => url.origin === WAREHOUSE_ORIGIN && url.pathname.startsWith(WAREHOUSE_PATH);
 export interface LoadedModel {
   page: PageData;
   source: ModelSource;
@@ -222,7 +228,7 @@ export async function loadModelFromUrl(link: string, { fetch: fetcher = fetch, t
       if (e instanceof ModelSourceError) throw e;
       throw new ModelSourceError("load", abort.signal.aborted ? "timed out" : "read failed");
     });
-    return { page: readModelBytes(bytes), source: { kind: "url", host: final.hostname } };
+    return { page: readModelBytes(bytes), source: { kind: "url", host: final.hostname, warehouse: isWarehouseUrl(final) } };
   } finally {
     clearTimeout(timer);
   }

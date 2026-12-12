@@ -3344,6 +3344,7 @@ export default {
   "web.shell.drop": "或把模型文件拖到此页面。你选择的文件保留在你的设备上，不会被上传。",
   "web.shell.sourceUrl": "来自 {host} 的模型。由所有者分享；SketchCraft 未审核。",
   "web.shell.sourceFile": "来自此设备上文件的模型。",
+  "web.shell.sourceWarehouse": "来自 SketchCraft 模型仓库：可自由用于任何用途（CC0）。",
   "web.shell.loading": "正在加载模型…",
   "web.shell.err.blocked": "此链接无法在此打开。它必须是公共互联网上的 https 地址。",
   "web.shell.err.format": "此模型的格式本查看器无法识别。它可能来自较新版本的 SketchCraft。",

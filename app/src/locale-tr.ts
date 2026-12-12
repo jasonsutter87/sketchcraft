@@ -3344,6 +3344,7 @@ export default {
   "web.shell.drop": "Ya da bir model dosyasını bu sayfaya bırakın. Seçtiğiniz dosyalar cihazınızda kalır ve asla yüklenmez.",
   "web.shell.sourceUrl": "{host} kaynağından model. Sahibi paylaştı; SketchCraft incelemedi.",
   "web.shell.sourceFile": "Bu cihazdaki bir dosyadan model.",
+  "web.shell.sourceWarehouse": "SketchCraft Depo'dan: her amaçla serbestçe kullanılabilir (CC0).",
   "web.shell.loading": "Model yükleniyor…",
   "web.shell.err.blocked": "Bu bağlantı burada açılamaz. Herkese açık internetteki bir https adresi olmalı.",
   "web.shell.err.format": "Bu model, bu görüntüleyicinin tanımadığı bir biçimde. SketchCraft’ın daha yeni bir sürümünden olabilir.",

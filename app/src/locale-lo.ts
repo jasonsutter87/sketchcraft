@@ -3343,6 +3343,7 @@ export default {
   "web.shell.drop": "ຫຼື ລາກໄຟລ໌ໂມເດວມາວາງໃສ່ໜ້ານີ້. ໄຟລ໌ທີ່ທ່ານເລືອກຢູ່ໃນອຸປະກອນຂອງທ່ານ ແລະ ຈະບໍ່ຖືກອັບໂຫຼດ.",
   "web.shell.sourceUrl": "ໂມເດວຈາກ {host}. ແບ່ງປັນໂດຍເຈົ້າຂອງ; SketchCraft ບໍ່ໄດ້ກວດສອບ.",
   "web.shell.sourceFile": "ໂມເດວຈາກໄຟລ໌ໃນອຸປະກອນນີ້.",
+  "web.shell.sourceWarehouse": "ຈາກຄັງແບບຈຳລອງ SketchCraft: ໃຊ້ໄດ້ຟຣີທຸກຢ່າງ (CC0).",
   "web.shell.loading": "ກຳລັງໂຫຼດໂມເດວ…",
   "web.shell.err.blocked": "ເປີດລິ້ງນີ້ຢູ່ບ່ອນນີ້ບໍ່ໄດ້. ຕ້ອງເປັນທີ່ຢູ່ https ໃນອິນເຕີເນັດສາທາລະນະ.",
   "web.shell.err.format": "ໂມເດວນີ້ຢູ່ໃນຮູບແບບທີ່ຕົວເບິ່ງນີ້ບໍ່ຮູ້ຈັກ. ອາດມາຈາກ SketchCraft ເວີຊັນໃໝ່ກວ່າ.",

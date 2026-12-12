@@ -3344,6 +3344,7 @@ export default {
   "web.shell.drop": "Ou solte um arquivo de modelo nesta página. Os arquivos escolhidos ficam no seu dispositivo e nunca são enviados.",
   "web.shell.sourceUrl": "Modelo de {host}. Compartilhado pelo dono; o SketchCraft não o revisou.",
   "web.shell.sourceFile": "Modelo de um arquivo neste dispositivo.",
+  "web.shell.sourceWarehouse": "Do Armazém do SketchCraft: livre para qualquer uso (CC0).",
   "web.shell.loading": "Carregando o modelo…",
   "web.shell.err.blocked": "Este link não pode ser aberto aqui. Ele precisa ser um endereço https na internet pública.",
   "web.shell.err.format": "Este modelo está em um formato que este visualizador não conhece. Pode ser de uma versão mais nova do SketchCraft.",

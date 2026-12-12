@@ -3344,6 +3344,7 @@ export default {
   "web.shell.drop": "Of sleep een modelbestand op deze pagina. Bestanden die u kiest blijven op uw apparaat en worden nooit geüpload.",
   "web.shell.sourceUrl": "Model van {host}. Gedeeld door de eigenaar; SketchCraft heeft het niet gecontroleerd.",
   "web.shell.sourceFile": "Model uit een bestand op dit apparaat.",
+  "web.shell.sourceWarehouse": "Uit het SketchCraft-magazijn: vrij te gebruiken voor alles (CC0).",
   "web.shell.loading": "Model laden…",
   "web.shell.err.blocked": "Deze link kan hier niet worden geopend. Het moet een https-adres op het openbare internet zijn.",
   "web.shell.err.format": "Dit model heeft een indeling die deze viewer niet kent. Het komt misschien uit een nieuwere versie van SketchCraft.",

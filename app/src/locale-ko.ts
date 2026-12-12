@@ -3344,6 +3344,7 @@ export default {
   "web.shell.drop": "또는 모델 파일을 이 페이지에 끌어다 놓으세요. 선택한 파일은 기기에 남으며 업로드되지 않습니다.",
   "web.shell.sourceUrl": "{host}의 모델. 소유자가 공유했으며 SketchCraft는 검토하지 않았습니다.",
   "web.shell.sourceFile": "이 기기의 파일에서 가져온 모델.",
+  "web.shell.sourceWarehouse": "SketchCraft 웨어하우스 제공: 어떤 용도로든 자유롭게 사용 (CC0).",
   "web.shell.loading": "모델을 불러오는 중…",
   "web.shell.err.blocked": "이 링크는 여기서 열 수 없습니다. 공용 인터넷의 https 주소여야 합니다.",
   "web.shell.err.format": "이 모델은 이 뷰어가 모르는 형식입니다. 더 새로운 SketchCraft 버전의 모델일 수 있습니다.",

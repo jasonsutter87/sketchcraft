@@ -3344,6 +3344,7 @@ export default {
   "web.shell.drop": "หรือลากไฟล์โมเดลมาวางบนหน้านี้ ไฟล์ที่คุณเลือกจะอยู่ในอุปกรณ์ของคุณและจะไม่ถูกอัปโหลด",
   "web.shell.sourceUrl": "โมเดลจาก {host} แชร์โดยเจ้าของ SketchCraft ไม่ได้ตรวจสอบ",
   "web.shell.sourceFile": "โมเดลจากไฟล์บนอุปกรณ์นี้",
+  "web.shell.sourceWarehouse": "จากคลังโมเดล SketchCraft: ใช้ได้อย่างอิสระทุกงาน (CC0)",
   "web.shell.loading": "กำลังโหลดโมเดล…",
   "web.shell.err.blocked": "ลิงก์นี้เปิดที่นี่ไม่ได้ ต้องเป็นที่อยู่ https บนอินเทอร์เน็ตสาธารณะ",
   "web.shell.err.format": "โมเดลนี้อยู่ในรูปแบบที่ตัวแสดงนี้ไม่รู้จัก อาจมาจาก SketchCraft เวอร์ชันใหม่กว่า",

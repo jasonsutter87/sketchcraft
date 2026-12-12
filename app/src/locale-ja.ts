@@ -3344,6 +3344,7 @@ export default {
   "web.shell.drop": "またはモデルファイルをこのページにドロップしてください。選んだファイルはお使いの端末に残り、アップロードされません。",
   "web.shell.sourceUrl": "{host} のモデル。所有者が共有したもので、SketchCraft は確認していません。",
   "web.shell.sourceFile": "この端末のファイルからのモデル。",
+  "web.shell.sourceWarehouse": "SketchCraft ウェアハウスより：どんな用途にも自由に使えます（CC0）。",
   "web.shell.loading": "モデルを読み込み中…",
   "web.shell.err.blocked": "このリンクはここでは開けません。公開インターネット上の https アドレスである必要があります。",
   "web.shell.err.format": "このモデルは、このビューアが知らない形式です。新しいバージョンの SketchCraft のものかもしれません。",

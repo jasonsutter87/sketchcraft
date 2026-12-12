@@ -2,7 +2,7 @@
 // rail of #652 has its test here; the page it feeds is covered by webpage.test.ts and tools/ui-tests/online-viewer.mjs.
 import { describe, expect, it, vi } from "vitest";
 import { PAGE_FORMAT } from "../src/viewer/page";
-import { checkSourceUrl, FETCH_TIMEOUT_MS, ipv6Groups, isPublicHost, loadModelFromFile, loadModelFromUrl, MAX_MODEL_BYTES, ModelSourceError, readCapped, readHash, type SourceFailure } from "../src/viewer/source";
+import { checkSourceUrl, FETCH_TIMEOUT_MS, ipv6Groups, isPublicHost, loadModelFromFile, isWarehouseUrl, loadModelFromUrl, MAX_MODEL_BYTES, ModelSourceError, readCapped, readHash, type SourceFailure } from "../src/viewer/source";
 
 const camera = { eye: [1, 2, 3], target: [0, 0, 0], fov: 35 };
 const model = (over: Record<string, unknown> = {}) => ({ format: PAGE_FORMAT, title: "Hut", style: {}, scenes: [{ name: "A", camera, picture: 0 }], pictures: ["AAAA"], ...over });
@@ -105,7 +105,7 @@ describe("how the viewer fetches", () => {
     const f = fetching(answer(JSON.stringify(model())));
     const { page, source } = await loadModelFromUrl(LINK, { fetch: f });
     expect(page.title).toBe("Hut");
-    expect(source).toEqual({ kind: "url", host: "my-bucket.s3.amazonaws.com" });
+    expect(source).toEqual({ kind: "url", host: "my-bucket.s3.amazonaws.com", warehouse: false });
     const [url, init] = f.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(LINK);
     expect(init).toMatchObject({ method: "GET", credentials: "omit", redirect: "follow", referrerPolicy: "no-referrer", mode: "cors", cache: "no-store" });
@@ -130,7 +130,24 @@ describe("how the viewer fetches", () => {
 
   it("shows the host the data came from after a redirect, not the one in the link", async () => {
     const loaded = await loadModelFromUrl(LINK, { fetch: fetching(answer(JSON.stringify(model()), { url: "https://cdn.example.org/hut.json", redirected: true })) });
-    expect(loaded.source).toEqual({ kind: "url", host: "cdn.example.org" });
+    expect(loaded.source).toEqual({ kind: "url", host: "cdn.example.org", warehouse: false });
+  });
+
+  it("says a model is from SketchCraft's Warehouse only when it really came from there", async () => {
+    const wh = "https://trysketchcraft.com/warehouse/urban/street/traffic-cone.view.json";
+    expect((await loadModelFromUrl(wh, { fetch: fetching(answer(JSON.stringify(model()), { url: wh })) })).source).toEqual({ kind: "url", host: "trysketchcraft.com", warehouse: true });
+    // a warehouse link that ends up elsewhere is named by where it ended up
+    const moved = await loadModelFromUrl(wh, { fetch: fetching(answer(JSON.stringify(model()), { url: "https://cdn.example.org/cone.json", redirected: true })) });
+    expect(moved.source).toEqual({ kind: "url", host: "cdn.example.org", warehouse: false });
+    for (const [link, ok] of [
+      [wh, true],
+      ["https://trysketchcraft.com/warehouse/../view/x.json", false],
+      ["https://trysketchcraft.com/warehousex/a.json", false],
+      ["https://trysketchcraft.com/x/warehouse/a.json", false],
+      ["https://trysketchcraft.com.evil.example/warehouse/a.json", false],
+      ["https://evil.example/warehouse/a.json", false],
+      ["https://www.trysketchcraft.com/warehouse/a.json", false],
+    ] as const) expect(isWarehouseUrl(new URL(link)), link).toBe(ok);
   });
 
   it("refuses a body past the cap without trusting Content-Length", async () => {
