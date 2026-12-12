@@ -5,7 +5,7 @@ Checked items are in `main`.
 
 ## Modeling
 
-- [x] Line, **Freehand**, arcs (**Arc** from its center, **2-Point**, **3-Point**, **Pie**), rectangle, **Rotated Rectangle**, circle, polygon, push/pull, offset, follow me
+- [x] Line, **Freehand**, arcs (**Arc** from its center, **2-Point**, **3-Point**, **Pie**), rectangle, **Rotated Rectangle**, circle, polygon, **Ring / Torus** (whole or partial, with end caps), push/pull, offset, follow me
 - [x] Select like SketchUp: double-click a face for it and its edges, triple-click for everything connected; select all with the same paint or tag
 - [x] **Axes tool** (turned drawing axes for buildings set at an angle); Tape Measure **rescales the model**
 - [x] Doors and windows **cut openings** (through thick walls, with reveals); any component can be set to

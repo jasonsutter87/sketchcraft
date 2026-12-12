@@ -9,6 +9,7 @@
 | Rotated Rectangle | | one side, then the other |
 | Circle | C | center, then radius. Type a number of sides, like `24s` |
 | Polygon | N | center, then a corner |
+| Ring / Torus | | center, then the ring's radius, then the tube's (below) |
 | 2-Point Arc | A | the two ends, then the bulge |
 | Arc (center) / 3-Point Arc / Pie | | from the tool bar or Shift+S |
 | Freehand | | drag to draw; close it for a face |
@@ -32,6 +33,18 @@ anchor for each next piece).
 Lines that cross a face split it; lines that meet make faces on their own.
 That's how you cut a door outline into a wall: draw it on the wall, then
 push it in.
+
+### Rings (torus)
+
+**Ring / Torus** (Draw menu) makes a closed, solid ring in a group. Click the center, on the ground or on a face (the
+ring lies flat on what you click), move out and click to set the ring's radius, then move again and click to set the
+tube's thickness. It is smooth-shaded and subdivides cleanly with SubD.
+
+In the **Value** box, `0.6, 0.12` sets the ring radius and the tube radius at once (a single `0.6` sets the ring and then
+asks for the tube). `48s` sets the pieces around the ring and `48, 16s` also the pieces around the tube (3 to 256 and 3
+to 128). `270°` makes a partial ring, for a handle or an arch, closed with flat end caps so it stays solid. The tube must
+be thinner than the ring. The tool's card keeps the three numbers, and they stay for the next ring. Agents use
+`torus {center, major, minor, normal?, segments?, tube_segments?, sweep?}`.
 
 ## Exact sizes: just type
 

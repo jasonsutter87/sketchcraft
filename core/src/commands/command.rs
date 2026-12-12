@@ -47,6 +47,22 @@ pub enum Command {
         #[serde(default = "circle_segments")]
         segments: usize,
     },
+    /// A ring (torus) as a closed solid group: `major` (center to the middle of the tube) and `minor` (the tube's
+    /// radius) around `normal`, `segments` around the ring and `tube_segments` around the tube. A `sweep` under 360
+    /// degrees makes a partial ring (a handle, an arch) closed with flat end caps.
+    Torus {
+        center: [f64; 3],
+        major: f64,
+        minor: f64,
+        #[serde(default = "up")]
+        normal: [f64; 3],
+        #[serde(default = "torus_segments")]
+        segments: usize,
+        #[serde(default = "torus_tube_segments")]
+        tube_segments: usize,
+        #[serde(default = "torus_sweep")]
+        sweep: f64,
+    },
     /// Arc as edges, from `start` to `end`, bowing out by `bulge` meters.
     Arc {
         start: [f64; 3],
@@ -2671,6 +2687,18 @@ fn heightmap_side() -> usize {
 
 fn with_model() -> String {
     "model".into()
+}
+
+fn torus_segments() -> usize {
+    crate::shapes::TORUS_SEGMENTS
+}
+
+fn torus_tube_segments() -> usize {
+    crate::shapes::TORUS_TUBE_SEGMENTS
+}
+
+fn torus_sweep() -> f64 {
+    crate::shapes::TORUS_FULL_SWEEP
 }
 
 fn circle_segments() -> usize {

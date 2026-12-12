@@ -45,6 +45,7 @@ import { pickDimension, pickedDimension, subscribeDimension } from "./dimsel";
 import { AXES, AXIS_COLORS, closestOnLine, infer, pruneRecent, rayFrom, setDrawingAxes, V, type Axis, type InferEnv, type Pick, type Snap } from "./inference";
 import { combine, EMPTY, selIds, selMode, toggle, type Sel } from "./selection";
 import { formatLength, parseLengths } from "./units";
+import { limitTube, parseTorusTyped, torusCommand } from "./torus";
 import { autoTagColor, ACCENT, WARN_RED, BACKGROUNDS, hasSky, skyDome, tintSky } from "./viewport/colors";
 import { hexNumber, loadSelectionStyle, onSelectionStyle } from "./selectionstyle";
 import { splitLocked } from "./viewport/lockedsel";
@@ -77,6 +78,8 @@ import { areaText, dragLabel, fillRects, gridStep, centreCorners, groundCorners,
 
 /** The most copies one array may make (x / * / /): a typed slip (x2000) must not tie the model up for minutes */
 const MAX_ARRAY_COPIES = 360;
+/** Pieces in the outlines drawn while a ring is being sized. */
+const TORUS_PREVIEW_SEGMENTS = 48;
 /** The longest text a label in the view shows (more is in its tip) */
 const MAX_LABEL_CHARS = 160;
 /** How far (in screen pixels) Select's press must travel to be a drag box rather than a click */
@@ -2300,7 +2303,7 @@ export default function Viewport(props: Props) {
   function updateCoach() {
     const L = live.current;
     const op = st.current.op;
-    const stage = op?.t === "axes" ? (op.x ? 2 : 1) : op?.t === "arc" ? (op.b ? 2 : 1) : op?.t === "carc" ? (op.a ? 2 : 1) : op?.t === "arc3" ? (op.m ? 2 : 1) : op?.t === "rrect" ? (op.b ? 2 : 1) : op?.t === "rotate" ? (op.ref ? 2 : 1) : op?.t === "dim" ? (op.b ? 2 : 1) : op?.t === "spline" ? op.pts.length : undefined;
+    const stage = op?.t === "axes" ? (op.x ? 2 : 1) : op?.t === "arc" ? (op.b ? 2 : 1) : op?.t === "carc" ? (op.a ? 2 : 1) : op?.t === "arc3" ? (op.m ? 2 : 1) : op?.t === "rrect" ? (op.b ? 2 : 1) : op?.t === "rotate" ? (op.ref ? 2 : 1) : op?.t === "dim" ? (op.b ? 2 : 1) : op?.t === "torus" ? (op.minor == null ? 1 : 2) : op?.t === "spline" ? op.pts.length : undefined;
     const g =
       L.tool === "plugin" && L.pluginTool
         ? { title: L.pluginTool.name, step: L.pluginTool.hint || tl("vp.pluginClick"), keys: [["Esc", tl("vp.pluginLeave")]] as [string, string][] }
@@ -3031,6 +3034,15 @@ export default function Viewport(props: Props) {
       }
       return;
     }
+    // Ring / Torus: "48s" or "48, 16s" pieces around (and around the tube), "270°" a partial ring; lengths go on below
+    if (L.tool === "torus") {
+      const typed = parseTorusTyped(s, units);
+      if (typed.around != null || typed.sweep != null) {
+        L.onBuild({ ...(typed.around != null && { torusAround: typed.around }), ...(typed.tube != null && { torusTube: typed.tube }), ...(typed.sweep != null && { torusSweep: typed.sweep }) });
+        L.onToast(typed.sweep != null ? tl("vp.torusSweep").replace("{deg}", () => String(typed.sweep)) : tl("vp.torusPieces").replace("{n}", () => String(typed.around)).replace("{m}", () => String(typed.tube ?? L.build.torusTube)));
+        return;
+      }
+    }
     // "24s": sides for circles and polygons
     const sides = /^(\d+)\s*s$/i.exec(s);
     if (sides) {
@@ -3129,6 +3141,8 @@ export default function Viewport(props: Props) {
         if (!lens.length) return;
         op.r = Math.abs(lens[0]);
         return void (await commitCircle());
+      case "torus":
+        return void (await typeTorus(op, lens));
       case "carc":
         if (!op.a || !nums.length) return;
         // typed: the angle in degrees (a plain number, as Rotate takes it: a length would be read in the model's units)
@@ -3370,6 +3384,32 @@ export default function Viewport(props: Props) {
     st.current.op = null;
     clearPreview();
     await run({ cmd: "circle", center: arr(op.c), radius: r6(op.r), normal: arr(op.n), segments: op.seg });
+  }
+
+  /** Ring / Torus typed: the ring radius (then the tube radius, together or next); the tube radius, once the ring has one */
+  async function typeTorus(op: Extract<Op, { t: "torus" }>, lens: number[]) {
+    if (!lens.length) return;
+    if (op.minor == null) {
+      op.major = Math.abs(lens[0]);
+      if (op.major < MIN_LEN) return;
+      if (lens.length < 2) {
+        op.minor = 0;
+        return live.current.onToast(tl("vp.torusTubeNext"));
+      }
+      op.minor = Math.abs(lens[1]);
+    } else {
+      op.minor = Math.abs(lens[0]);
+    }
+    await commitTorus();
+  }
+
+  async function commitTorus() {
+    const op = st.current.op;
+    if (op?.t !== "torus" || op.minor == null || op.major < MIN_LEN || op.minor < MIN_LEN) return;
+    if (op.minor >= op.major) return live.current.onToast(tl("vp.torusTubeTooBig"), true);
+    st.current.op = null;
+    clearPreview();
+    await run(torusCommand({ c: arr(op.c), n: arr(op.n), major: r6(op.major), minor: r6(op.minor) }, live.current.build));
   }
 
   /** center Arc / Pie: the arc from the start, swung `ang` about the center */
@@ -4131,6 +4171,32 @@ export default function Viewport(props: Props) {
       L.onMeasure(tl("vp.m.radius"), fmt(op.r));
       return;
     };
+    const moveTorus = ({ e, L, E, op }: MoveArgs<"torus">) => {
+      const sn = infer(E, e, { anchor: op.c, plane: { origin: op.c, normal: op.n } });
+      const reach = sn.p.distanceTo(op.c);
+      const [u, v] = basis(op.n);
+      const ring = (r: number) =>
+        Array.from({ length: TORUS_PREVIEW_SEGMENTS }, (_, i) => {
+          const a = (i / TORUS_PREVIEW_SEGMENTS) * Math.PI * 2;
+          return op.c.clone().addScaledVector(u, Math.cos(a) * r).addScaledVector(v, Math.sin(a) * r);
+        });
+      if (op.minor == null) {
+        op.major = reach;
+        T.preview.add(polyline(ring(op.major), ACCENT, true));
+        L.onMeasure(tl("vp.m.radius"), fmt(op.major));
+        setLive([{ p: op.c.clone().add(sn.p).multiplyScalar(0.5), text: `R ${fmt(op.major)}` }]);
+      } else {
+        op.minor = limitTube(op.major, Math.abs(reach - op.major));
+        T.preview.add(polyline(ring(op.major), 0x8a8ea0, true, true));
+        T.preview.add(polyline(ring(op.major + op.minor), ACCENT, true));
+        T.preview.add(polyline(ring(Math.max(op.major - op.minor, 0)), ACCENT, true));
+        L.onMeasure(tl("vp.m.tube"), fmt(op.minor));
+        setLive([{ p: sn.p.clone(), text: `r ${fmt(op.minor)}` }]);
+      }
+      T.preview.add(polyline([op.c, sn.p], 0x8a8ea0));
+      showSnap(sn);
+      return;
+    };
     const moveArc = ({ e, L, E, op, lock }: MoveArgs<"arc">) => {
       if (!op.b) {
         const sn = infer(E, e, { anchor: op.a, lock });
@@ -4479,6 +4545,8 @@ export default function Viewport(props: Props) {
           return moveKnife({ e, L: L as Live, E, op, lock });
         case "circle":
           return moveCircle({ e, L: L as Live, E, op, lock });
+        case "torus":
+          return moveTorus({ e, L: L as Live, E, op, lock });
         case "arc":
           return moveArc({ e, L: L as Live, E, op, lock });
         case "push":
@@ -4508,7 +4576,7 @@ export default function Viewport(props: Props) {
       if (L.tool === "door" || L.tool === "window") return hoverOpening(e, L.tool);
 
       // nothing in progress: show what a click would hit
-      if (["axes", "line", "freehand", "spline", "arc", "arccenter", "arc3", "pie", "rect", "rrect", "circle", "polygon", "tape", "dimension", "text", "move", "rotate", "scale", "place", "wall", "stairs", "column", "protractor"].includes(L.tool)) {
+      if (["axes", "line", "freehand", "spline", "arc", "arccenter", "arc3", "pie", "rect", "rrect", "circle", "polygon", "torus", "tape", "dimension", "text", "move", "rotate", "scale", "place", "wall", "stairs", "column", "protractor"].includes(L.tool)) {
         const sn = infer(E, e, {});
         showSnap(sn);
         // placing a fixture near a wall: say it will sit against it
@@ -4686,6 +4754,19 @@ export default function Viewport(props: Props) {
       if (op?.t === "circle") return void (await commitCircle());
       const sn = infer(E, e, {});
       st.current.op = { t: "circle", c: sn.p, n: drawNormal(sn), r: 0, seg: L.tool === "polygon" ? st.current.segs.polygon : st.current.segs.circle };
+      return;
+    };
+    const downTorus = async ({ e, E, op }: DownArgs) => {
+      if (op?.t === "torus") {
+        if (op.minor == null) {
+          // the ring's radius is set: the tube's thickness is next
+          if (op.major >= MIN_LEN) op.minor = 0;
+          return;
+        }
+        return void (await commitTorus());
+      }
+      const sn = infer(E, e, {});
+      st.current.op = { t: "torus", c: sn.p, n: drawNormal(sn), major: 0, minor: null };
       return;
     };
     const downArc = async ({ e, E, op }: DownArgs) => {
@@ -5268,6 +5349,8 @@ export default function Viewport(props: Props) {
         case "circle":
         case "polygon":
           return downCircle({ e, L: L as Live, E, op, sel });
+        case "torus":
+          return downTorus({ e, L: L as Live, E, op, sel });
         case "arc":
           return downArc({ e, L: L as Live, E, op, sel });
         case "push":
