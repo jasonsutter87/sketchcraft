@@ -1,0 +1,26 @@
+[package]
+edition = "2018"
+name = "tiny_http"
+version = "0.12.0"
+authors = [
+    "pierre.krieger1708@gmail.com",
+    "Corey Farwell <coreyf@rwell.org>",
+]
+description = "Low level HTTP server library (tiny_http 0.12.0 with the worker pool fix in PATCH.md)"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/tiny-http/tiny-http"
+
+[dependencies]
+ascii = "1.0"
+chunked_transfer = "1"
+httpdate = "1.0.2"
+log = "0.4.4"
+
+[features]
+default = []
+
+# upstream code, as published: its own warnings are not ours to fix here
+[lints.rust]
+unused_imports = "allow"
+dead_code = "allow"
+unexpected_cfgs = "allow"

@@ -119,13 +119,13 @@ describe("how the viewer fetches", () => {
     expect(f).not.toHaveBeenCalled();
   });
 
-  it("refuses an answer that came from http, from a private host or from another port after a redirect", async () => {
+  it("refuses an answer that came from http, from a private host or from another port after a redirect, and says only that it could not be loaded", async () => {
     for (const url of ["http://example.com/m.json", "https://192.168.0.5/m.json", "https://localhost/m.json", "https://example.com:8443/m.json", "https://u:p@example.com/m.json", "", "ftp://example.com/m.json"]) {
       const f = fetching(answer(JSON.stringify(model()), { url, redirected: true }));
-      expect(await kindOf(loadModelFromUrl(LINK, { fetch: f })), url).toBe("blocked");
+      expect(await kindOf(loadModelFromUrl(LINK, { fetch: f })), url).toBe("load");
     }
     // a changed address with no flag set is checked too
-    expect(await kindOf(loadModelFromUrl(LINK, { fetch: fetching(answer(JSON.stringify(model()), { url: "http://example.com/m.json" })) }))).toBe("blocked");
+    expect(await kindOf(loadModelFromUrl(LINK, { fetch: fetching(answer(JSON.stringify(model()), { url: "http://example.com/m.json" })) }))).toBe("load");
   });
 
   it("shows the host the data came from after a redirect, not the one in the link", async () => {

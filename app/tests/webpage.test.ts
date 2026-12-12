@@ -22,6 +22,12 @@ describe("reading the page's data", () => {
     expect(() => readPage(page({ pictures: new Array(65).fill("AAAA") }))).toThrow(/no model/);
   });
 
+  it("shows a scene's and a section's name without direction-turning or hidden characters", () => {
+    const p = readPage(page({ scenes: [{ name: "Front\u202Eevil\u0000", camera, picture: 0, section: { name: "Cut\u202E1", origin: [0, 0, 1], normal: [0, 0, 1] } }], sections: [{ name: "Roof\u202Ecut", origin: [0, 0, 1], normal: [0, 0, 1] }] }));
+    expect(p.scenes[0].name).toBe("Frontevil");
+    expect(p.sections.map((s) => s.name)).toEqual(["Roofcut"]);
+  });
+
   it("keeps a scene only when its camera is three numbers each, and its picture is one that exists", () => {
     const p = readPage(page({ scenes: [{ name: "A", camera, picture: 7 }, { name: "B", camera: { eye: [1, 2], target: [0, 0, 0] } }, { name: 3, camera }, "x", { name: "C", camera, picture: 0, section: { origin: [0, 0, 1], normal: [0, 0, 1] } }] }));
     expect(p.scenes.map((s) => s.name)).toEqual(["A", "C"]);

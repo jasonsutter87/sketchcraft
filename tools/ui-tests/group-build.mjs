@@ -45,6 +45,13 @@ try {
   await join(ben, code, 1);
   check(await until(async () => (await people(ana)) === 2 && (await people(ben)) === 2), 'both see two builders in the bar');
   check(await until(async () => (await ben.p.locator('.group-bar-name').innerText()).trim() === 'Studio'), "the guest's bar shows the room's name");
+  // the host's key, in short, is the same in both bars (people read it out to each other)
+  const key = (who) => who.p.getByTestId('group-bar-key').innerText().then((t) => t.trim());
+  check(await until(async () => /^([0-9A-F]{4} ){3}[0-9A-F]{4}$/.test(await key(ana)) && (await key(ana)) === (await key(ben))), 'host and guest bars show the same host key', `${await key(ana).catch(() => '')} / ${await key(ben).catch(() => '')}`);
+  await shot(ben, 'bar-light.png');
+  await ben.p.emulateMedia({ colorScheme: 'dark' });
+  await shot(ben, 'bar-dark.png');
+  await ben.p.emulateMedia({ colorScheme: 'light' });
 
   // ---- a box drawn in A shows in B
   const box = (await X(ana, { cmd: 'rect', from: [0, 0, 0], to: [2, 2, 0] })).face;

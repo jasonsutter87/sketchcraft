@@ -9,7 +9,7 @@ import { encodeUlidBytes } from "./code";
 export const PROTO = "partyparrot";
 export const PROTO_VERSION = 1;
 /** Sent in `hello`, so the server's logs say what is talking. */
-export const CLIENT_VERSION = "sketchcraft-group/1";
+export const CLIENT_VERSION = "sketchcraft-group/2";
 /** The server closes a socket that sends a frame bigger than this (4001); nothing we send or accept is bigger. */
 export const MAX_FRAME_BYTES = 64 * 1024;
 /** `from` of what the server itself says (welcome, presence). */
@@ -48,6 +48,8 @@ export const PALETTE = ["#3D8AFF", "#FF8A3D", "#2EB872", "#C04CDB", "#E84545", "
 /** The room's own messages: the `prop` of a nudge. */
 export const PROPS = ["req", "op", "snap", "need", "head", "deny"] as const;
 export type Prop = (typeof PROPS)[number];
+/** What only the host says, and signs (hostkey.ts): a guest drops any of these that is not signed by the host's key. */
+export const HOST_PROPS: readonly Prop[] = ["op", "snap", "head", "deny"];
 
 export type Cmd = Record<string, unknown>;
 export type Ulid = string;
@@ -74,6 +76,9 @@ export const newUlid = (random: (n: number) => Uint8Array = (n) => crypto.getRan
   return encodeUlidBytes(bytes);
 };
 
+/** A private value a session sends with its hello and keeps: a relay that supports it gives the seat back only to a hello that carries it. */
+export const newSecret = (random: (n: number) => Uint8Array = (n) => crypto.getRandomValues(new Uint8Array(n))): string => btoa(String.fromCharCode(...random(16))).replace(/=+$/, "");
+
 /** The hybrid logical clock (protocol §4): its counter moves on every message sent or received. */
 export class Clock {
   private lamport = 0;
@@ -91,8 +96,11 @@ export function envelope(clock: Clock, type: string, room: Ulid, from: Ulid, pay
   return { proto: PROTO, v: PROTO_VERSION, type, id: newUlid(), room, from, t: [lamport ?? clock.send(), new Date().toISOString()], payload };
 }
 
-/** A nudge carrying one of the room's messages: partyparrot relays it to everyone else in the room. */
-export const nudge = (clock: Clock, room: Ulid, from: Ulid, prop: Prop, value: unknown): Envelope => envelope(clock, "nudge", room, from, { object: room, prop, value });
+/**
+ * A nudge carrying one of the room's messages: partyparrot relays it to everyone else in the room. Its `object` is new
+ * every time, so there is nothing for a member to lock that would make the relay drop the room's messages.
+ */
+export const nudge = (clock: Clock, room: Ulid, from: Ulid, prop: Prop, value: unknown): Envelope => envelope(clock, "nudge", room, from, { object: newUlid(), prop, value });
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -176,7 +184,7 @@ export interface Answer {
 export type AppMsg =
   | { kind: "req"; rid: number; cmd: Cmd }
   | { kind: "op"; seq: number; cmds: Cmd[]; res: Answer[] }
-  | { kind: "snap"; to: Ulid; sid: string; i: number; n: number; data: string; seq: number; room: string }
+  | { kind: "snap"; to: Ulid; sid: string; i: number; n: number; data: string; seq: number; room: string; key: string }
   | { kind: "need"; why: string }
   | { kind: "head"; seq: number }
   | { kind: "deny"; to: Ulid; reason: string };
@@ -195,12 +203,20 @@ function parseAnswer(v: unknown): Answer | null {
   return a;
 }
 
+/** One of the room's messages with what it was signed over: `value` (all of it) and `sig` ("" when it has none). */
+export type SignedApp = AppMsg & { prop: Prop; value: Record<string, unknown>; sig: string };
+
 /** The room's own message in a nudge, checked field by field; null when it is not one of ours or does not fit. */
-export function parseApp(env: Envelope): AppMsg | null {
-  if (env.type !== "nudge" || env.payload.object !== env.room || typeof env.payload.prop !== "string") return null;
+export function parseApp(env: Envelope): SignedApp | null {
+  if (env.type !== "nudge" || typeof env.payload.object !== "string" || typeof env.payload.prop !== "string") return null;
   const value = env.payload.value;
   if (!isObj(value)) return null;
-  switch (env.payload.prop as Prop) {
+  const msg = parseBody(env.payload.prop as Prop, value);
+  return msg ? { ...msg, prop: env.payload.prop as Prop, value, sig: typeof value.sig === "string" ? value.sig : "" } : null;
+}
+
+function parseBody(prop: Prop, value: Record<string, unknown>): AppMsg | null {
+  switch (prop) {
     case "req": {
       const rid = int(value.rid, 0, 2 ** 31);
       const cmd = parseCmd(value.cmd);
@@ -223,7 +239,7 @@ export function parseApp(env: Envelope): AppMsg | null {
       const seq = int(value.seq, 0, MAX_SEQ);
       if (i == null || n == null || seq == null || i >= n || typeof value.to !== "string" || !ULID_RE.test(value.to)) return null;
       if (typeof value.sid !== "string" || !SID_RE.test(value.sid) || typeof value.data !== "string") return null;
-      return { kind: "snap", to: value.to, sid: value.sid, i, n, data: value.data, seq, room: cleanRoomName(value.room) };
+      return { kind: "snap", to: value.to, sid: value.sid, i, n, data: value.data, seq, room: cleanRoomName(value.room), key: typeof value.key === "string" ? value.key : "" };
     }
     case "need":
       return typeof value.why === "string" && WHY_RE.test(value.why) ? { kind: "need", why: value.why } : null;
@@ -258,7 +274,8 @@ export interface CursorState {
 
 const ids = (v: unknown): number[] | null => {
   if (!Array.isArray(v) || v.length > MAX_SELECTED) return null;
-  return v.every((x) => Number.isInteger(x) && x >= 0 && x < 2 ** 32) ? (v as number[]) : null;
+  // the same id twice is one id: each costs a scan of the model when it is drawn
+  return v.every((x) => Number.isInteger(x) && x >= 0 && x < 2 ** 32) ? [...new Set(v as number[])] : null;
 };
 const coord = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= MAX_COORD ? v : null);
 

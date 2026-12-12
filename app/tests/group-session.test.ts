@@ -5,13 +5,16 @@ import { Clock, MAX_ROOM_NAME, envelope, newUlid, nudge, type Cmd } from "../src
 import { decide } from "../src/group/filter";
 import { CHAT_BURST, CHAT_REFILL_MS, MAX_CHAT_CHARS } from "../src/group/chat";
 import { packSnapshot } from "../src/group/snapshot";
+import { makeHostKey, signedText } from "../src/group/hostkey";
+import { HEAD_MS, STALE_MS } from "../src/group/session";
 
 // ---- a small stand-in for partyparrot: rooms, welcome, presence, relay of nudges and cursors (not the sender), as its spec says ----
 class FakeServer {
   rooms = new Map<string, Map<string, { name: string; color: string; socket: FakeSocket }>>();
   /** a nudge for which this says true is dropped on the way (the server's silent rate limit) */
   drop: ((prop: string, from: string) => boolean) | null = null;
-  seen: { from: string; prop: string }[] = [];
+  hellos: { userId: string; secret?: string }[] = [];
+  seen: { from: string; prop: string; object: string }[] = [];
   /** what the server keeps of the room's chat, as partyparrot does (the last 100) */
   chat = new Map<string, { id: string; from: string; text: string; t: [number, string] }[]>();
   open(url: string): FakeSocket {
@@ -29,6 +32,7 @@ class FakeServer {
     this.rooms.set(s.room, room);
     if (m.type === "hello") {
       s.userId = m.payload.userId;
+      this.hellos.push(m.payload);
       const others = [...room.values()].map((u) => ({ userId: u.socket.userId, displayName: u.name, color: u.color, idle: false }));
       room.set(s.userId, { name: m.payload.displayName, color: m.payload.color, socket: s });
       this.send(s, "welcome", "0".repeat(26), { self: { userId: s.userId, displayName: m.payload.displayName, color: m.payload.color }, users: others, locks: [], chat: this.chat.get(s.room) ?? [] });
@@ -36,7 +40,7 @@ class FakeServer {
       return;
     }
     if (m.type === "bye") return this.leave(s);
-    if (m.type === "nudge") this.seen.push({ from: s.userId, prop: m.payload.prop });
+    if (m.type === "nudge") this.seen.push({ from: s.userId, prop: m.payload.prop, object: m.payload.object });
     if (m.type === "nudge" && this.drop?.(m.payload.prop, s.userId)) return;
     if (m.type === "chat") this.chat.set(s.room, [...(this.chat.get(s.room) ?? []), { id: m.id, from: s.userId, text: m.payload.text, t: m.t }].slice(-100));
     if (m.type === "nudge" || m.type === "cursor" || m.type === "chat") for (const [id, u] of room) if (id !== s.userId) this.send(u.socket, m.type, s.userId, m.payload);
@@ -319,7 +323,8 @@ describe("shared edits", () => {
   it("answers a guest whose command the host's engine refuses, and changes nothing", async () => {
     const { host, ana } = await start();
     const r = await answered(run(ana, { cmd: "boom" }));
-    expect(r).toMatchObject({ ok: false, error: "no such thing" });
+    // the engine's own words stay on the host's machine
+    expect(r).toMatchObject({ ok: false, error: "group.err.refused" });
     await time.step(500);
     expect(host.e.model).toEqual([]);
     expect(ana.e.model).toEqual([]);
@@ -673,5 +678,142 @@ describe("presence", () => {
     await time.step(100);
     expect(host.s.remotes().map((r) => r.person.name)).toEqual(["Ana"]);
     expect(host.s.remotes()[0].cursor).toBeNull();
+  });
+});
+
+describe("the host's key", () => {
+  const FINGERPRINT = /^[0-9A-F]{4}( [0-9A-F]{4}){3}$/;
+
+  /** a snapshot piece for everyone, as a host (or someone posing as one) with `key` would send it */
+  async function signedSnap(key: Awaited<ReturnType<typeof makeHostKey>> | null, model: unknown[], seq = 0, sign = true) {
+    const [data] = await packSnapshot(JSON.stringify(model));
+    const value: Record<string, unknown> = { to: "0".repeat(26), sid: "abcd1234", i: 0, n: 1, data, seq, room: "Fake", ...(key ? { key: key.pub } : {}) };
+    return key && sign ? { ...value, sig: await key.sign(signedText(roomId, "snap", value)) } : value;
+  }
+
+  it("shows the host and the guest the same short fingerprint", async () => {
+    const { host, ana } = await start();
+    expect(host.s.view().fingerprint).toMatch(FINGERPRINT);
+    expect(ana.s.view().fingerprint).toBe(host.s.view().fingerprint);
+  });
+
+  it("keeps one private value for the whole visit, and says it in every hello, so a relay can give the seat back to no one else", async () => {
+    const { host, ana } = await start();
+    const mine = server.hellos.filter((h) => h.userId === ana.s.selfId);
+    expect(mine).toHaveLength(1);
+    expect(mine[0].secret).toMatch(/^[A-Za-z0-9+/]{20,}$/);
+    expect(server.hellos.find((h) => h.userId === host.s.selfId)!.secret).not.toBe(mine[0].secret);
+  });
+
+  it("makes a new key for each room", async () => {
+    const a = member("Host", "host");
+    await Promise.all([a.s.connect(), time.step()]);
+    const fp = a.s.view().fingerprint;
+    a.s.leave();
+    server = new FakeServer();
+    const b = member("Host", "host");
+    await Promise.all([b.s.connect(), time.step()]);
+    expect(b.s.view().fingerprint).not.toBe(fp);
+  });
+
+  it("drops an op, a head and a model that the host did not sign, once it has the host's key", async () => {
+    const { host, ana } = await start();
+    await run(host, { cmd: "rect", at: 1 });
+    await time.until(() => ana.e.model.length === 1);
+    const mallory = await rawGuest();
+    const fake = await makeHostKey();
+    const own = await makeHostKey();
+    // unsigned, signed with its own key, and signed with a signature that was made for another message
+    mallory.send("op", { seq: 2, cmds: [{ cmd: "rect", at: 666 }], res: [] });
+    const withOwn = { seq: 2, cmds: [{ cmd: "rect", at: 667 }], res: [] };
+    mallory.send("op", { ...withOwn, sig: await own.sign(signedText(roomId, "op", withOwn)) });
+    const other = { seq: 2, cmds: [{ cmd: "rect", at: 1 }], res: [] };
+    mallory.send("op", { seq: 2, cmds: [{ cmd: "rect", at: 668 }], res: [], sig: await fake.sign(signedText(roomId, "op", other)) });
+    mallory.send("head", { seq: 99 });
+    mallory.send("snap", await signedSnap(own, [{ cmd: "evil" }], 5));
+    await time.step(600);
+    expect(ana.e.model).toEqual([{ cmd: "rect", at: 1 }]);
+    expect(ana.s.view().phase).toBe("live");
+    expect(ana.s.view().fingerprint).toBe(host.s.view().fingerprint);
+    // and what the host does say still gets through
+    await run(host, { cmd: "rect", at: 2 });
+    await time.until(() => ana.e.model.length === 2);
+  });
+
+  it("keeps the first key it was given: a second model with another key changes nothing, and tells the person", async () => {
+    const mallory = await rawGuest();
+    const ana = member("Ana", "guest");
+    await Promise.all([ana.s.connect(), time.step()]);
+    // the person first in the room is taken for the host until a model comes: its key is the one kept (people compare fingerprints)
+    const hers = await makeHostKey();
+    mallory.send("snap", await signedSnap(hers, [{ cmd: "mine" }]));
+    await time.until(() => ana.s.view().phase === "live");
+    expect(ana.s.view().fingerprint).toBe(hers.fingerprint);
+    const another = await makeHostKey();
+    mallory.send("snap", await signedSnap(another, [{ cmd: "other" }]));
+    await time.step(400);
+    expect(ana.s.view().fingerprint).toBe(hers.fingerprint);
+    expect(ana.e.model).toEqual([{ cmd: "mine" }]);
+    expect(ana.notes).toContain("group.err.hostKey");
+  });
+
+  it("gives up on a model with no key and tells the person to ask the host to update", async () => {
+    const mallory = await rawGuest();
+    const ana = member("Ana", "guest");
+    await Promise.all([ana.s.connect(), time.step()]);
+    mallory.send("snap", await signedSnap(null, []));
+    await time.step(400);
+    expect(ana.notes).toContain("group.err.oldHost");
+    expect(ana.s.view().phase).toBe("closed");
+    expect(ana.e.model).toEqual([]);
+  });
+
+  it("does not take a model signed with a key that does not match the one it carries", async () => {
+    const mallory = await rawGuest();
+    const ana = member("Ana", "guest");
+    await Promise.all([ana.s.connect(), time.step()]);
+    const a = await makeHostKey();
+    const b = await makeHostKey();
+    const value = (await signedSnap(a, [{ cmd: "x" }])) as Record<string, unknown>;
+    mallory.send("snap", { ...value, key: b.pub });
+    await time.step(400);
+    expect(ana.s.view().fingerprint).toBeNull();
+    expect(ana.e.model).toEqual([]);
+  });
+
+  it("carries the room's messages on objects nobody can lock", async () => {
+    const { host, ana } = await start();
+    await run(host, { cmd: "rect", at: 1 });
+    await answered(run(ana, { cmd: "rect", at: 2 }));
+    await time.until(() => ana.e.model.length === 2 && host.e.model.length === 2);
+    const objects = server.seen.map((m) => m.object);
+    expect(objects.length).toBeGreaterThan(3);
+    expect(objects).not.toContain(roomId);
+    expect(new Set(objects).size).toBe(objects.length);
+  });
+
+  it("says a guest's copy may be behind when a busy host goes quiet, and stops saying it when the host is heard", async () => {
+    const { host, ana } = await start();
+    await run(host, { cmd: "rect", at: 1 });
+    await time.until(() => ana.e.model.length === 1);
+    expect(ana.s.view().behind).toBe(false);
+    // the relay drops what the host says (a lock on the room, an overloaded server...)
+    server.drop = (_prop, from) => from === host.s.selfId;
+    await time.step(STALE_MS + 2 * HEAD_MS);
+    expect(ana.s.view().behind).toBe(true);
+    server.drop = null;
+    await time.until(() => !ana.s.view().behind);
+  });
+
+  it("does not say it of a guest whose host has had nothing to say", async () => {
+    const { ana } = await start();
+    await time.step(STALE_MS * 3);
+    expect(ana.s.view().behind).toBe(false);
+  });
+
+  it("does not send the host's engine's error text to a guest", async () => {
+    const { ana } = await start();
+    const r = await answered(run(ana, { cmd: "boom" }));
+    expect(JSON.stringify(r)).not.toContain("no such thing");
   });
 });

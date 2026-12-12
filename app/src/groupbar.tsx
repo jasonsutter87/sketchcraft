@@ -36,6 +36,11 @@ export function GroupBar({ room, onLeave, onSaveAs }: { room: GroupSession; onLe
       <span className="group-bar-code" title={t("group.code")} data-testid="group-bar-code">
         {view.code}
       </span>
+      {view.fingerprint && (
+        <span className="group-bar-key" title={`${t("group.bar.key")}: ${t("group.bar.keyHelp")}`} aria-label={`${t("group.bar.key")}: ${view.fingerprint}`} data-testid="group-bar-key">
+          {view.fingerprint}
+        </span>
+      )}
       <span className="group-people">
         {view.people.map((p) => (
           <span key={p.userId} className="group-avatar" style={{ "--peer": p.color } as CSSProperties} title={`${p.name}${p.host ? ` (${t("group.host")})` : ""}${p.you ? ` (${t("group.you")})` : ""}`} data-testid="group-person">
@@ -43,7 +48,7 @@ export function GroupBar({ room, onLeave, onSaveAs }: { room: GroupSession; onLe
           </span>
         ))}
       </span>
-      <span className="group-bar-note">{t(PHASE_KEY[view.phase])}</span>
+      <span className="group-bar-note" data-testid="group-bar-note">{view.behind ? t("group.bar.behind") : t(PHASE_KEY[view.phase])}</span>
       <button className="btn small" onClick={() => setChatOpen((o) => !o)} aria-pressed={chatOpen} data-testid="group-chat-toggle">
         {t("group.chat")}
         {unread > 0 && <span className="group-chat-badge" data-testid="group-chat-badge">{unread}</span>}

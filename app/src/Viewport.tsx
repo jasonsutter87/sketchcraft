@@ -50,6 +50,7 @@ import { autoTagColor, ACCENT, WARN_RED, BACKGROUNDS, hasSky, skyDome, tintSky }
 import { hexNumber, loadSelectionStyle, onSelectionStyle } from "./selectionstyle";
 import { splitLocked } from "./viewport/lockedsel";
 import { PresenceLayer } from "./viewport/presence";
+import { cappedSelection, remoteSelectionKey } from "./group/remotesel";
 import { closedPartOf, FACE_TOOLS } from "./viewport/closedpart";
 import { FrameWatch } from "./viewport/framewatch";
 import { FrameGovernor, LIVE_BASE_EXPOSURE, LIVE_PRESETS, effectiveQuality, exposureOf, liveFill, liveStyles, qualityOf, type LiveStats } from "./viewport/live";
@@ -207,6 +208,7 @@ export default function Viewport(props: Props) {
   const lastPointer = useRef({ x: 0, y: 0 });
   /** Build with friends: the other builders' pins and name tags (null until the view is up) */
   const presence = useRef<PresenceLayer | null>(null);
+  const remoteSelKey = useRef("");
   /** lights: the sky, where the sun sits around the model, and a sun-study angle */
   const rig = useRef<{ hemi: THREE.HemisphereLight | null; c: THREE.Vector3; r: number; sun: [number, number] | null }>({ hemi: null, c: new THREE.Vector3(), r: 20, sun: null });
   const [cageUi, setCageUi] = useState<CageUi | null>(null);
@@ -1657,8 +1659,14 @@ export default function Viewport(props: Props) {
 
   // Build with friends: the others' pins move with each update; their selections are part of the overlay
   useEffect(() => {
-    presence.current?.set(props.presence?.remotes ?? []);
-    drawOverlay();
+    const remotes = props.presence?.remotes ?? [];
+    presence.current?.set(remotes);
+    // a pointer that only moved leaves the overlay as it was
+    const key = remoteSelectionKey(remotes);
+    if (key !== remoteSelKey.current) {
+      remoteSelKey.current = key;
+      drawOverlay();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.presence?.remotes]);
 
@@ -2110,7 +2118,16 @@ export default function Viewport(props: Props) {
     if (i > 0) return chain[i - 1];
     return chain[chain.length - 1];
   }
+  // one drawing of the overlay asks for the same group's faces several times: they are worked out once per drawing
+  const faceMemo = useRef<Map<number, Set<number>> | null>(null);
   function groupFaces(g: number): Set<number> {
+    const known = faceMemo.current?.get(g);
+    if (known) return known;
+    const out = scanGroupFaces(g);
+    faceMemo.current?.set(g, out);
+    return out;
+  }
+  function scanGroupFaces(g: number): Set<number> {
     const tree = subtree(g);
     const s = sceneNow();
     const out = new Set(s.faces.filter((f) => f.group != null && tree.has(f.group)).map((f) => f.id));
@@ -2255,6 +2272,15 @@ export default function Viewport(props: Props) {
     if (!T || !s) return;
     T.overlay.children.forEach((c) => (c as THREE.Mesh).geometry?.dispose());
     T.overlay.clear();
+    faceMemo.current = new Map();
+    try {
+      drawOverlayContents(T, s);
+    } finally {
+      faceMemo.current = null;
+    }
+  }
+
+  function drawOverlayContents(T: NonNullable<typeof t.current>, s: NonNullable<typeof live.current.scene>) {
     const sel = selNow();
     const owners = ownersOf(sel);
     // the person's selection look (#513): a stronger tint, and edges drawn wide over the model's own line work
@@ -2264,7 +2290,7 @@ export default function Viewport(props: Props) {
     const { free, locked } = splitLocked(sel, s);
     for (const [part, color] of [[free, hexNumber(look.color)], [locked, WARN_RED]] as const) addSelection(T.overlay, part, color, look.tint, look.width);
     // Build with friends: what each other builder has selected, in their colour
-    for (const r of live.current.presence?.remotes ?? []) if (r.cursor?.sel) addSelection(T.overlay, r.cursor.sel, hexNumber(r.color), REMOTE_TINT, REMOTE_WIDTH);
+    for (const r of live.current.presence?.remotes ?? []) if (r.cursor?.sel) addSelection(T.overlay, cappedSelection(r.cursor.sel), hexNumber(r.color), REMOTE_TINT, REMOTE_WIDTH);
     // what a click would do, shown on what it would do it to
     const tool = live.current.tool;
     const h = st.current.hover;

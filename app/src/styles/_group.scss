@@ -56,6 +56,18 @@
   user-select: all;
 }
 
+// the host's key in short, to read out and compare
+.group-bar-key {
+  padding: 1px 8px;
+  border-radius: $radius-sm;
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+  font: $font-s ui-monospace, monospace;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  cursor: help;
+}
+
 .group-people {
   @include row(4px);
 }
