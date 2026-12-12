@@ -77,6 +77,12 @@ What changed in each SketchCraft release, newest first. The format follows
   the "could not be loaded" one and the Choose button works again, instead of the page staying stuck with a canvas behind it.
 - **The Warehouse reads its index with a size limit** (a file in a local folder or kept copy is read up to the limit,
   never whole first).
+- **Build with friends survives a dropped line (Refs #673).** A guest that is back on the line before the host asks for the
+  model again every few seconds until it arrives (it used to ask once and give up 20 seconds later). A line that drops, or a
+  relay that restarts, is retried with growing waits for a minute (it used to give up after a few seconds), and the host
+  hands the room's model to everyone who comes back. If the host's own line drops, guests wait up to 30 seconds for the same
+  host (the one whose key they hold) instead of leaving, then take its model again; a host that leaves on purpose still ends
+  the room at once.
 - **SketchUp files open with their hidden faces, edges and placements still hidden (#629).** The reader had read a
   placement's hidden flag in the 2021+ format only: a hidden face was left out of the model altogether (and its edges
   then showed as loose lines), a hidden edge showed as a plain line, and a classic (SketchUp 6 to 2020) file showed

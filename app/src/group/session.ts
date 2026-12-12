@@ -118,9 +118,19 @@ export const MAX_RESYNCS = 5;
 export const RESYNC_WINDOW_MS = 60_000;
 /** partyparrot's close code for a room at its size cap (the free relay is set to MAX_BUILDERS). */
 export const CLOSE_ROOM_FULL = 4001;
+/** the wait before each new try to get back into the room; the last one repeats until RECONNECT_GIVE_UP_MS */
 export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000];
+/** a copy that cannot get back into the room for this long since the line dropped leaves it (a relay that restarts takes seconds) */
+export const RECONNECT_GIVE_UP_MS = 60_000;
+/** a guest whose host has gone waits this long for the same host (the one holding the pinned key) to come back before it says the host left */
+export const HOST_RETURN_GRACE_MS = 30_000;
+/** while a guest waits for the model it asks again after each of these (the last repeats): the host may not be back on the line yet */
+export const NEED_RESEND_MS = [1000, 2000, 4000];
 
 const ALL = SERVER_SENTINEL;
+
+/** the `i`th wait of a schedule whose last wait repeats */
+const backoff = (waits: readonly number[], i: number): number => waits[Math.min(i, waits.length - 1)];
 
 /** What the engine said, trimmed to what goes back to a guest (small, plain). */
 export function smallReply(r: ReplyLike): Record<string, unknown> | undefined {
@@ -147,6 +157,9 @@ export class GroupSession {
   private left = false;
   private running = false;
   private tries = 0;
+  /** when this line dropped (null while it is up), and whether a new try is waiting or under way */
+  private droppedAt: number | null = null;
+  private retrying = false;
   private stops: (() => void)[] = [];
   private view_: RoomView;
   private viewers = new Set<(v: RoomView) => void>();
@@ -186,6 +199,12 @@ export class GroupSession {
   private needOpen = false;
   private asked: number[] = [];
   private loadWatch: (() => void) | null = null;
+  /** the wait for the next repeat of `need`, what it says, and whether any of the model has come yet */
+  private stopAsk: (() => void) | null = null;
+  private askWhy = "join";
+  private heardPiece = false;
+  /** the host's line has gone: how long the guest still waits for it */
+  private stopHostWait: (() => void) | null = null;
   private applied = 0;
 
   constructor(o: SessionOptions, private readonly deps: Deps) {
@@ -303,11 +322,14 @@ export class GroupSession {
       return bad("unreachable");
     }
     this.socket = socket;
+    // a try that gets no answer is a failed try (a connection that hangs would otherwise hold the room for ever)
+    const stopAnswerWait = resuming ? this.deps.timers.after(() => !welcomed && this.socket === socket && bad("unreachable"), CONNECT_TIMEOUT_MS) : () => {};
     socket.onopen = () => this.sendRaw(envelope(this.clock, "hello", this.roomId, this.me.userId, { userId: this.me.userId, displayName: this.me.name, color: this.me.color, clientVersion: CLIENT_VERSION, secret: this.secret }, 0));
     socket.onerror = () => {};
     socket.onclose = (ev) => {
       if (this.socket !== socket) return;
       this.socket = null;
+      stopAnswerWait();
       if (!welcomed) return bad(ev?.code === CLOSE_ROOM_FULL ? "full" : "unreachable");
       if (!this.left) this.dropped();
     };
@@ -321,7 +343,9 @@ export class GroupSession {
         const verdict = this.welcome(env.payload, resuming);
         if (verdict) return bad(verdict);
         welcomed = true;
+        stopAnswerWait();
         this.tries = 0;
+        this.droppedAt = null;
         good();
         return;
       }
@@ -368,28 +392,35 @@ export class GroupSession {
       this.publish();
       this.publishRemotes();
       this.seqr.reset();
+      this.stopHostWait?.();
+      this.stopHostWait = null;
       this.need(resuming ? "rejoin" : "join", true);
     }
     return null;
   }
 
+  /** The line is gone: try again after a growing wait until it is back or RECONNECT_GIVE_UP_MS has passed. One try at a time, however many ways it reports failing. */
   private dropped(): void {
-    if (this.phase === "closed" || this.phase === "host-left") return;
+    if (this.phase === "closed" || this.phase === "host-left" || this.retrying || this.left) return;
+    this.shutSocket();
     this.setPhase("reconnecting");
-    const delay = RECONNECT_DELAYS_MS[this.tries++];
-    if (delay == null) return this.end("closed");
+    const now = this.deps.now();
+    this.droppedAt ??= now;
+    if (now - this.droppedAt >= RECONNECT_GIVE_UP_MS) return this.end("closed");
+    this.retrying = true;
     this.stops.push(
       this.deps.timers.after(() => {
         if (this.left) return;
-        this.attach(
-          () => this.dropped(),
-          () => {
-            this.setPhase(this.role === "host" ? "live" : "loading");
-            this.publishRemotes();
-          },
-          true,
-        );
-      }, delay),
+        const failed = () => ((this.retrying = false), this.dropped());
+        this.tries++;
+        this.attach(failed, () => {
+          this.retrying = false;
+          this.setPhase(this.role === "host" ? "live" : "loading");
+          this.publishRemotes();
+          // the host's copy is the room's truth: whoever kept editing on a lost line gets it whole
+          if (this.role === "host" && this.people.length > 1) this.shareWhole();
+        }, true);
+      }, backoff(RECONNECT_DELAYS_MS, this.tries)),
     );
   }
 
@@ -398,14 +429,23 @@ export class GroupSession {
   leave(): void {
     if (this.left) return;
     this.left = true;
-    this.sendRaw(envelope(this.clock, "bye", this.roomId, this.me.userId, { reason: "user-quit" }));
-    this.end("closed");
+    const goodbye = () => (this.sendRaw(envelope(this.clock, "bye", this.roomId, this.me.userId, { reason: "user-quit" })), this.end("closed"));
+    const key = this.hostKey;
+    if (!key || !this.socket) return goodbye();
+    // the host says it is over before it goes, signed: a guest otherwise waits a while for a host that may only have lost its line
+    const value = {};
+    key.sign(signedText(this.roomId, "end", value)).then(
+      (sig) => (this.sendRaw(nudge(this.clock, this.roomId, this.me.userId, "end", { ...value, sig })), goodbye()),
+      goodbye,
+    );
   }
 
   private end(phase: "closed" | "host-left"): void {
     this.left = this.left || phase === "closed";
     for (const stop of this.stops.splice(0)) stop();
     this.loadWatch?.();
+    this.stopAsk?.();
+    this.stopHostWait?.();
     this.cursorWait?.();
     this.out.clear();
     this.shutSocket();
@@ -510,12 +550,13 @@ export class GroupSession {
       this.cursors.delete(p.userId);
       this.queued.delete(p.userId);
       this.chatLimit.forget(p.userId);
-      if (was?.host) return this.end("host-left");
+      if (was?.host) return this.role === "guest" && this.pinned ? this.waitForHost() : this.end("host-left");
       if (was) this.deps.notify("group.left", false, { name: was.name });
       this.publish();
       return this.publishRemotes();
     }
     const known = this.people.find((x) => x.userId === p.userId);
+    if (payload.joined === true && p.userId === this.hostId) this.hostBack();
     if (known) {
       known.name = p.name;
       known.color = p.color;
@@ -526,6 +567,29 @@ export class GroupSession {
     }
     this.publish();
     this.publishRemotes();
+  }
+
+  /** (guest) The host's line has gone. It may come back: wait for the one that holds the pinned key (only its signature is taken), then ask it for the model again. */
+  private waitForHost(): void {
+    this.stopAsk?.();
+    this.loadWatch?.();
+    this.loadWatch = null;
+    this.stopHostWait?.();
+    this.setPhase("reconnecting");
+    this.stopHostWait = this.deps.timers.after(() => ((this.stopHostWait = null), this.end("host-left")), HOST_RETURN_GRACE_MS);
+    this.publishRemotes();
+  }
+
+  /** (guest) The host is on the line again (or never answered because it was not yet): ask for the model now, and then as before. */
+  private hostBack(): void {
+    if (this.role !== "guest") return;
+    if (this.stopHostWait) {
+      this.stopHostWait();
+      this.stopHostWait = null;
+      this.need("rejoin", true);
+    } else if (this.needOpen && !this.heardPiece && this.phase === "loading") {
+      this.askAgain(this.askWhy, 0, true);
+    }
   }
 
   /** May this person ask the host for things: one of the first six in the room. */
@@ -600,6 +664,8 @@ export class GroupSession {
       case "head":
         if (this.phase === "live" && this.seqr.behind(m.seq)) this.need("behind");
         return;
+      case "end":
+        return this.end("host-left");
       case "deny":
         if (m.to === this.me.userId) {
           this.deps.notify("group.err.full", true);
@@ -721,15 +787,27 @@ export class GroupSession {
       return this.end("closed");
     }
     this.needOpen = true;
+    this.heardPiece = false;
     this.seqr.reset();
     this.progress = 0;
     this.setPhase("loading");
-    this.queue("need", { why });
+    this.askAgain(why, 0, true);
     this.loadWatch?.();
     this.loadWatch = this.deps.timers.after(() => {
       this.deps.notify("group.err.silent", true);
       this.end("closed");
     }, LOAD_SILENCE_MS);
+  }
+
+  /** (guest) Ask for the model (now if `now`), and again after a growing wait until some of it comes: an ask sent before the host is back on the line reaches no one. */
+  private askAgain(why: string, i: number, now = false): void {
+    this.stopAsk?.();
+    this.askWhy = why;
+    if (now) this.queue("need", { why });
+    this.stopAsk = this.deps.timers.after(() => {
+      this.stopAsk = null;
+      if (this.needOpen && !this.heardPiece && this.phase === "loading") this.askAgain(why, i + 1, true);
+    }, backoff(NEED_RESEND_MS, i));
   }
 
   private async piece(m: { sid: string; i: number; n: number; data: string; seq: number }): Promise<void> {
@@ -740,6 +818,9 @@ export class GroupSession {
       return this.need("decode");
     }
     this.progress = this.pieces.progress;
+    this.heardPiece = true;
+    this.stopAsk?.();
+    this.stopAsk = null;
     this.loadWatch?.();
     this.loadWatch = this.deps.timers.after(() => (this.deps.notify("group.err.silent", true), this.end("closed")), LOAD_SILENCE_MS);
     if (!whole) return this.publish();

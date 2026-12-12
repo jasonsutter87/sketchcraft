@@ -6,7 +6,7 @@ import { decide } from "../src/group/filter";
 import { CHAT_BURST, CHAT_REFILL_MS, MAX_CHAT_CHARS } from "../src/group/chat";
 import { packSnapshot } from "../src/group/snapshot";
 import { makeHostKey, signedText } from "../src/group/hostkey";
-import { HEAD_MS, STALE_MS } from "../src/group/session";
+import { HEAD_MS, HOST_RETURN_GRACE_MS, RECONNECT_GIVE_UP_MS, STALE_MS } from "../src/group/session";
 
 // ---- a small stand-in for partyparrot: rooms, welcome, presence, relay of nudges and cursors (not the sender), as its spec says ----
 class FakeServer {
@@ -17,12 +17,23 @@ class FakeServer {
   seen: { from: string; prop: string; object: string }[] = [];
   /** what the server keeps of the room's chat, as partyparrot does (the last 100) */
   chat = new Map<string, { id: string; from: string; text: string; t: [number, string] }[]>();
+  /** the server is not there: every new connection is refused */
+  down = false;
+  /** people whose line is dead but whom the server still lists (its few seconds of grace): what is sent to them goes nowhere */
+  mute = new Set<string>();
   open(url: string): FakeSocket {
     const s = new FakeSocket(this, url.split("/p/")[1]);
-    queueMicrotask(() => s.onopen?.());
+    queueMicrotask(() => (this.down ? s.onclose?.({ code: 1006 }) : s.onopen?.()));
     return s;
   }
+  /** the server restarts: every line is cut and every room forgotten */
+  restart(): FakeSocket[] {
+    const lines = [...this.rooms.values()].flatMap((room) => [...room.values()].map((u) => u.socket));
+    this.rooms.clear();
+    return lines;
+  }
   send(to: FakeSocket, type: string, from: string, payload: object) {
+    if (this.mute.has(to.userId)) return;
     const env = { proto: "partyparrot", v: 1, type, id: newUlid(), room: to.room, from, t: [1, new Date().toISOString()], payload };
     queueMicrotask(() => to.onmessage?.({ data: JSON.stringify(env) }));
   }
@@ -516,8 +527,122 @@ describe("who may say what", () => {
     // the first one in the room is now Mallory: a model from her must not be taken
     const pieces = await packSnapshot(JSON.stringify([{ cmd: "rect", at: 666 }]));
     pieces.forEach((data, i) => mallory.send("snap", { to: sentinel, sid: "evil0000", i, n: pieces.length, data, seq: 0, room: "x" }));
-    await time.until(() => ana.s.view().phase === "closed");
+    await time.until(() => ana.s.view().phase === "closed", RECONNECT_GIVE_UP_MS + 10_000);
     expect(ana.e.model).toEqual([{ cmd: "rect", at: 1 }]);
+  }, 60_000);
+});
+
+describe("a line that drops", () => {
+  /** every line in the room is cut at once, as a relay hiccup or a router restart does */
+  const cutAll = (...members: Member[]) => {
+    const lines = members.map((m) => server.rooms.get(roomId)!.get(m.s.selfId)!.socket);
+    server.rooms.clear();
+    for (const l of lines) l.onclose?.({ code: 1006 });
+  };
+
+  it("asks for the model again when the host was not back on the line yet, instead of closing for good", async () => {
+    const { host, ana } = await start();
+    await run(host, { cmd: "rect", at: 1 });
+    await time.until(() => ana.e.model.length === 1);
+    // the guest is back first: the server still lists the host, but what it sends the host goes nowhere
+    server.mute.add(host.s.selfId);
+    const asks = () => server.seen.filter((x) => x.from === ana.s.selfId && x.prop === "need").length;
+    const before = asks();
+    const line = server.rooms.get(roomId)!.get(ana.s.selfId)!.socket;
+    line.onclose?.({ code: 1006 });
+    await time.until(() => asks() >= before + 3, 15_000);
+    server.mute.delete(host.s.selfId);
+    await run(host, { cmd: "rect", at: 2 });
+    await time.until(() => ana.s.view().phase === "live" && ana.e.model.length === 2);
+    expect(ana.e.model).toEqual(host.e.model);
+  });
+
+  it("asks again when the host's line comes back, without waiting for the next repeat", async () => {
+    const { host, ana } = await start();
+    server.mute.add(host.s.selfId);
+    const line = server.rooms.get(roomId)!.get(ana.s.selfId)!.socket;
+    line.onclose?.({ code: 1006 });
+    await time.until(() => ana.s.view().phase === "loading");
+    const asked = server.seen.filter((x) => x.prop === "need").length;
+    server.mute.delete(host.s.selfId);
+    server.send(server.rooms.get(roomId)!.get(ana.s.selfId)!.socket, "presence", "0".repeat(26), { userId: host.s.selfId, displayName: "Host", color: "#3D8AFF", idle: false, joined: true });
+    await time.step(100);
+    expect(server.seen.filter((x) => x.prop === "need").length).toBeGreaterThan(asked);
+  });
+
+  it("keeps trying for a server that is away for twenty seconds, then puts the room back with the same host", async () => {
+    const { host, ana } = await start();
+    await run(host, { cmd: "rect", at: 1 });
+    await time.until(() => ana.e.model.length === 1);
+    const fingerprint = ana.s.view().fingerprint;
+    server.down = true;
+    for (const line of server.restart()) line.onclose?.({ code: 1006 });
+    await time.step(20_000);
+    expect(host.s.view().phase).toBe("reconnecting");
+    expect(ana.s.view().phase).toBe("reconnecting");
+    server.down = false;
+    await time.until(() => host.s.view().phase === "live" && ana.s.view().phase === "live");
+    await run(host, { cmd: "rect", at: 2 });
+    await time.until(() => ana.e.model.length === 2);
+    expect(ana.e.model).toEqual(host.e.model);
+    expect(ana.s.view().fingerprint).toBe(fingerprint);
+    expect(ana.notes).not.toContain("group.err.silent");
+  });
+
+  it("counts each try once, so the waits are the ones written (1, 2, 4, 8, 8 seconds)", async () => {
+    const { ana } = await start();
+    server.down = true;
+    const opened: number[] = [];
+    const open = server.open.bind(server);
+    server.open = (url) => (opened.push(time.now), open(url));
+    cutAll(ana);
+    await time.step(30_000);
+    const gaps = opened.slice(1).map((t, i) => t - opened[i]);
+    expect(gaps.slice(0, 4)).toEqual([2000, 4000, 8000, 8000].map((g) => expect.closeTo(g, -3)));
+    expect(opened.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it("gives up after a minute of no server", async () => {
+    const { host, ana } = await start();
+    server.down = true;
+    for (const line of server.restart()) line.onclose?.({ code: 1006 });
+    await time.until(() => host.s.view().phase === "closed" && ana.s.view().phase === "closed", RECONNECT_GIVE_UP_MS + 15_000);
+  }, 60_000);
+
+  it("waits for a host whose line was cut, and takes it back when it returns: the copies end up the same", async () => {
+    const { host, ana } = await start();
+    await run(host, { cmd: "rect", at: 1 });
+    await time.until(() => ana.e.model.length === 1);
+    const line = server.rooms.get(roomId)!.get(host.s.selfId)!.socket;
+    server.leave(line);
+    server.down = true;
+    line.onclose?.({ code: 1006 });
+    await time.step(8000);
+    expect(ana.s.view().phase).toBe("reconnecting");
+    server.down = false;
+    // what the host did while it was away is only in its copy
+    host.e.model.push({ cmd: "rect", at: 2 });
+    await time.until(() => host.s.view().phase === "live" && ana.s.view().phase === "live");
+    await time.until(() => ana.e.model.length === 2);
+    expect(ana.e.model).toEqual(host.e.model);
+  });
+
+  it("says the host left when it does not come back within the wait", async () => {
+    const { host, ana } = await start();
+    server.down = true;
+    const line = server.rooms.get(roomId)!.get(host.s.selfId)!.socket;
+    server.leave(line);
+    line.onclose?.({ code: 1006 });
+    await time.step(HOST_RETURN_GRACE_MS - 1000);
+    expect(ana.s.view().phase).toBe("reconnecting");
+    await time.until(() => ana.s.view().phase === "host-left", 5000);
+    expect(ana.e.model).toEqual(host.e.model);
+  });
+
+  it("does not wait when the host says it is leaving", async () => {
+    const { host, ana } = await start();
+    host.s.leave();
+    await time.until(() => ana.s.view().phase === "host-left", 1000);
   });
 });
 
