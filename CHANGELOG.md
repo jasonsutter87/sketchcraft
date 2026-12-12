@@ -6,6 +6,8 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.19] - 2026-12-12
+
 ### Added
 - **Ring / Torus tool (#358).** On the Draw menu and the tool bar, next to Circle and Polygon: click the center (on the
   ground or on a face), then set the ring's radius, then the tube's, and you get a closed, solid ring in its own group,
@@ -29,10 +31,11 @@ What changed in each SketchCraft release, newest first. The format follows
   The shell always shows whose model it is, never lets the model rename the tab or add a link, fetches data only (no
   script), refuses non-https, loopback, private-network and other special hosts, and caps size and time. The folder
   export is unchanged and still opens offline. CORS notes for GitHub, S3 and R2: `docs/dev/online-viewer.md`.
-- **File > Build with friends… (step 1 of #673).** Build one model together, live, through a partyparrot server you run
-  (<https://github.com/jasonsutter87/partyparrot>: `bun run src/server.ts`, or its Docker image; set
-  `PARTYPARROT_MAX_USERS_PER_ROOM=6`). **Create a room** and share its six-letter code, or **join** with a code and a name;
-  the server address (default `ws://localhost:8787`), your name and your colour are remembered. Up to 6 builders. A bar shows
+- **File > Build with friends… (step 1 of #673).** Build one model together, live, through SketchCraft's free relay
+  (`wss://partyparrot.jasonsutter87.workers.dev`, the default: no setup; over its daily quota it turns connections away and
+  never bills) or a partyparrot server you run (<https://github.com/jasonsutter87/partyparrot>, see
+  `docs/dev/group-build-server.md`). **Create a room** and share its eight-character code, or **join** with a code and a name;
+  the server address, your name and your colour are remembered (a saved `ws://localhost:8787` moves to the relay once). Up to 6 builders. A bar shows
   who is here, the code and the connection; each builder's pointer is a coloured pin with their name and their selection is
   outlined in their colour. The host's model is the truth: a guest's change goes to the host, which runs it under the plugin
   command policy (modeling only: never files, plugins or Undo) and sends it to everyone, in order; a copy that falls behind
@@ -40,10 +43,28 @@ What changed in each SketchCraft release, newest first. The format follows
   offered Save as…. Desktop app and dev builds only; the browser build is unchanged.
   Undo and Redo belong to the host (a guest's are refused with a note, and the host's send everyone the whole model, so no
   copy can differ). Opening a group is shared too, so everyone is in the group the last person opened (locks come in step 2).
-  The room code is the only gate and nothing is encrypted: use `wss://` across the internet. The desktop app's page policy now
-  allows `ws:`/`wss:` connections for this (a plugin's worker still has no network).
+  The room code is the only gate. A remote server must be `wss://` (plain `ws://` only for `localhost` and `127.0.0.1`), and
+  the desktop app's page policy allows exactly those (a plugin's worker still has no network). A full room says so.
+- **Room chat in Build with friends (Refs #685).** A chat panel on the group bar: text only, 300 characters, rate-limited,
+  and a late joiner sees the room's history. For developers, `tools/group/peer.ts` is a headless guest (the app's own
+  session and the browser engine) with a local control API, the first step to an AI that builds alongside you as a guest; its
+  changes go to the host like anyone's. Translated into all 16 languages.
+- **The Warehouse's first 141 models (#688).** 14 packs (street, bathroom, living room, kitchen, bedroom, backyard, office,
+  decor, shop furniture, cabinet boxes, joinery samples, jigs, doors and windows, stairs and railings), CC0, at
+  trysketchcraft.com/warehouse/, each with a 3D preview in the online viewer (`#src=…&embed=1` is a small framed mode).
+- **File > Export > 2D DXF (current view) (Refs #671).** The view as a flat drawing for LibreCAD, CADcraft or AutoCAD, as
+  SketchUp's Export 2D graphic does: model millimetres, visible lines on layer 0 and, with hidden lines on, dashed ones on a
+  HIDDEN layer. A perspective view is saved as a parallel one (the toast says so). Works on every platform, Android too.
+- **Follow system appearance (Refs #656).** A Follow system box at the top of Themes: Classic when the system is light,
+  Midnight when it is dark, switching live. On by default for new installs only; picking a theme turns it off.
+- **Mac: the menus are in the system menu bar (Refs #655),** in every layout, with the usual app menu (About, Settings,
+  Services, Hide, Quit), Window and Help. Shortcuts stay the app's own, so rebinding keeps working. Settings can bring the
+  in-window menu bar back.
 
 ### Fixed
+- **Sheet DXFs write each edge as one LINE (Refs #671)** instead of the hidden-line pass's short pieces.
+- **The townhouse sample's Bed 2 door is clear of the bath wall (Refs #658).**
+- **A guest's Build with friends bar shows the room's name.**
 - **SketchUp files open with their hidden faces, edges and placements still hidden (#629).** The reader had read a
   placement's hidden flag in the 2021+ format only: a hidden face was left out of the model altogether (and its edges
   then showed as loose lines), a hidden edge showed as a plain line, and a classic (SketchUp 6 to 2020) file showed
@@ -72,6 +93,9 @@ What changed in each SketchCraft release, newest first. The format follows
   gets its floor back too. Walls the Wall tool made were already rebuilt this way in 0.3.18; walls edited by hand since are
   now filled the same way instead of keeping the hole. If a hole can't be filled cleanly it stays as it was, and the move or
   delete says `holes_left`.
+
+### Security
+- **Hardening for 0.3.19.**
 
 ## [0.3.18] - 2026-12-10
 
@@ -1981,7 +2005,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.18...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.19...HEAD
+[0.3.19]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.18...v0.3.19
 [0.3.18]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.17...v0.3.18
 [0.3.17]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.16...v0.3.17
 [0.3.16]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.15...v0.3.16
