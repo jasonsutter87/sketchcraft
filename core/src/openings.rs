@@ -272,6 +272,59 @@ fn cut_into(m: &mut Model, def: &Model, transform: DMat4, host: Id) -> Result<us
 }
 
 
+/// How far from the outlines a face may reach to still be among the faces `Scope` offers: a hole's other side is up to `BEHIND.1`
+/// behind it, and a back may float `FLAT_TOL` off the face.
+const SCOPE_MARGIN: f64 = BEHIND.1 + 2.0 * FLAT_TOL;
+
+/// The id the next thing made will have (`next_id` is the last one handed out).
+fn first_new_id(m: &Model) -> Id {
+    m.next_id.saturating_add(1)
+}
+
+/// The faces that finding, filling and cutting openings look at, so that a command moving or deleting many of them
+/// doesn't go over the whole model for each one: those that reach the outlines' box when the scope is made (the box
+/// of every outline, and `SCOPE_MARGIN` round it), and the faces made since (their ids are higher than any then).
+pub(crate) struct Scope {
+    near: Vec<Id>,
+    since: Id,
+}
+
+impl Scope {
+    pub(crate) fn around<'a>(m: &Model, outlines: impl IntoIterator<Item = &'a Vec<DVec3>>) -> Self {
+        let (lo, hi) = outlines.into_iter().flatten().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        let (lo, hi) = (lo - DVec3::splat(SCOPE_MARGIN), hi + DVec3::splat(SCOPE_MARGIN));
+        let reaches = |f: &Face| {
+            let (flo, fhi) = f.outer.iter().map(|&v| m.p(v)).fold((DVec3::MAX, DVec3::MIN), |(l, h), p| (l.min(p), h.max(p)));
+            flo.cmple(hi).all() && fhi.cmpge(lo).all()
+        };
+        let near = m.faces.iter().filter(|(_, f)| { crate::deadline::poll(); reaches(f) }).map(|(&id, _)| id).collect();
+        Scope { near, since: first_new_id(m) }
+    }
+
+    /// The faces in scope, by id.
+    pub(crate) fn faces<'a>(&'a self, m: &'a Model) -> impl Iterator<Item = (Id, &'a Face)> + 'a {
+        self.near.iter().filter_map(|&id| m.faces.get(&id).map(|f| (id, f))).chain(m.faces.range(self.since..).map(|(&id, f)| (id, f)))
+    }
+
+    /// The faces in scope as they are now, to put back if what follows can't be finished (see `Undo`).
+    pub(crate) fn undo_point(&self, m: &Model) -> Undo {
+        Undo { saved: self.faces(m).map(|(id, f)| (id, f.clone())).collect(), since: first_new_id(m) }
+    }
+}
+
+/// The faces in scope at a moment: `restore` puts them back and drops the faces made since.
+pub(crate) struct Undo {
+    saved: Vec<(Id, Face)>,
+    since: Id,
+}
+
+impl Undo {
+    pub(crate) fn restore(self, m: &mut Model) {
+        m.faces.split_off(&self.since);
+        m.faces.extend(self.saved);
+    }
+}
+
 /// The faces round a hole that a component cut: the face it was cut in, its corners in the outline's order, and (in
 /// a thick wall) the face behind with its corners.
 pub(crate) struct Hole {
@@ -297,31 +350,32 @@ fn corners_on(m: &Model, f: &Face, outline: &[DVec3], n: DVec3) -> Option<Vec<Id
 
 /// The hole a component with this back outline (world points) cut, found by the corners it left in the faces round
 /// it. None when nothing is cut there: the outline floats over solid wall, or the wall is gone.
-pub(crate) fn find_hole(m: &Model, outline: &[DVec3]) -> Option<Hole> {
+pub(crate) fn find_hole(m: &Model, scope: &Scope, outline: &[DVec3]) -> Option<Hole> {
     let n = geom::newell(outline).normalize_or_zero();
     if n == DVec3::ZERO {
         return None;
     }
     let w = n.dot(outline[0]);
-    let (front, ring) = m
-        .faces
-        .iter()
-        .filter(|(&id, f)| f.outer.len() >= 3 && m.normal(id).dot(n).abs() > 1.0 - 1e-6 && (n.dot(m.p(f.outer[0])) - w).abs() <= FLAT_TOL)
-        .find_map(|(&id, f)| corners_on(m, f, outline, n).map(|ring| (id, ring)))?;
+    // the cheap tests (how far off the plane) before the dear one (the face's normal)
+    let (front, ring) = scope
+        .faces(m)
+        .filter(|(id, f)| f.outer.len() >= 3 && (n.dot(m.p(f.outer[0])) - w).abs() <= FLAT_TOL && m.normal(*id).dot(n).abs() > 1.0 - 1e-6)
+        .find_map(|(id, f)| corners_on(m, f, outline, n).map(|ring| (id, ring)))?;
     let (nf, group) = (m.normal(front), m.faces[&front].group);
     let wf = nf.dot(m.p(ring[0]));
-    let back = m
-        .faces
-        .iter()
-        .filter(|(&id, f)| f.group == group && f.outer.len() >= 3 && m.normal(id).dot(nf) < -1.0 + 1e-6 && (BEHIND.0..=BEHIND.1).contains(&(wf - nf.dot(m.p(f.outer[0])))))
-        .find_map(|(&id, f)| corners_on(m, f, outline, nf).map(|ring| (id, ring)));
+    let back = scope
+        .faces(m)
+        .filter(|(id, f)| f.group == group && f.outer.len() >= 3 && (BEHIND.0..=BEHIND.1).contains(&(wf - nf.dot(m.p(f.outer[0])))) && m.normal(*id).dot(nf) < -1.0 + 1e-6)
+        .find_map(|(id, f)| corners_on(m, f, outline, nf).map(|ring| (id, ring)));
     Some(Hole { front, ring, back })
 }
 
 /// Close a hole: its reveals go, and the faces it was cut from are made whole again, each face's piece joined to the
-/// face round it (a doorway's foot too, which the cut took out of the wall's bottom). The corners and lines of the
-/// outline that nothing uses any more go with them.
-pub(crate) fn fill(m: &mut Model, hole: &Hole) -> Result<()> {
+/// face round it (a doorway's foot too, which the cut took out of the wall's bottom). Returns the sides of the outline's
+/// lines, for `drop_spent` to remove, with the corners, once nothing uses them: that is left to the caller, so that
+/// filling many holes goes over the model's lines and corners once, not once each. A hole that can't be filled leaves
+/// only its faces changed (`Scope::undo_point` puts them back).
+pub(crate) fn fill(m: &mut Model, scope: &Scope, hole: &Hole) -> Result<BTreeSet<(Id, Id)>> {
     let Hole { front, ring, back } = hole;
     let sides = |ring: &[Id]| -> Vec<(Id, Id)> { pairs(ring).collect() };
     let mut feet: Vec<[Id; 4]> = Vec::new();
@@ -332,14 +386,14 @@ pub(crate) fn fill(m: &mut Model, hole: &Hole) -> Result<()> {
         for i in 0..n {
             let j = (i + 1) % n;
             keys.insert((ring[i].min(behind[i]), ring[i].max(behind[i])));
-            let want: BTreeSet<Id> = [ring[i], ring[j], behind[j], behind[i]].into();
-            let reveal = m.faces.iter().find(|(_, f)| f.holes.is_empty() && f.outer.len() == 4 && f.outer.iter().copied().collect::<BTreeSet<Id>>() == want).map(|(&id, _)| id);
+            let want = [ring[i], ring[j], behind[j], behind[i]];
+            let reveal = scope.faces(m).find(|(_, f)| f.holes.is_empty() && f.outer.len() == 4 && same_corners(&f.outer, &want)).map(|(id, _)| id);
             match reveal {
                 Some(id) => {
                     m.faces.remove(&id);
                 }
                 // no reveal along the wall's own edge (a doorway's foot): the face it was cut out of is missing a piece
-                None => feet.push([ring[i], ring[j], behind[j], behind[i]]),
+                None => feet.push(want),
             }
         }
     }
@@ -348,7 +402,7 @@ pub(crate) fn fill(m: &mut Model, hole: &Hole) -> Result<()> {
         patch(m, *face, behind)?;
     }
     for quad in feet {
-        let across = |m: &Model, (a, b): (Id, Id), not: Option<Id>| m.faces.iter().find(|(&id, f)| Some(id) != not && f.uses_edge(a, b)).map(|(&id, _)| id);
+        let across = |m: &Model, (a, b): (Id, Id), not: Option<Id>| scope.faces(m).find(|(id, f)| Some(*id) != not && f.uses_edge(a, b)).map(|(id, _)| id);
         let like = across(m, (quad[0], quad[3]), None).ok_or_else(|| anyhow!("nothing under the doorway to join its floor to"))?;
         let floor = patch(m, like, &quad)?;
         // the doorway ran right across the wall's foot: its floor joins the piece on the other side too (if they
@@ -357,13 +411,26 @@ pub(crate) fn fill(m: &mut Model, hole: &Hole) -> Result<()> {
             m.heal(floor, other, (quad[1].min(quad[2]), quad[1].max(quad[2])));
         }
     }
-    let users = m.side_users();
+    Ok(keys)
+}
+
+/// Do these corners and `quad` name the same set of corners?
+fn same_corners(outer: &[Id], quad: &[Id; 4]) -> bool {
+    outer.iter().all(|v| quad.contains(v)) && quad.iter().all(|v| outer.contains(v))
+}
+
+/// After `fill`ed holes: the lines on `spent` (the sides `fill` returned) that no face in scope uses any more go, and the
+/// corners nothing uses with them.
+pub(crate) fn drop_spent(m: &mut Model, scope: &Scope, spent: &BTreeSet<(Id, Id)>) {
+    let mut used = BTreeSet::new();
+    for (_, f) in scope.faces(m) {
+        used.extend(f.loops().flat_map(|l| pairs(l)).map(|(a, b)| (a.min(b), a.max(b))).filter(|k| spent.contains(k)));
+    }
     m.edges.retain(|_, e| {
         let k = (e.a.min(e.b), e.a.max(e.b));
-        !keys.contains(&k) || users.get(&k).is_some_and(|u| !u.is_empty())
+        !spent.contains(&k) || used.contains(&k)
     });
     m.gc();
-    Ok(())
 }
 
 /// A face on `ring` (corners that face `like` has a piece of), turned the way `like` faces and joined into it.
@@ -383,7 +450,7 @@ fn patch(m: &mut Model, like: Id, ring: &[Id]) -> Result<Id> {
 /// The face a component with this back outline (world points) sits on and within: the one whose plane it lies in
 /// (within `FLAT_TOL`), with its middle on the face and every corner inside the face's extent. None in the open air,
 /// over a hole, or partly off the wall's end.
-pub(crate) fn host_under(m: &Model, outline: &[DVec3]) -> Option<Id> {
+pub(crate) fn host_under(m: &Model, scope: &Scope, outline: &[DVec3]) -> Option<Id> {
     let n = geom::newell(outline).normalize_or_zero();
     if n == DVec3::ZERO {
         return None;
@@ -393,13 +460,52 @@ pub(crate) fn host_under(m: &Model, outline: &[DVec3]) -> Option<Id> {
     let (u, v) = geom::basis(n);
     let ext = |pts: &[DVec3]| geom::to2d(pts, u, v).iter().fold((DVec2::MAX, DVec2::MIN), |(lo, hi), q| (lo.min(*q), hi.max(*q)));
     let (out_lo, out_hi) = ext(outline);
-    m.faces
-        .iter()
-        .filter(|(&id, f)| f.outer.len() >= 3 && m.normal(id).dot(n).abs() > 1.0 - 1e-6 && (n.dot(m.p(f.outer[0])) - w).abs() <= FLAT_TOL)
-        .find(|(&id, f)| {
+    scope
+        .faces(m)
+        .filter(|(id, f)| f.outer.len() >= 3 && (n.dot(m.p(f.outer[0])) - w).abs() <= FLAT_TOL && m.normal(*id).dot(n).abs() > 1.0 - 1e-6)
+        .find(|&(id, f)| {
             let on_face = c - n * (n.dot(c) - n.dot(m.p(f.outer[0])));
             let (lo, hi) = ext(&m.pts(&f.outer));
             m.contains(id, on_face) && out_lo.cmpge(lo - DVec2::splat(CORNER_TOL)).all() && out_hi.cmple(hi + DVec2::splat(CORNER_TOL)).all()
         })
-        .map(|(&id, _)| id)
+        .map(|(id, _)| id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn rect(e: &mut crate::Engine, x: f64) {
+        let r = e.exec_json(&json!({"cmd": "rect", "from": [x, 0, 0], "to": [x + 1.0, 1.0, 0]}).to_string());
+        assert_eq!(r["ok"], true, "{r}");
+    }
+
+    #[test]
+    fn scope_holds_the_faces_that_reach_the_outlines_and_those_made_later() {
+        let mut e = crate::Engine::new();
+        (rect(&mut e, 0.0), rect(&mut e, 100.0));
+        let outline = vec![DVec3::new(0.2, 0.2, 0.0), DVec3::new(0.8, 0.2, 0.0), DVec3::new(0.8, 0.8, 0.0)];
+        let scope = Scope::around(&e.model, [&outline]);
+        let near: Vec<Id> = scope.faces(&e.model).map(|(id, _)| id).collect();
+        assert_eq!((e.model.faces.len(), near.len()), (2, 1), "the face a hundred metres off is left out");
+        rect(&mut e, 200.0);
+        assert_eq!(scope.faces(&e.model).count(), 2, "a face made since is in");
+    }
+
+    #[test]
+    fn an_undo_point_puts_the_faces_back_and_drops_those_made_since() {
+        let mut e = crate::Engine::new();
+        rect(&mut e, 0.0);
+        let outline = vec![DVec3::new(0.2, 0.2, 0.0), DVec3::new(0.8, 0.2, 0.0), DVec3::new(0.8, 0.8, 0.0)];
+        let scope = Scope::around(&e.model, [&outline]);
+        let before = e.model.faces.clone();
+        let undo = scope.undo_point(&e.model);
+        let id = *e.model.faces.keys().next().unwrap();
+        e.model.faces.get_mut(&id).unwrap().hidden = true;
+        rect(&mut e, 5.0);
+        undo.restore(&mut e.model);
+        assert_eq!(e.model.faces.len(), before.len());
+        assert_eq!(e.model.faces[&id].hidden, before[&id].hidden);
+    }
 }

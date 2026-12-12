@@ -3,6 +3,7 @@
 //! one line to select or offset, so touching or overlapping pieces on one straight line become one.
 
 use super::ir::*;
+use std::collections::HashMap;
 
 /// Two ends this close (mm) to a line are on it.
 pub const JOIN_OFFSET_MM: f64 = 0.1;
@@ -11,6 +12,10 @@ pub const JOIN_OFFSET_MM: f64 = 0.1;
 pub const JOIN_GAP_MM: f64 = 2.0;
 /// Pieces within this many radians of a line's direction are tried against it (the distance test decides).
 const DIRECTION_WINDOW_RAD: f64 = 1e-3;
+/// The grid that finds the pieces near a line has about this many cells along its longer side ...
+const GRID_CELLS_PER_SIDE: f64 = 2048.0;
+/// ... and no cell is smaller than this (mm), so a small drawing is not cut into dust.
+const MIN_CELL_MM: f64 = 1.0;
 
 #[derive(Clone)]
 struct Piece {
@@ -19,6 +24,62 @@ struct Piece {
     /// the line's direction, in [0, pi)
     angle: f64,
     pen: usize,
+}
+
+/// The pieces of one pen on a grid, so the ones near a line are found without looking at all of them.
+struct PenGrid {
+    cell: f64,
+    lo: [f64; 2],
+    hi: [f64; 2],
+    cells: HashMap<[i64; 2], Vec<usize>>,
+}
+
+impl PenGrid {
+    /// The grid over `pieces` (the indexes of one pen's pieces): each piece is listed in the cells of both its ends.
+    fn new(pieces: &[Piece], of_pen: std::ops::Range<usize>) -> Self {
+        let ends = || pieces[of_pen.clone()].iter().flat_map(|q| [q.a, q.b]);
+        let lo = [0, 1].map(|k| ends().map(|p| p[k]).fold(f64::INFINITY, f64::min));
+        let hi = [0, 1].map(|k| ends().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max));
+        let extent = (hi[0] - lo[0]).max(hi[1] - lo[1]);
+        let mut grid = PenGrid { cell: (extent / GRID_CELLS_PER_SIDE).max(MIN_CELL_MM), lo, hi, cells: HashMap::new() };
+        for j in of_pen {
+            let (ka, kb) = (grid.key(pieces[j].a), grid.key(pieces[j].b));
+            grid.cells.entry(ka).or_default().push(j);
+            if kb != ka {
+                grid.cells.entry(kb).or_default().push(j);
+            }
+        }
+        grid
+    }
+
+    fn key(&self, p: [f64; 2]) -> [i64; 2] {
+        p.map(|v| (v / self.cell).floor() as i64)
+    }
+
+    /// The pieces with an end in a cell the strip `tol` either side of the line through `from` with unit direction `d`
+    /// touches: every piece with both ends within `tol` of the line is among them, in no order, some more than once.
+    fn near_line(&self, from: [f64; 2], d: [f64; 2], tol: f64) -> Vec<usize> {
+        // walk the cells along the axis the line runs most along; each column of them holds the strip's height there
+        let (m, n) = if d[0].abs() >= d[1].abs() { (0, 1) } else { (1, 0) };
+        let across = tol / d[m].abs();
+        let mut found = Vec::new();
+        let (first, last) = (self.key(self.lo.map(|v| v - tol))[m], self.key(self.hi.map(|v| v + tol))[m]);
+        let (low_row, high_row) = (self.key(self.lo)[n], self.key(self.hi)[n]);
+        for col in first..=last {
+            crate::deadline::poll();
+            // the strip's reach on the minor axis over this column's span (and so over the line's cells in it)
+            let at = |along: f64| from[n] + (along - from[m]) * d[n] / d[m];
+            let (m0, m1) = (col as f64 * self.cell, (col + 1) as f64 * self.cell);
+            let (n0, n1) = (at(m0).min(at(m1)) - across, at(m0).max(at(m1)) + across);
+            let rows = ((n0 / self.cell).floor() as i64).max(low_row)..=((n1 / self.cell).floor() as i64).min(high_row);
+            for row in rows {
+                let mut key = [0; 2];
+                (key[m], key[n]) = (col, row);
+                found.extend(self.cells.get(&key).into_iter().flatten());
+            }
+        }
+        found
+    }
 }
 
 /// `items` with every straight, stroked, unfilled two-point path that is within `gap` of or overlaps another of the same pen on
@@ -43,8 +104,10 @@ pub fn join_lines(items: &[Prim], offset: f64, gap: f64) -> Vec<Prim> {
         }
     }
     pieces.sort_by(|x, y| x.pen.cmp(&y.pen).then(x.angle.total_cmp(&y.angle)));
+    let grids: Vec<PenGrid> = (0..pens.len()).map(|k| PenGrid::new(&pieces, pieces.partition_point(|q| q.pen < k)..pieces.partition_point(|q| q.pen <= k))).collect();
     let mut used = vec![false; pieces.len()];
     for i in 0..pieces.len() {
+        crate::deadline::poll();
         if used[i] {
             continue;
         }
@@ -56,13 +119,14 @@ pub fn join_lines(items: &[Prim], offset: f64, gap: f64) -> Vec<Prim> {
         }
         // the pieces on the leader's line, as (start, end) along it, with their ends
         let mut run: Vec<(f64, f64, [f64; 2], [f64; 2])> = vec![along(&lead, d, &lead)];
-        // the candidates: later pieces of this pen within the window, and (the angle wraps at pi) the early ones
-        let pen_end = pieces.partition_point(|q| q.pen <= lead.pen);
-        let pen_start = pieces.partition_point(|q| q.pen < lead.pen);
-        let ahead = (i + 1..pen_end).take_while(|&j| pieces[j].angle - lead.angle <= DIRECTION_WINDOW_RAD);
-        let wrapped = (pen_start..i).take_while(|&j| pieces[j].angle + std::f64::consts::PI - lead.angle <= DIRECTION_WINDOW_RAD);
-        for j in ahead.chain(wrapped).collect::<Vec<usize>>() {
-            if !used[j] && on_line(&lead, d, &pieces[j], offset) {
+        // the candidates: pieces of this pen near the line whose direction is within the window of the leader's (the angle
+        // wraps at pi); the ones after the leader first, then the early ones, each in order
+        let mut near = grids[lead.pen].near_line(lead.a, d, offset);
+        near.retain(|&j| !used[j] && in_window(&lead, i, &pieces[j], j));
+        near.sort_unstable_by_key(|&j| (j < i, j));
+        near.dedup();
+        for j in near {
+            if on_line(&lead, d, &pieces[j], offset) {
                 used[j] = true;
                 run.push(along(&lead, d, &pieces[j]));
             }
@@ -86,6 +150,16 @@ pub fn join_lines(items: &[Prim], offset: f64, gap: f64) -> Vec<Prim> {
         emit(cur);
     }
     out
+}
+
+/// Is `q` (the piece at index `j`) within the direction window of the leader (the piece at `i`): a later piece up the angle,
+/// or an earlier one that wraps round at pi?
+fn in_window(lead: &Piece, i: usize, q: &Piece, j: usize) -> bool {
+    match j.cmp(&i) {
+        std::cmp::Ordering::Greater => q.angle - lead.angle <= DIRECTION_WINDOW_RAD,
+        std::cmp::Ordering::Less => q.angle + std::f64::consts::PI - lead.angle <= DIRECTION_WINDOW_RAD,
+        std::cmp::Ordering::Equal => false,
+    }
 }
 
 fn direction(p: &Piece) -> ([f64; 2], f64) {
