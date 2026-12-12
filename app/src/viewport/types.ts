@@ -8,7 +8,7 @@ import type { VPaintSettings } from "../vertexpaint";
 import type { PaintTri, Painter, TPaintSettings } from "../texturepaint";
 
 export type Tool =
-  | "select" | "axes" | "line" | "freehand" | "spline" | "arc" | "arccenter" | "arc3" | "pie" | "rect" | "rrect" | "circle" | "polygon"
+  | "select" | "axes" | "line" | "freehand" | "spline" | "arc" | "arccenter" | "arc3" | "pie" | "rect" | "rrect" | "circle" | "polygon" | "torus"
   | "push" | "offset" | "followme" | "move" | "rotate" | "scale"
   | "tape" | "dimension" | "text" | "paint" | "vpaint" | "tpaint" | "erase" | "orbit" | "pan" | "zoom" | "section" | "place"
   | "position" | "lookaround" | "walk" | "zoomwindow" | "protractor"
@@ -44,6 +44,10 @@ export interface BuildSettings {
   columnSize: number;
   columnHeight: number;
   columnRound: boolean;
+  /** the Ring / Torus tool (#358): pieces around the ring and around the tube, and the sweep in degrees */
+  torusAround: number;
+  torusTube: number;
+  torusSweep: number;
   /** Door and Window tools (#264) */
   doorWidth: number;
   doorHeight: number;
@@ -180,6 +184,8 @@ export interface Props {
   styles: Styles;
   placeAsset: string | null;
   build: BuildSettings;
+  /** a build setting the measurements box changed (the Ring / Torus tool's pieces and sweep) */
+  onBuild: (patch: Partial<BuildSettings>) => void;
   /** Vertex Paint's brush: size, strength and falloff */
   vpaint?: VPaintSettings;
   setVPaint?: (v: VPaintSettings) => void;
@@ -281,6 +287,8 @@ export type Op =
   | { t: "line"; p0: THREE.Vector3; start: THREE.Vector3; cur: THREE.Vector3 }
   | { t: "rect"; p0: THREE.Vector3; n: THREE.Vector3; u: THREE.Vector3; v: THREE.Vector3; a: number; b: number }
   | { t: "circle"; c: THREE.Vector3; n: THREE.Vector3; r: number; seg: number }
+  /** Ring / Torus: the center, then the ring's radius (minor null), then the tube's radius */
+  | { t: "torus"; c: THREE.Vector3; n: THREE.Vector3; major: number; minor: number | null }
   | { t: "arc"; a: THREE.Vector3; b: THREE.Vector3 | null; n: THREE.Vector3; bulge: number; cur: THREE.Vector3 }
   /** center Arc and Pie: center, then the start (radius), then swing round */
   | { t: "carc"; c: THREE.Vector3; n: THREE.Vector3; a: THREE.Vector3 | null; ang: number; last: number; pie: boolean }

@@ -6,6 +6,15 @@ use anyhow::{bail, Result};
 use glam::{DVec2, DVec3};
 use std::f64::consts::TAU;
 
+/// A ring's defaults: pieces around the ring, pieces around the tube, and a whole turn (degrees).
+pub const TORUS_SEGMENTS: usize = 32;
+pub const TORUS_TUBE_SEGMENTS: usize = 16;
+pub const TORUS_FULL_SWEEP: f64 = 360.0;
+/// The most pieces around the ring and around the tube (the faces a ring makes are their product).
+pub const TORUS_MAX_SEGMENTS: usize = 256;
+pub const TORUS_MAX_TUBE_SEGMENTS: usize = 128;
+const TORUS_MIN_SEGMENTS: usize = 3;
+
 impl Model {
     /// A circle (or regular polygon with `segments` sides) as a face.
     pub fn circle(&mut self, center: DVec3, normal: DVec3, radius: f64, segments: usize) -> Result<Id> {
@@ -28,6 +37,77 @@ impl Model {
             })
             .collect();
         self.add_polygon(&pts)
+    }
+
+    /// A ring: a tube of radius `minor` bent round a circle of radius `major` about `normal` through `center`, as a
+    /// closed solid in a new group (smooth-shaded, and a good cage for SubD). A `sweep` under a whole turn (degrees)
+    /// is a partial ring from the circle's first direction, shut with a flat cap at each end. Returns the group and
+    /// how many faces it has.
+    #[allow(clippy::too_many_arguments)]
+    pub fn torus(&mut self, center: DVec3, normal: DVec3, major: f64, minor: f64, around: usize, tube: usize, sweep: f64) -> Result<(Id, usize)> {
+        if !(major.is_finite() && minor.is_finite() && sweep.is_finite()) || major <= 0.0 || minor <= 0.0 {
+            bail!("the radii must be positive");
+        }
+        if below_min_size(major) || below_min_size(minor) {
+            bail!("too small: below 0.01 mm");
+        }
+        if minor >= major {
+            bail!("the tube radius must be smaller than the ring radius");
+        }
+        if sweep <= 0.0 || sweep > TORUS_FULL_SWEEP {
+            bail!("the sweep is above 0 and up to {TORUS_FULL_SWEEP} degrees");
+        }
+        if !(TORUS_MIN_SEGMENTS..=TORUS_MAX_SEGMENTS).contains(&around) || !(TORUS_MIN_SEGMENTS..=TORUS_MAX_TUBE_SEGMENTS).contains(&tube) {
+            bail!("segments are {TORUS_MIN_SEGMENTS} to {TORUS_MAX_SEGMENTS} around the ring and {TORUS_MIN_SEGMENTS} to {TORUS_MAX_TUBE_SEGMENTS} around the tube");
+        }
+        let n = normal.normalize_or_zero();
+        if n == DVec3::ZERO || !crate::model::sane3(center) || !crate::model::sane(major + minor + center.abs().max_element()) {
+            bail!("the ring would be outside the model's range");
+        }
+        let full = sweep >= TORUS_FULL_SWEEP;
+        let rings = if full { around } else { around + 1 };
+        self.check_room(rings * tube + around * tube + 2 * tube)?;
+        let (u, v) = geom::basis(n);
+        let (gid, count) = self.in_new_group("Torus", |m| {
+            let grp = m.active_group;
+            let mut look = crate::model::Lookup::default();
+            let mut ids: Vec<Vec<Id>> = Vec::with_capacity(rings);
+            for i in 0..rings {
+                crate::deadline::poll();
+                m.check_deadline()?;
+                let theta = sweep.to_radians() * i as f64 / around as f64;
+                let out = u * theta.cos() + v * theta.sin();
+                let row = (0..tube)
+                    .map(|j| {
+                        let phi = TAU * j as f64 / tube as f64;
+                        m.vertex_with(center + out * (major + minor * phi.cos()) + n * (minor * phi.sin()), grp, &mut look)
+                    })
+                    .collect::<Result<Vec<Id>>>()?;
+                ids.push(row);
+            }
+            let mut loops: Vec<Vec<Id>> = Vec::with_capacity(around * tube + 2);
+            for i in 0..around {
+                let next = &ids[(i + 1) % rings];
+                for j in 0..tube {
+                    let k = (j + 1) % tube;
+                    loops.extend(crate::loft::flat_loops(m, vec![ids[i][j], next[j], next[k], ids[i][k]]));
+                }
+            }
+            if !full {
+                // the first end faces backwards along the sweep, the last forwards
+                loops.push(ids[0].clone());
+                loops.push(ids[rings - 1].iter().rev().copied().collect());
+            }
+            let mut faces: Vec<Id> = Vec::with_capacity(loops.len());
+            for l in loops {
+                crate::deadline::poll();
+                m.check_deadline()?;
+                faces.push(m.insert_face_with(Face { outer: l, group: grp, ..Default::default() }, &mut look));
+            }
+            m.soften_smooth(&faces);
+            Ok(faces.len())
+        })?;
+        Ok((gid, count))
     }
 
     /// Points of an arc from `start` to `end` bowing out by `bulge` (the

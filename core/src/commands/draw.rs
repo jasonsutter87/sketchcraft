@@ -98,6 +98,10 @@ impl Engine {
                 m.curve_through(&ring, true);
                 json!({"face": f})
             }
+            Command::Torus { center, major, minor, normal, segments, tube_segments, sweep } => {
+                let (group, faces) = m.torus(v3(center), v3(normal), major, minor, segments, tube_segments, sweep)?;
+                json!({"group": group, "faces": faces, "solid": true})
+            }
             Command::Arc { start, end, bulge, normal, segments } => {
                 let pts = Model::arc_points(v3(start), v3(end), bulge, v3(normal), segments)?;
                 let mut edges = vec![];

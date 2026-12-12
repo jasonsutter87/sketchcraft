@@ -399,6 +399,20 @@ pub fn grid(spec: &LoftSpec) -> Result<Grid> {
     Ok(Grid { rows, closed, notes })
 }
 
+/// One quad as the faces it makes: itself when it is flat, else two triangles along the shorter diagonal.
+pub(crate) fn flat_loops(m: &Model, q: Vec<Id>) -> Vec<Vec<Id>> {
+    if q.len() == 4 && !flat(&m.pts(&q)) {
+        let p = m.pts(&q);
+        if p[0].distance(p[2]) <= p[1].distance(p[3]) {
+            vec![vec![q[0], q[1], q[2]], vec![q[0], q[2], q[3]]]
+        } else {
+            vec![vec![q[0], q[1], q[3]], vec![q[1], q[2], q[3]]]
+        }
+    } else {
+        vec![q]
+    }
+}
+
 fn flat(p: &[DVec3]) -> bool {
     let n = crate::geom::newell(p);
     if n == DVec3::ZERO {
@@ -473,19 +487,7 @@ impl Model {
                     if q.len() < 3 {
                         continue;
                     }
-                    if q.len() == 4 && !flat(&m.pts(&q)) {
-                        // not flat: two triangles along the shorter diagonal
-                        let p = m.pts(&q);
-                        if p[0].distance(p[2]) <= p[1].distance(p[3]) {
-                            loops.push(vec![q[0], q[1], q[2]]);
-                            loops.push(vec![q[0], q[2], q[3]]);
-                        } else {
-                            loops.push(vec![q[0], q[1], q[3]]);
-                            loops.push(vec![q[1], q[2], q[3]]);
-                        }
-                    } else {
-                        loops.push(q);
-                    }
+                    loops.extend(flat_loops(m, q));
                 }
             }
             if solid {

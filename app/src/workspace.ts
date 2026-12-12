@@ -41,6 +41,7 @@ export const TOOL_INFO: Record<Exclude<Tool, "place" | "plugin">, { name: string
   rect: { name: "Rectangle", key: "R" },
   circle: { name: "Circle", key: "C" },
   polygon: { name: "Polygon", key: "N" },
+  torus: { name: "Ring / Torus", key: "" },
   push: { name: "Push / Pull", key: "P" },
   offset: { name: "Offset", key: "F" },
   followme: { name: "Follow Me: sweep (extrude) a profile along a path", key: "J" },
@@ -89,7 +90,7 @@ export const WORKSPACES: Workspace[] = [
     id: "model",
     name: "Model",
     blurb: "Every modeling tool, the way SketchUp lays them out.",
-    tools: [["select"], ["line", "freehand", "spline", "arc", "arccenter", "arc3", "pie", "rect", "rrect", "circle", "polygon"], ["push", "offset", "followme"], ["move", "rotate", "scale"], ["tape", "protractor", "axes", "dimension", "text", "paint", "vpaint", "tpaint", "erase"], NAV],
+    tools: [["select"], ["line", "freehand", "spline", "arc", "arccenter", "arc3", "pie", "rect", "rrect", "circle", "polygon", "torus"], ["push", "offset", "followme"], ["move", "rotate", "scale"], ["tape", "protractor", "axes", "dimension", "text", "paint", "vpaint", "tpaint", "erase"], NAV],
     leftTab: "outliner",
     // the model gets the room: no navigation panel on the left (the Outliner is a click away in Customize workspace,
     // and the right panel's layer list does what a modeler reaches for there)

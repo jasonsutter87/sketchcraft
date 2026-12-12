@@ -7,6 +7,14 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Ring / Torus tool (#358).** On the Draw menu and the tool bar, next to Circle and Polygon: click the center (on the
+  ground or on a face), then set the ring's radius, then the tube's, and you get a closed, solid ring in its own group,
+  smooth-shaded and a clean cage for SubD (`subdivide`). In the Value box type `0.6, 0.12` (ring radius, tube radius) to
+  make one at once, `48s` or `48, 16s` for the pieces around the ring (and around the tube), and `270°` for a partial ring
+  (a handle, an arch) that is closed with flat end caps; the tool's card also has the three numbers. Agents and plugins
+  get `torus {center, major, minor, normal?, segments?=32, tube_segments?=16, sweep?=360}`: the tube radius must be under
+  the ring radius, 3 to 256 pieces around the ring and 3 to 128 around the tube, a sweep above 0 to 360 degrees; anything
+  else is refused and nothing is made. Translated into all 16 languages.
 - **File > Warehouse… (#688).** Browse the free CC0 models on trysketchcraft.com (category, pack, model), search by name or
   tag, pick a size (shown in your units, with metric after feet and inches), and **Insert**: click in the model to place it,
   as with a Library file. The window (and a button at the top of the Library panel) uses the plugin library's gallery. The

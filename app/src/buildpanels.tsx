@@ -8,6 +8,7 @@ import { type Sel } from "./selection";
 import type { BuildSettings, Tool } from "./Viewport";
 import { LengthInput, type Run } from "./panelkit";
 import { STAIR_RAILINGS } from "./assemblies";
+import { TORUS_FULL_SWEEP, TORUS_MAX_SEGMENTS, TORUS_MAX_TUBE_SEGMENTS, TORUS_MIN_SEGMENTS, TORUS_MIN_SWEEP } from "./torus";
 
 const BUILD_TOOLS: { id: Tool }[] = [{ id: "room" }, { id: "wall" }, { id: "wallpull" }, { id: "stairs" }, { id: "roof" }, { id: "column" }, { id: "door" }, { id: "window" }];
 
@@ -83,7 +84,37 @@ export function BuildTools({ tool, setTool, build, setBuild, units, scene, run }
 }
 
 /** The tools that have settings to show while they're in use (#263: they were easy to miss, below the library). */
-export const SETTINGS_TOOLS: ReadonlySet<Tool> = new Set<Tool>(["room", "wall", "stairs", "roof", "column", "door", "window"]);
+export const SETTINGS_TOOLS: ReadonlySet<Tool> = new Set<Tool>(["room", "wall", "stairs", "roof", "column", "door", "window", "torus"]);
+
+/** A whole number or a number of degrees, committed when the field is left (or Enter), kept inside `min`..`max`. */
+function CountInput({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (n: number) => void }) {
+  const [text, setText] = useState<string | null>(null);
+  const commit = () => {
+    const n = Number(text);
+    if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, Math.round(n))));
+    setText(null);
+  };
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input type="number" min={min} max={max} value={text ?? value} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />
+    </label>
+  );
+}
+
+/** Ring / Torus settings: pieces around the ring and the tube, and the sweep (under 360: a partial ring, with end caps). */
+function TorusOptions({ build, setBuild }: { build: BuildSettings; setBuild: (b: BuildSettings) => void }) {
+  const { t } = useLocale();
+  const set = (k: keyof BuildSettings) => (v: number) => setBuild({ ...build, [k]: v });
+  return (
+    <div className="build-options" data-testid="torus-options">
+      <CountInput label={t("build.f.torusAround")} value={build.torusAround} min={TORUS_MIN_SEGMENTS} max={TORUS_MAX_SEGMENTS} onChange={set("torusAround")} />
+      <CountInput label={t("build.f.torusTube")} value={build.torusTube} min={TORUS_MIN_SEGMENTS} max={TORUS_MAX_TUBE_SEGMENTS} onChange={set("torusTube")} />
+      <CountInput label={t("build.f.torusSweep")} value={build.torusSweep} min={TORUS_MIN_SWEEP} max={TORUS_FULL_SWEEP} onChange={set("torusSweep")} />
+      <p className="hint-text">{t("build.torus.how")}</p>
+    </div>
+  );
+}
 
 /** A build tool's settings. `compact`: just the inputs, for the card over the view while the tool is in use. */
 export function BuildOptions({ tool, build, setBuild, units, scene, run, compact = false }: { tool: Tool; build: BuildSettings; setBuild: (b: BuildSettings) => void; units: string; scene: Scene | null; run: Run; compact?: boolean }) {
@@ -91,6 +122,7 @@ export function BuildOptions({ tool, build, setBuild, units, scene, run, compact
   const how = (b: (typeof BUILD_TOOLS)[number]) => t(`build.${b.id}.how`);
   const active = BUILD_TOOLS.find((b) => b.id === tool);
   const set = (k: keyof BuildSettings) => (v: unknown) => setBuild({ ...build, [k]: v });
+  if (tool === "torus") return <TorusOptions build={build} setBuild={setBuild} />;
   if (!active) return null;
   return (
     <div className="build-options">

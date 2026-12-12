@@ -203,6 +203,7 @@ export const MENUS: Menu[] = [
       tool("rrect"),
       tool("circle"),
       tool("polygon"),
+      tool("torus"),
       SEP,
       tool("wall"),
       tool("room"),

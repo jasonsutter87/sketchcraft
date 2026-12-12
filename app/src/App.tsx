@@ -171,6 +171,9 @@ const DEFAULT_BUILD: BuildSettings = {
   columnSize: 0.3,
   columnHeight: 2.7,
   columnRound: false,
+  torusAround: 32,
+  torusTube: 16,
+  torusSweep: 360,
   doorWidth: 0.9,
   doorHeight: 2.1,
   windowWidth: 1.2,
@@ -2260,6 +2263,7 @@ function ModelingApp() {
           styles={styles}
           placeAsset={placing}
           build={build}
+          onBuild={(patch) => setBuild({ ...build, ...patch })}
           vpaint={vpaint}
           setVPaint={setVPaint}
           tpaint={tpaint}
