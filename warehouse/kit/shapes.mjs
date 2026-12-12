@@ -11,6 +11,8 @@ export const SEGMENTS = 24;
 export const FACE_THICKNESS = 0.004;
 /** how far a door's handle stands out from the door's front face */
 export const HANDLE_PROTRUSION = 0.02;
+/** a drawer's bar pull is this thick */
+export const PULL_THICKNESS = 0.012;
 /** a sign plate stands this far in front of its post's face */
 export const SIGN_GAP = 0.002;
 const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
@@ -117,6 +119,38 @@ export function makeKit() {
     cushion: (name, { at, size, mat, inset = 0.02, rise = 0.025 }) => kit.box(name, { at, size, mat, top: [{ type: "crown", inset, rise }] }),
     /** a thin plate: thickness t along y (facing the front) */
     panel: (name, { at, w, h, t = 0.02, mat }) => kit.box(name, { at, size: [w, t, h], mat }),
+    /** n identical boards stepped by `pitch` [dx, dy, dz] from the first (centred at `at`, base z): shelves, pickets, planks */
+    slats: (name, { at: [x, y, z], size, count, pitch: [dx, dy, dz], mat }) => kit.group(name,
+      ...Array.from({ length: count }, (_, i) => kit.box(`Board ${i + 1}`, { at: [x + i * dx, y + i * dy, z + i * dz], size, mat }))),
+    /** a board seen end-on, slanted: a strip from [u, z] to [u, z] in the plane across `across` ("x": the side view, u = y;
+     *  "y": the front view, u = x), t thick across its run and `width` wide along the other axis, centred on `c` */
+    beam(name, { across = "x", c = 0, width, from: [u0, z0], to: [u1, z1], t, mat }) {
+      const run = Math.hypot(u1 - u0, z1 - z0), du = (-(z1 - z0) / run) * (t / 2), dz = ((u1 - u0) / run) * (t / 2);
+      const side = [[u0 + du, z0 + dz], [u1 + du, z1 + dz], [u1 - du, z1 - dz], [u0 - du, z0 - dz]];
+      const at = ([u, z]) => (across === "x" ? [c - width / 2, u, z] : [u, c - width / 2, z]);
+      return kit.extrude(name, { points: side.map(at), dist: width, toward: AXES[across], mat });
+    },
+    /** a table: a top of thickness `top` on four legs standing `inset` in from its edge; round makes a disc (width = diameter) */
+    table(name, { at: [x, y, z], size: [w, d, h], top = 0.04, leg = 0.05, inset = 0.04, mat, legMat = mat, round: isRound = false, shelf }) {
+      const legH = h - top, reach = (a) => a / 2 - inset - leg / 2, diag = ((w / 2 - inset) * Math.SQRT1_2) - leg / 2;
+      const positions = isRound ? [[-diag, -diag], [diag, -diag], [-diag, diag], [diag, diag]].map(([a, b]) => [x + a, y + b]) : [-1, 1].flatMap((sx) => [-1, 1].map((sy) => [x + sx * reach(w), y + sy * reach(d)]));
+      const slab = (n, zz, t, m) => (isRound ? kit.cyl(n, { at: [x, y, zz], r: w / 2, h: t, mat: m }) : kit.box(n, { at: [x, y, zz], size: [w, d, t], mat: m }));
+      return kit.group(name,
+        slab("Top", z + legH, top, mat),
+        kit.legs("Legs", { positions, z, h: legH, size: leg, mat: legMat }),
+        ...(shelf ? [isRound ? kit.cyl("Shelf", { at: [x, y, z + shelf.z], r: diag, h: shelf.t, mat: legMat }) : kit.box("Shelf", { at: [x, y, z + shelf.z], size: [w - 2 * inset - leg, d - 2 * inset - leg, shelf.t], mat: legMat })] : []));
+    },
+    /** a front of drawers: `count` per column, `columns` across, each with a horizontal bar pull; at = [x, y, z] as for a door */
+    drawers(name, { at: [x, y, z], w, h, t = 0.02, count, columns = 1, gap = 0.006, mat, handleMat = "chrome", handleLen = 0.1 }) {
+      const cw = (w - (columns - 1) * gap) / columns, ch = (h - (count - 1) * gap) / count;
+      const fronts = Array.from({ length: columns }, (_, c) => Array.from({ length: count }, (_, r) => {
+        const cx = x - w / 2 + cw / 2 + c * (cw + gap), cz = z + r * (ch + gap);
+        return kit.group(`Drawer ${c * count + r + 1}`,
+          kit.box("Front", { at: [cx, y, cz], size: [cw, t, ch], mat }),
+          kit.box("Pull", { at: [cx, y - t / 2 - HANDLE_PROTRUSION / 2, cz + ch / 2 - PULL_THICKNESS / 2], size: [Math.min(handleLen, cw / 2), HANDLE_PROTRUSION, PULL_THICKNESS], mat: handleMat }));
+      })).flat();
+      return kit.group(name, ...fronts);
+    },
     /** a door slab with a vertical bar handle on its front face (-Y); handleSide is the edge the handle sits near */
     door(name, { at, w, h, t = 0.02, mat, handleSide = "right", handleMat = "chrome", handleLen = 0.12 }) {
       const [x, y, z] = at, hx = x + (handleSide === "right" ? 1 : -1) * (w / 2 - 0.04);

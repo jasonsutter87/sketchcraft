@@ -31,3 +31,6 @@ export function assemble(meta, overrides, parts) {
   const body = parts(k, p).flat();
   return [...k.materials(), { cmd: "begin_group", name: meta.name, as: "model" }, ...body, { cmd: "end_group" }];
 }
+
+/** a param that picks a rectangular or a round plan (the width is then the diameter) */
+export const SHAPE_PARAM = Object.freeze({ default: "rect", options: ["rect", "round"] });
