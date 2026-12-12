@@ -14,6 +14,8 @@ if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const shot = async (name) => SHOTS && p.screenshot({ path: `${SHOTS}/${name}.png` });
 const tagsOf = async (...ids) => (await scene()).groups.filter((g) => ids.includes(g.id)).map((g) => g.tag ?? '');
 const pick = (...ids) => p.evaluate((g) => window.__sketchcraftLive.current.setSel({ faces: [], edges: [], groups: g, instances: [] }), ids);
+/** the Tag field follows the model on the next frame: wait for it to read `value` instead of reading it at once */
+const fieldReads = (value) => p.waitForFunction((v) => document.querySelector('[data-testid="cb-tag"]')?.value === v, value, { timeout: 3000 }).then(() => true, () => false);
 const menu = (id) => p.locator(`[role=menubar] > .menubar-item > button[data-menu="${id}"]`);
 
 await story('#602: the Tag value is the picker', async () => {
@@ -42,7 +44,7 @@ await story('#602: the Tag value is the picker', async () => {
 
   await field.selectOption('Roof');
   check(!!(await until((s) => s.groups.filter((g) => [g1, g2].includes(g.id)).every((g) => g.tag === 'Roof'))), 'choosing Roof tags both at once');
-  check((await field.inputValue()) === 'Roof', 'the field now reads Roof');
+  check(await fieldReads('Roof'), 'the field now reads Roof');
   await shot('tag-picker-after-applied');
   await X({ cmd: 'undo' });
   await until((s) => s.groups.find((g) => g.id === g1)?.tag === 'Walls');
@@ -57,7 +59,7 @@ await story('#602: the Tag value is the picker', async () => {
   await p.keyboard.type('Windows');
   await p.keyboard.press('Enter');
   check(!!(await until((s) => s.groups.find((g) => g.id === g1)?.tag === 'Windows')), 'typing a new name creates the tag and applies it');
-  check((await field.inputValue()) === 'Windows', 'the picker is back, reading the new tag');
+  check(await fieldReads('Windows'), 'the picker is back, reading the new tag');
   await X({ cmd: 'undo' });
   await until((s) => s.groups.find((g) => g.id === g1)?.tag === 'Walls');
   check((await tagsOf(g1))[0] === 'Walls', 'one Undo undoes the new tag too');
