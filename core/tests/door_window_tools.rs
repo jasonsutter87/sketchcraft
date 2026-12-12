@@ -350,7 +350,7 @@ fn a_rough_opening_is_a_hidden_component_that_cuts_and_goes_like_a_window() {
 }
 
 #[test]
-fn a_hand_edited_wall_keeps_its_hole_when_the_window_goes() {
+fn a_hand_edited_wall_still_fills_the_hole_when_the_window_goes() {
     let mut e = Engine::new();
     let (g, front) = wall(&mut e);
     let inst = window(&mut e, front, 2.0);
@@ -358,5 +358,7 @@ fn a_hand_edited_wall_keeps_its_hole_when_the_window_goes() {
     ok(&mut e, json!({"cmd": "pushpull", "face": front, "distance": -0.01}));
     assert_eq!(ok(&mut e, json!({"cmd": "part_info", "group": g}))["edited"], true);
     ok(&mut e, json!({"cmd": "delete", "ids": [inst]}));
-    assert!(!wall_at(&e, g, 2.0, 1.5), "an edited wall can't be rebuilt: the hole stays, as before");
+    // the front face now stands 1 cm in
+    let p = DVec3::new(2.0, -0.09, 1.5);
+    assert!(e.model.faces.iter().any(|(&k, f)| f.group == Some(g as u32) && e.model.contains(k, p)), "so the hole is filled where it is, not by rebuilding the wall");
 }

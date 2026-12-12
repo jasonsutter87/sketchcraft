@@ -173,12 +173,12 @@ impl Engine {
                 let ids = m.keep_closed(|m| m.pushpull(face, distance))?;
                 json!({"face": ids[0], "created": &ids[1..]})
             }
-            // a door or window that cuts takes its hole with it: its wall (if the Wall tool made it) is cut again (#608)
+            // a door or window that cuts takes its hole with it: the old one fills and a new one opens (#608)
             Command::Move { ids, by } => m.keep_closed(|m| {
-                let walls = m.walls_cut_by(&ids);
+                let cuts = m.cuts_before(&ids);
                 let moved = m.translate(&ids, v3(by))?;
-                m.recut_walls(&walls)?;
-                Ok(json!({"moved": moved}))
+                let left = m.recut_after(&cuts)?;
+                Ok(holes_left(json!({"moved": moved}), left))
             })?,
             Command::Rotate { ids, center, axis, angle, copies: 0 } => json!({"moved": m.rotate(&ids, v3(center), v3(axis), angle)?}),
             Command::Rotate { ids, center, axis, angle, copies } => json!({"ids": m.with_deadline(untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.rotate_array(&ids, v3(center), v3(axis), angle, copies))?}),
@@ -190,14 +190,23 @@ impl Engine {
                 json!({"moved": m.scale(&ids, v3(center), f)?})
             }
             // an agent's or a plugin's copying is stopped (and put back) if it takes longer than `UNTRUSTED_COPY_SECONDS`; the person's is not
-            Command::Duplicate { ids, by } => json!({"ids": m.with_deadline(untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.duplicate(&ids, v3(by)))?}),
-            Command::Array { ids, by, count } => json!({"ids": m.with_deadline(untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.array(&ids, v3(by), count))?}),
+            Command::Duplicate { ids, by } => {
+                let copies = m.with_deadline(untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.duplicate(&ids, v3(by)))?;
+                // a copy of a door or window that lies on a wall cuts its hole there
+                m.keep_closed(|m| m.cut_where_they_lie(&copies))?;
+                json!({"ids": copies})
+            }
+            Command::Array { ids, by, count } => {
+                let copies = m.with_deadline(untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.array(&ids, v3(by), count))?;
+                m.keep_closed(|m| m.cut_where_they_lie(&copies))?;
+                json!({"ids": copies})
+            }
             Command::Delete { ids } => {
-                let walls = m.walls_cut_by(&ids);
+                let cuts = m.cuts_before(&ids);
                 m.with_deadline(untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.delete(&ids))?;
                 // the hole a deleted door or window cut is filled again
-                m.keep_closed(|m| m.recut_walls(&walls))?;
-                json!({})
+                let left = m.keep_closed(|m| m.recut_after(&cuts))?;
+                holes_left(json!({}), left)
             }
             Command::Reverse { ids } => {
                 m.check_unlocked(&ids)?;

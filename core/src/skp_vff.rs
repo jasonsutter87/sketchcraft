@@ -166,6 +166,21 @@ fn id_of(n: &Node) -> Option<u64> {
     n.at(&[0x5dc, 0x5de]).map(|x| x.num())
 }
 
+/// A scene's list of ids: each a length byte (1 to 4) and that many bytes, little-endian. Reading stops at the first
+/// entry that isn't one.
+fn id_list(l: &Node) -> Vec<u32> {
+    let (d, mut at, mut out) = (l.d, 0usize, Vec::new());
+    while at < d.len() {
+        let n = d[at] as usize;
+        if n == 0 || n > 4 || at + 1 + n > d.len() {
+            break;
+        }
+        out.push(d[at + 1..at + 1 + n].iter().rev().fold(0u32, |a, b| (a << 8) | *b as u32));
+        at += 1 + n;
+    }
+    out
+}
+
 /// Where a modern file's archive starts, if this is one.
 pub fn zip_start(d: &[u8]) -> Option<usize> {
     let head = &d[..d.len().min(256)];
@@ -273,20 +288,10 @@ pub fn parse(d: &[u8], version: String) -> Result<SkpFile> {
         for p in list.all(0x7148).into_iter().take(1_000) {
             let name = p.get(0x7153).map(|n| n.text()).unwrap_or_default();
             let camera = p.at(&[0x714a, 0x34bc]).and_then(|c| camera_of(&c));
-            // the tags it hides: a list of (length byte, id) pairs
-            let hidden_tags = p.get(0x7150).map(|l| {
-                let (d, mut at, mut out) = (l.d, 0usize, Vec::new());
-                while at < d.len() {
-                    let n = d[at] as usize;
-                    if n == 0 || n > 4 || at + 1 + n > d.len() {
-                        break;
-                    }
-                    out.push(d[at + 1..at + 1 + n].iter().rev().fold(0u32, |a, b| (a << 8) | *b as u32));
-                    at += 1 + n;
-                }
-                out
-            });
-            file.scenes.push(crate::skp::SkpScene { name, camera, hidden_tags });
+            // the tags it hides (0x7150) and the placements it hides (0x714b), each a list of (length byte, id) pairs
+            let hidden_tags = p.get(0x7150).map(|l| id_list(&l));
+            let hidden_placements = p.get(0x714b).map(|l| id_list(&l));
+            file.scenes.push(crate::skp::SkpScene { name, camera, hidden_tags, hidden_placements });
         }
     }
 
@@ -553,6 +558,7 @@ fn entities(e: &Node, keys: &Keys, tiles: &mut HashMap<u64, Vec<f64>>) -> Entiti
                 out.instance_materials.push(h.and_then(|h| h.get(0x7d1)).map_or(0, |m| m.num() as u32));
                 out.instance_layers.push(h.and_then(|h| h.get(0x7d2)).map_or(0, |m| m.num() as u32));
                 out.instance_hidden.push(h.and_then(|h| h.get(0x7d3)).is_some_and(|f| f.num() & 1 != 0));
+                out.instance_ids.push(h.and_then(|h| id_of(&h)).unwrap_or(0) as u32);
             }
         }
     }

@@ -56,10 +56,13 @@ fn placement(n: u16, guid: &str, x: f64, material: u16, tag: u16, flags: u8) -> 
 fn camera(eye: &[f64; 3], target: &[f64; 3], fov: f64) -> Vec<u8> {
     rec(0x34bc, &cat(&[rec(0x34bd, &f64s(eye)), rec(0x34be, &f64s(target)), rec(0x34bf, &f64s(&[0.0, 0.0, 1.0])), rec(0x34c2, &[1]), rec(0x34c4, &f64s(&[fov]))]))
 }
-/// A scene (page): its name, camera and the ids of the tags it hides (a length byte, then the id's bytes).
-fn scene(name: &str, eye: [f64; 3], fov: f64, hidden: &[u16]) -> Vec<u8> {
-    let ids: Vec<u8> = hidden.iter().flat_map(|h| [2u8, h.to_le_bytes()[0], h.to_le_bytes()[1]]).collect();
-    rec(0x7148, &cat(&[rec(0x7149, &[0xff, 1, 0, 0]), rec(0x714a, &camera(&eye, &[0.0, 0.0, 0.0], fov)), rec(0x7150, &ids), rec(0x7153, name.as_bytes())]))
+/// A list of ids as a scene keeps them: each a length byte, then the id's bytes.
+fn id_list(ids: &[u16]) -> Vec<u8> {
+    ids.iter().flat_map(|h| [2u8, h.to_le_bytes()[0], h.to_le_bytes()[1]]).collect()
+}
+/// A scene (page): its name, camera, the ids of the tags it hides and of the placements it hides.
+fn scene(name: &str, eye: [f64; 3], fov: f64, hidden_tags: &[u16], hidden_placements: &[u16]) -> Vec<u8> {
+    rec(0x7148, &cat(&[rec(0x7149, &[0xff, 1, 0, 0]), rec(0x714a, &camera(&eye, &[0.0, 0.0, 0.0], fov)), rec(0x714b, &id_list(hidden_placements)), rec(0x7150, &id_list(hidden_tags)), rec(0x7153, name.as_bytes())]))
 }
 
 fn png() -> Vec<u8> {
@@ -82,7 +85,7 @@ fn file() -> Vec<u8> {
             rec(0x1f7, &cat(&[material(101, "Fabric"), material(102, "Oak"), material(103, "Cloth")])),
             rec(0x1f8, &rec(0x3a98, &rec(0x3a99, &cat(&[tag(1, "Layer0", false), tag(2, "Walls", false), tag(3, "Hidden things", true)])))),
             rec(0x1fa, &camera(&[100.0, 200.0, 60.0], &[0.0, 0.0, 0.0], 35.0)),
-            rec(0x207, &rec(0x6d60, &rec(0x6d61, &cat(&[scene("First", [10.0, 20.0, 30.0], 40.0, &[3]), scene("Second", [1.0, 2.0, 3.0], 50.0, &[])])))),
+            rec(0x207, &rec(0x6d60, &rec(0x6d61, &cat(&[scene("First", [10.0, 20.0, 30.0], 40.0, &[3], &[51]), scene("Second", [1.0, 2.0, 3.0], 50.0, &[], &[52, 53])])))),
             rec(0x1f9, &rec(0x1770, &rec(0x1771, &cat(&[square_def("{A}", 100), square_def("{B}", 200)])))),
             rec(
                 0x1f6,
@@ -166,4 +169,29 @@ fn scenes_come_in_as_saved_views_with_their_cameras_and_tags() {
     let again = sketchcraft::skp::import(&mut m, &file(), DVec3::ZERO, "t").unwrap();
     assert_eq!(again.scenes, 2);
     assert!(m.views.iter().any(|v| v.name == "First (2)"));
+}
+
+/// A scene keeps what it hides (SketchUp's page properties, #600): the placements it names come in as the groups and
+/// components they became, and picking the scene hides those and shows the rest.
+#[test]
+fn scenes_come_in_with_the_placements_they_hide() {
+    let mut m = Model::default();
+    let s = sketchcraft::skp::import(&mut m, &file(), DVec3::ZERO, "t").unwrap();
+    // the placements by where they stand (50, 51, 52, 53 are 0, 20, 40 and 60 inches along x)
+    let at = |x: f64| -> u32 {
+        let near = |t: glam::DMat4| (t.w_axis.x - x * 0.0254).abs() < 1e-6;
+        m.instances.iter().find(|(_, i)| near(i.transform)).map(|(k, _)| *k).unwrap_or_else(|| panic!("nothing placed at {x}"))
+    };
+    let (p51, p52, p53) = (at(20.0), at(40.0), at(60.0));
+    assert_eq!(m.views[0].hidden, Some(vec![p51]));
+    assert_eq!(m.views[1].hidden.as_ref().map(|h| h.iter().copied().collect::<std::collections::BTreeSet<_>>()), Some([p52, p53].into()));
+    // the report says which scenes hid something it couldn't carry (here: none; every hidden id is a placement)
+    assert!(s.report.skipped.iter().all(|k| k.what != "scene hidden parts"), "{:?}", s.report.skipped);
+    let first = m.views[0].clone();
+    m.apply_view(&first);
+    // the file hides placement 52 itself; the first scene doesn't, and hides 51 instead
+    assert!(m.instances[&p51].hidden && !m.instances[&p52].hidden && !m.instances[&p53].hidden);
+    let second = m.views[1].clone();
+    m.apply_view(&second);
+    assert!(!m.instances[&p51].hidden && m.instances[&p52].hidden && m.instances[&p53].hidden);
 }

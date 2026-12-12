@@ -1505,6 +1505,14 @@ fn place_cut(m: &mut Model, instance: Id, host: Option<Id>) -> Value {
     }
 }
 
+/// A reply for a move or delete that left `left` holes of cutting components unfilled (see `Model::recut_after`).
+fn holes_left(mut reply: Value, left: usize) -> Value {
+    if left > 0 {
+        reply["holes_left"] = json!(left);
+    }
+    reply
+}
+
 fn round(x: f64) -> f64 {
     (x * 1000.0).round() / 1000.0
 }

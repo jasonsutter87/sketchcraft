@@ -86,6 +86,7 @@ const SUITES = [
   ['channel-box', 'tools/ui-tests/channel-box.mjs', 300],
   ['zoom-and-tags', 'tools/ui-tests/zoom-and-tags.mjs', 300],
   ['tag-picker-view-menu', 'tools/ui-tests/tag-picker-view-menu.mjs', 300],
+  ['scenes-openings', 'tools/ui-tests/scenes-openings.mjs', 300],
   ['scatter', 'tools/ui-tests/scatter.mjs', 300],
   ['warehouse', 'tools/ui-tests/warehouse.mjs', 300],
   ['cabinets', 'tools/ui-tests/cabinets.mjs', 300],
