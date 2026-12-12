@@ -43,6 +43,16 @@ What changed in each SketchCraft release, newest first. The format follows
   The room code is the only gate and nothing is encrypted: use `wss://` across the internet. The desktop app's page policy now
   allows `ws:`/`wss:` connections for this (a plugin's worker still has no network).
 
+### Fixed
+- **Shapes that cross on one plane split each other's faces (#421).** A circle drawn across a freehand outline (or a
+  rectangle across a rectangle) used to leave two faces overlapping, so whichever drew last hid the other (a painted eye
+  that poked out past the body showed as a hollow ring). Now both are split where their edges cross, as in SketchUp: the
+  outline only, the overlap and the shape only are three faces, in one Undo step. A shape wholly inside another is still a
+  hole plus a face, and shapes that only touch are left alone.
+- **Select drags a box from on top of a reference image (#597).** Drag-selecting what you traced over a reference image
+  works from anywhere on the picture (the press still selects at once and a click still takes the picture; once it
+  travels it is a box that replaces it), now covered by a browser story. Reported by timrowledge (Refs #597).
+
 ## [0.3.18] - 2026-12-10
 
 ### Added
