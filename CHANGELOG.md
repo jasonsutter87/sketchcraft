@@ -90,6 +90,10 @@ What changed in each SketchCraft release, newest first. The format follows
   are at the end of the Tools menu. Desktop and the browser build are unchanged. Refs #508.
 
 ### Fixed
+- **Move takes the corner you point at, and Select's hover no longer looks like a selection.** Fixed in 0.3.18 and now covered
+  by a browser story on a mouse-drawn box (off-grid corners): with nothing selected, Move picks up just the corner under
+  the pointer, not the whole edge; Select's hover is a thin outline while a selected face is filled, and a shape drawn on
+  a grouped face picks the same thing every time. Reported by timrowledge (Refs #596, #598).
 - **No Blender on phones and tablets.** The Android app offered Render with Blender (in the Render window, the File menu
   and the Previz panel), which can't work there: Blender runs beside the desktop app. It's left out on a phone or tablet
   and in the browser version, like PhotoCraft.
