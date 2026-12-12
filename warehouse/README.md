@@ -11,12 +11,16 @@ Models are organised **category > pack > model**, after SketchUp's 3D Warehouse:
 | Interior design | Bathroom | bathroom vanity (single and double), toilet, bathtub, shower stall, wall mirror, towel bar, medicine cabinet, pedestal sink, toilet paper holder, linen cabinet |
 | Interior design | Living room | sofa, loveseat, armchair, coffee table, side table, TV stand, bookshelf, floor lamp, rug, ottoman |
 | Interior design | Kitchen | base cabinet, sink base, upper cabinet, pantry cabinet, kitchen island, refrigerator, range, dishwasher, range hood, bar stool |
+| Interior design | Office | office desk, L-shaped desk, standing desk, office chair, filing cabinet, office bookcase, conference table, whiteboard on stand, monitor, desk lamp |
+| Interior design | Decor | framed picture, accent mirror, potted plant, vase, wall clock, curtains, throw pillow, centrepiece bowl, wall shelf, candle set |
 | Interior design | Bedroom | bed (twin, full, queen, king), nightstand, dresser, tall chest, wardrobe, desk, desk chair, bench, floor mirror, table lamp |
+| Woodworking | Shop furniture | workbench (with vise, rolling), sawhorse, rolling tool chest, pegboard tool wall, lumber rack, assembly table, outfeed table, shop stool, router table, mobile base cart |
+| Woodworking | Cabinet boxes | base cabinet box, wall cabinet box, tall pantry box, drawer box, face frame, frameless (Euro) box, shelf with shelf pins, blind corner cabinet box, vanity box, sink base box |
 | Landscape | Backyard | picnic table, patio table, patio chair, Adirondack chair, raised garden bed, gas grill, fence panel, garden gate, planter, garden shed, fire pit |
 
 Every model has variants (a 2 m and a 3 m shelter, a single and a double vanity). Real-world sizes, in metres: Z is up and the
 front faces -Y. Each model builds at the origin as **one top-level group** named after the model, with a sub-group per part.
-Wall-mounted things (mirror, towel bar, medicine cabinet, wall toilet paper holder, upper cabinet, range hood) have their back on the plane y = 0.
+Wall-mounted things (mirror, towel bar, medicine cabinet, wall toilet paper holder, upper cabinet, range hood, picture, clock, curtains, wall shelf, pegboard, lumber rack, wall cabinet box) have their back on the plane y = 0.
 
 ## What a recipe is
 
@@ -36,8 +40,8 @@ The commands use the **SketchCraft AI training format** (`tools/minimodel/lib/sp
   `slats` (n boards stepped along a vector: shelves, pickets), `legs`, `table`, `cushion`, `panel`, `door` (slab and handle), `drawers`
   (fronts with bar pulls, in rows and columns), `counter` (a slab with sunk basins), `signPlate`, `postSign`, `group`.
 - `kit/fixtures.mjs`: shared assemblies: `faucet`, `cabinet` (carcass, toe kick and a front of door and drawer rows), `baseCabinet` (with its
-  stone counter), `chest` (a case piece on legs or a kick), `sofa` (sofa, loveseat and armchair), `lamp`, `fencePanel`, `pullBar`.
-- `kit/dimensions.mjs`: real-world sizes the packs share (counter 91 cm, wall cabinets at 1.37 m, seat 43 cm, mattress sizes).
+  stone counter), `chest` (a case piece on legs or a kick), `sofa` (sofa, loveseat and armchair), `lamp`, `fencePanel`, `pullBar`, `swivelChair` (the five-star office chair), `legFrame` (legs, aprons and lower rails for a bench or table), `caseBox` (a plywood cabinet carcass as cut parts, with toe kick or feet, shelves, shelf pins and a plumbing cut-out), `casters`, `dogHoles` (a row of bench-top holes), `leafRing` (leaves fanned round a point: plants) and `orb` (a rough ball).
+- `kit/dimensions.mjs`: real-world sizes the packs share (counter 91 cm, wall cabinets at 1.37 m, seat 43 cm, mattress sizes, desk 75 cm, 3/4 in cabinet panels, box heights, workbench 91 cm).
 - `kit/model.mjs`: `assemble(meta, params, (kit, params) => [...parts])` wraps the parts in the one top-level group and checks
   the params against their ranges.
 
