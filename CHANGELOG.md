@@ -44,6 +44,13 @@ What changed in each SketchCraft release, newest first. The format follows
   allows `ws:`/`wss:` connections for this (a plugin's worker still has no network).
 
 ### Fixed
+- **SketchUp files open with their hidden faces, edges and placements still hidden (#629).** The reader had read a
+  placement's hidden flag in the 2021+ format only: a hidden face was left out of the model altogether (and its edges
+  then showed as loose lines), a hidden edge showed as a plain line, and a classic (SketchUp 6 to 2020) file showed
+  everything. Now all three come across hidden in both formats, kept in the model: Unhide All (or Edit > Unhide) brings
+  back a face, an edge or a placement at the top of the model. Loose lines on a tag come in with that tag, so hiding the
+  tag hides them. (The classic file's hidden flag is read from the one header byte the sample files never set, so it is
+  inferred, not confirmed against a SketchUp-made file with hidden parts.)
 - **Shapes that cross on one plane split each other's faces (#421).** A circle drawn across a freehand outline (or a
   rectangle across a rectangle) used to leave two faces overlapping, so whichever drew last hid the other (a painted eye
   that poked out past the body showed as a hollow ring). Now both are split where their edges cross, as in SketchUp: the

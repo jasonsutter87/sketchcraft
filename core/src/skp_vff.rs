@@ -38,7 +38,7 @@
 //! their scale gives the tile size. Edge flag bit 0x10 marks soft edges.
 
 use crate::geom;
-use crate::skp::{Entities, SkpFace, SkpFile};
+use crate::skp::{Entities, SkpFace, SkpFile, SkpLine, HIDDEN_FLAG};
 use anyhow::{bail, Context, Result};
 use glam::{DMat4, DVec3, DVec4};
 use std::collections::HashMap;
@@ -461,13 +461,14 @@ fn entities(e: &Node, keys: &Keys, tiles: &mut HashMap<u64, Vec<f64>>) -> Entiti
             }
         }
     }
-    let mut edges: HashMap<u64, (u64, u64, u64)> = HashMap::new();
+    let mut edges: HashMap<u64, (u64, u64, u64, u32)> = HashMap::new();
     for list in e.all(0x138a) {
         for ed in list.all(0xbb8) {
             let Some(h) = ed.get(0x7d0) else { continue };
             let (Some(id), Some(a), Some(b)) = (id_of(&h), ed.get(0xbb9), ed.get(0xbba)) else { continue };
             let flags = h.get(0x7d3).map(|f| f.num()).unwrap_or(0);
-            edges.insert(id, (a.num(), b.num(), flags));
+            let layer = h.get(0x7d2).map_or(0, |t| t.num() as u32);
+            edges.insert(id, (a.num(), b.num(), flags, layer));
         }
     }
     let mut used = std::collections::HashSet::new();
@@ -476,16 +477,13 @@ fn entities(e: &Node, keys: &Keys, tiles: &mut HashMap<u64, Vec<f64>>) -> Entiti
             let h = f.get(0x7d0);
             let material = h.and_then(|h| h.get(0x7d1)).map(|m| m.num()).unwrap_or(0);
             let layer = h.and_then(|h| h.get(0x7d2)).map(|m| m.num()).unwrap_or(0) as u32;
-            // bit 0 of the flags: hidden in SketchUp
-            if h.and_then(|h| h.get(0x7d3)).is_some_and(|f| f.num() & 1 != 0) {
-                continue;
-            }
+            let hidden = h.and_then(|h| h.get(0x7d3)).is_some_and(|f| f.num() & HIDDEN_FLAG != 0);
             let mut rings: Vec<Vec<DVec3>> = Vec::new();
             for lp in f.get(0xdae).map(|l| l.all(0x1194)).unwrap_or_default() {
                 let mut ring = Vec::new();
                 for u in lp.get(0x1195).map(|x| x.all(0xfa0)).unwrap_or_default() {
                     let (Some(eid), rev) = (u.get(0xfa1).map(|x| x.num()), u.get(0xfa2).map(|x| x.num()).unwrap_or(0)) else { continue };
-                    let Some(&(a, b, _)) = edges.get(&eid) else { continue };
+                    let Some(&(a, b, ..)) = edges.get(&eid) else { continue };
                     used.insert(eid);
                     if let Some(p) = verts.get(if rev != 0 { &b } else { &a }) {
                         ring.push(*p);
@@ -508,15 +506,15 @@ fn entities(e: &Node, keys: &Keys, tiles: &mut HashMap<u64, Vec<f64>>) -> Entiti
                 }
             }
             let outer = rings.remove(0);
-            out.faces.push(SkpFace { normal: geom::newell(&outer).normalize_or_zero(), outer, holes: rings, material: material as u32, back: 0, map: None, tex: None, layer });
+            out.faces.push(SkpFace { normal: geom::newell(&outer).normalize_or_zero(), outer, holes: rings, material: material as u32, back: 0, map: None, tex: None, layer, hidden });
         }
     }
-    // soft flags for the faces' edges, and loose lines
-    for (id, (a, b, flags)) in &edges {
+    // soft and hidden flags for the faces' edges, and loose lines
+    for (id, (a, b, flags, layer)) in &edges {
         let (Some(pa), Some(pb)) = (verts.get(a), verts.get(b)) else { continue };
-        let soft = flags & 0x10 != 0;
-        if soft || !used.contains(id) {
-            out.lines.push((*pa, *pb, soft));
+        let (soft, hidden) = (flags & 0x10 != 0, flags & HIDDEN_FLAG != 0);
+        if soft || hidden || !used.contains(id) {
+            out.lines.push(SkpLine { a: *pa, b: *pb, soft, hidden, layer: *layer });
         }
     }
     // placements: grouped in 0x138d/0x1d4c, and (SketchUp 27) listed in 0x138c
@@ -557,7 +555,7 @@ fn entities(e: &Node, keys: &Keys, tiles: &mut HashMap<u64, Vec<f64>>) -> Entiti
                 let h = i.get(0x7d0);
                 out.instance_materials.push(h.and_then(|h| h.get(0x7d1)).map_or(0, |m| m.num() as u32));
                 out.instance_layers.push(h.and_then(|h| h.get(0x7d2)).map_or(0, |m| m.num() as u32));
-                out.instance_hidden.push(h.and_then(|h| h.get(0x7d3)).is_some_and(|f| f.num() & 1 != 0));
+                out.instance_hidden.push(h.and_then(|h| h.get(0x7d3)).is_some_and(|f| f.num() & HIDDEN_FLAG != 0));
                 out.instance_ids.push(h.and_then(|h| id_of(&h)).unwrap_or(0) as u32);
             }
         }

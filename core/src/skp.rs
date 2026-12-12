@@ -13,6 +13,7 @@
 //!
 //! Records this importer understands (sizes in bytes; doubles are inches):
 //!   CVertex   2, then x y z
+//!   (Every drawing element's 12-byte header: byte 4 bit 0 = hidden in SketchUp, byte 10 = its tag.)
 //!   CEdge     12-byte entity header (byte 8 = soft), start vertex, end vertex, curve
 //!   CCurve    3, then a u32 edge count (the edges point at the curve)
 //!   CArcCurve 3, u32 segment count, then 14 doubles (center, normal, axes, angles)
@@ -37,6 +38,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 const INCH: f64 = 0.0254;
 /// The most dimensions one list may give (a damaged file can't flood the model with annotations).
 const MAX_DIMS: usize = 10_000;
+/// The bit of a drawing element's flags that says SketchUp hides it (a placement, face or edge), in either format.
+pub(crate) const HIDDEN_FLAG: u64 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Kind {
@@ -110,12 +113,12 @@ impl Slot {
 #[derive(Clone, Debug)]
 enum Obj {
     Vertex(DVec3),
-    Edge { a: Slot, b: Slot, soft: bool },
-    Face { loops: Vec<Slot>, material: u32, back: u32, layer: u32, normal: DVec3, tex: Option<Box<TexRec>> },
+    Edge { a: Slot, b: Slot, soft: bool, hidden: bool, layer: u32 },
+    Face { loops: Vec<Slot>, material: u32, back: u32, layer: u32, hidden: bool, normal: DVec3, tex: Option<Box<TexRec>> },
     Loop { uses: Vec<Slot> },
     EdgeUse { edge: Slot, reversed: bool, loop_ref: u32 },
     Curve,
-    Instance { def: Slot, m: [f64; 13], material: u32, layer: u32 },
+    Instance { def: Slot, m: [f64; 13], material: u32, layer: u32, hidden: bool },
     Font,
     /// a text label: found and read, not placed (`screen`: fixed to the window, not to the model)
     /// a label: on the screen, or pointing at `anchor` (a point, or a vertex by object index) with its words `leader` away
@@ -236,6 +239,14 @@ impl<'a> Reader<'a> {
     fn head(&mut self) -> R<()> {
         self.attrs()?;
         self.id_field()
+    }
+
+    /// What the 10 bytes of a drawing element's header (right at the cursor) say besides its material: whether
+    /// SketchUp hides it (bit 0 of byte 2, the one flag the files here never set, so read by elimination: byte 6 is the
+    /// soft edge, bytes 3 and 4 are always 1), and its tag, a map index (byte 8; 0: the default; see `layers`).
+    fn element_flags(&self) -> (bool, u32) {
+        let hidden = self.d[self.p + 2] & HIDDEN_FLAG as u8 != 0;
+        (hidden, u16::from_le_bytes([self.d[self.p + 8], self.d[self.p + 9]]) as u32)
     }
 
     fn id_field(&mut self) -> R<()> {
@@ -437,11 +448,12 @@ impl<'a> Reader<'a> {
                 self.head()?;
                 self.need(10)?;
                 let soft = self.d[self.p + 6] != 0;
+                let (hidden, layer) = self.element_flags();
                 self.skip(10)?;
                 let a = self.obj()?;
                 let b = self.obj()?;
                 let _curve = self.obj()?;
-                Obj::Edge { a, b, soft }
+                Obj::Edge { a, b, soft, hidden, layer }
             }
             Kind::Curve => {
                 self.head()?;
@@ -461,7 +473,7 @@ impl<'a> Reader<'a> {
                 self.need(10)?;
                 let material = u16::from_le_bytes([self.d[self.p], self.d[self.p + 1]]) as u32;
                 // the drawing element's tag: a u16 map index at byte 8 (0: the default; see `layers`)
-                let layer = u16::from_le_bytes([self.d[self.p + 8], self.d[self.p + 9]]) as u32;
+                let (hidden, layer) = self.element_flags();
                 self.skip(10)?;
                 let normal = DVec3::new(self.f64()?, self.f64()?, self.f64()?);
                 let _d = self.f64()?;
@@ -477,7 +489,7 @@ impl<'a> Reader<'a> {
                     loops.push(self.obj()?);
                 }
                 let back = self.u16()? as u32; // back material
-                Obj::Face { loops, material, back, layer, normal, tex }
+                Obj::Face { loops, material, back, layer, hidden, normal, tex }
             }
             Kind::Loop => {
                 self.head()?;
@@ -546,7 +558,7 @@ impl<'a> Reader<'a> {
                 // the faces inside left at the default take (SketchUp's paint on a whole group or component)
                 self.need(10)?;
                 let material = u16::from_le_bytes([self.d[self.p], self.d[self.p + 1]]) as u32;
-                let layer = u16::from_le_bytes([self.d[self.p + 8], self.d[self.p + 9]]) as u32;
+                let (hidden, layer) = self.element_flags();
                 self.skip(10)?;
                 let def = self.obj()?;
                 let mut m = [0.0; 13];
@@ -560,7 +572,7 @@ impl<'a> Reader<'a> {
                 if !self.old {
                     self.skip(16)?; // its GUID
                 }
-                Obj::Instance { def, m, material, layer }
+                Obj::Instance { def, m, material, layer, hidden }
             }
         })
     }
@@ -808,7 +820,7 @@ impl<'a> Reader<'a> {
 #[derive(Default, Debug, Clone)]
 pub struct Entities {
     pub faces: Vec<SkpFace>,
-    pub lines: Vec<(DVec3, DVec3, bool)>,
+    pub lines: Vec<SkpLine>,
     pub instances: Vec<(u32, DMat4)>,
     /// each placement's own material (the same order as `instances`; 0 or missing: none)
     pub instance_materials: Vec<u32>,
@@ -863,6 +875,17 @@ pub struct TexRec {
     pub pins: Vec<[f64; 4]>,
 }
 
+/// A line as the file has it: its ends (inches), whether it is soft, whether SketchUp hides it, and its tag (by map
+/// index; 0: the default).
+#[derive(Debug, Clone)]
+pub struct SkpLine {
+    pub a: DVec3,
+    pub b: DVec3,
+    pub soft: bool,
+    pub hidden: bool,
+    pub layer: u32,
+}
+
 #[derive(Debug, Clone)]
 pub struct SkpFace {
     pub outer: Vec<DVec3>,
@@ -879,6 +902,8 @@ pub struct SkpFace {
     pub tex: Option<Box<TexRec>>,
     /// its tag, by map index (0: the default)
     pub layer: u32,
+    /// hidden in SketchUp: it comes across hidden, not left out (Unhide All shows it)
+    pub hidden: bool,
 }
 
 #[derive(Debug, Default)]
@@ -1054,7 +1079,7 @@ fn resolve(r: &Reader, items: &[Slot]) -> Entities {
             continue;
         }
         match r.objects.get(&idx) {
-            Some(Obj::Face { loops, material, back, layer, normal, tex }) => {
+            Some(Obj::Face { loops, material, back, layer, hidden, normal, tex }) => {
                 let mut rings = Vec::new();
                 for l in loops {
                     let Some(Obj::Loop { uses }) = r.kind(*l) else { continue };
@@ -1082,7 +1107,7 @@ fn resolve(r: &Reader, items: &[Slot]) -> Entities {
                         m.copy_from_slice(&t.m[..9]);
                         m
                     });
-                    out.faces.push(SkpFace { outer, holes: rings, material: *material, back: *back, layer: *layer, normal: *normal, map, tex: tex.clone() });
+                    out.faces.push(SkpFace { outer, holes: rings, material: *material, back: *back, layer: *layer, hidden: *hidden, normal: *normal, map, tex: tex.clone() });
                 }
             }
             Some(Obj::Text { screen, text, anchor, path, leader }) => {
@@ -1121,26 +1146,27 @@ fn resolve(r: &Reader, items: &[Slot]) -> Entities {
                     _ => out.dims_skipped += 1,
                 }
             }
-            Some(Obj::Instance { def, m, material, layer }) => {
+            Some(Obj::Instance { def, m, material, layer, hidden }) => {
                 if let Some(d) = def.index() {
                     let t = placement_matrix(m);
                     out.instances.push((d, t));
                     out.instance_materials.push(*material);
                     out.instance_layers.push(*layer);
+                    out.instance_hidden.push(*hidden);
                 }
             }
             _ => {}
         }
     }
-    // loose lines: edges listed directly that no face uses
+    // loose lines: edges listed directly that no face uses (and a face's own that SketchUp hides)
     for it in items {
         if let Some(idx) = it.index() {
-            if face_edges.contains(&idx) {
-                continue;
-            }
-            if let Some(Obj::Edge { a, b, soft }) = r.objects.get(&idx) {
+            if let Some(Obj::Edge { a, b, soft, hidden, layer }) = r.objects.get(&idx) {
+                if face_edges.contains(&idx) && !*hidden {
+                    continue;
+                }
                 if let (Some(pa), Some(pb)) = (point(*a), point(*b)) {
-                    out.lines.push((pa, pb, *soft));
+                    out.lines.push(SkpLine { a: pa, b: pb, soft: *soft, hidden: *hidden, layer: *layer });
                 }
             }
         }
@@ -2251,8 +2277,15 @@ impl Build<'_> {
     /// A list's untagged faces (with its loose lines), and its faces on each tag: SketchCraft tags groups and
     /// components, not faces, so faces drawn on a tag come across in a group of their own carrying it.
     fn split(&self, e: &Entities) -> (Entities, Vec<(u32, Entities)>) {
-        let mut plain = Entities { lines: e.lines.clone(), ..Default::default() };
+        let mut plain = Entities::default();
         let mut tagged: BTreeMap<u32, Entities> = BTreeMap::new();
+        for l in &e.lines {
+            if self.file.layers.contains_key(&l.layer) {
+                tagged.entry(l.layer).or_default().lines.push(l.clone());
+            } else {
+                plain.lines.push(l.clone());
+            }
+        }
         for f in &e.faces {
             if self.file.layers.contains_key(&f.layer) {
                 tagged.entry(f.layer).or_default().faces.push(f.clone());
@@ -2577,13 +2610,13 @@ fn fill(m: &mut Model, e: &Entities, file: &SkpFile, inherit: Option<u32>) -> us
         match mat.and_then(|k| file.textures.get(&k)).map(|t| (t.tile, t.tile * t.aspect)) {
             Some(tile) => {
                 let map = texture_map(f.normal, if own { f.map } else { None }, tile);
-                mesh.face_mapped(&outer, &holes, key, Some(&map));
+                mesh.face_with(&outer, &holes, key, Some(&map), f.hidden);
             }
-            None => mesh.face(&outer, &holes, key),
+            None => mesh.face_with(&outer, &holes, key, None, f.hidden),
         }
     }
-    for (a, b, soft) in &e.lines {
-        mesh.line(*a * INCH, *b * INCH, *soft);
+    for l in &e.lines {
+        mesh.line_flagged(l.a * INCH, l.b * INCH, l.soft, l.hidden);
     }
     mesh.finish().0
 }
@@ -2664,6 +2697,7 @@ fn merge_into(m: &mut Model, src: &Model, gid: Id, t: DMat4, weld: &mut Weld) {
         let id = weld.edge(m, map[&e.a], map[&e.b], gid);
         let ne: &mut Edge = m.edges.get_mut(&id).unwrap();
         ne.soft = e.soft;
+        ne.hidden |= e.hidden;
     }
     for (k, mat) in &src.materials {
         m.materials.entry(k.clone()).or_insert(mat.clone());
@@ -2690,7 +2724,7 @@ fn merge_into(m: &mut Model, src: &Model, gid: Id, t: DMat4, weld: &mut Weld) {
             holes: f.holes.iter().map(ring).collect(),
             material: f.material.clone(),
             group: Some(gid),
-            hidden: false,
+            hidden: f.hidden,
             tex: None,
             uv: f.uv.as_ref().map(|u| crate::model::FaceUv { outer: corners(&u.outer), holes: u.holes.iter().map(corners).collect() }),
             vcol: None,
