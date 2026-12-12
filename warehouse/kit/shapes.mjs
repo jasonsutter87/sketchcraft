@@ -17,7 +17,19 @@ export const PULL_THICKNESS = 0.012;
 export const SIGN_GAP = 0.002;
 /** the four corners of a rectangle centred on the origin, half-sizes hx and hy: [[x, y]] */
 export const corners = (hx, hy) => [[-hx, -hy], [hx, -hy], [-hx, hy], [hx, hy]];
+/** a plan point turned about a centre by `deg` degrees, counter-clockwise seen from +z: where a part turned with `rot` puts it */
+export const turnPoint = ([x, y], [cx, cy], deg) => {
+  const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  return [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c];
+};
+/** the width and depth a set of plan points [[x, y]] spans: [dx, dy] */
+export const spanOf = (points) => [0, 1].map((i) => Math.max(...points.map((p) => p[i])) - Math.min(...points.map((p) => p[i])));
 const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+// the faces `relief` can cut into: the two axes lying in the face (u, v), the axis through it (w) and which end of w it is (out)
+const FACES = {
+  top: { u: 0, v: 1, w: 2, out: 1 }, bottom: { u: 0, v: 1, w: 2, out: -1 }, front: { u: 0, v: 2, w: 1, out: -1 },
+  back: { u: 0, v: 2, w: 1, out: 1 }, left: { u: 1, v: 2, w: 0, out: -1 }, right: { u: 1, v: 2, w: 0, out: 1 },
+};
 const round = (v) => Math.round(v * 1e4) / 1e4; // to 0.1 mm: keeps the command lists short and stable
 const r3 = (v) => v.map(round);
 const ref = (name) => `@${name}`;
@@ -124,16 +136,60 @@ export function makeKit() {
     /** n identical boards stepped by `pitch` [dx, dy, dz] from the first (centred at `at`, base z): shelves, pickets, planks */
     slats: (name, { at: [x, y, z], size, count, pitch: [dx, dy, dz], mat }) => kit.group(name,
       ...Array.from({ length: count }, (_, i) => kit.box(`Board ${i + 1}`, { at: [x + i * dx, y + i * dy, z + i * dz], size, mat }))),
+    /** a flat outline in the plane across `across` ("x": the side view, outline = [[y, z]]; "y": the front view, outline = [[x, z]]) pushed
+     *  `width` along that axis, starting at `c - width / 2` (centred on c) */
+    prism(name, { across = "x", c = 0, width, outline, mat, rot }) {
+      const at = ([u, z]) => (across === "x" ? [c - width / 2, u, z] : [u, c - width / 2, z]);
+      return kit.extrude(name, { points: outline.map(at), dist: width, toward: AXES[across], mat, rot });
+    },
+    /** a plan-view outline ([[x, y]]) standing on z and pushed up h: boards cut to a shape (a wedge, a finger, a taper). `taper` scales the top
+     *  face about the outline's middle (0.5: it narrows to half) so the sides lean: a cone-like tier, a pillow's dome */
+    plan(name, { points, z = 0, h, taper = 1, mat, rot }) {
+      const f = uid("f"), up = uid("t"), mid = [0, 1].map((i) => points.reduce((sum, p) => sum + p[i], 0) / points.length);
+      return part(name, [
+        { cmd: "polygon", points: points.map(([x, y]) => r3([x, y, z])), as: f },
+        { cmd: "pushpull", face: ref(f), distance: round(h), toward: AXES.z, as: up },
+        ...(taper === 1 ? [] : [{ cmd: "scale", ids: [ref(up)], center: r3([...mid, z + h]), factor: round(taper) }]),
+      ], { mat, rot });
+    },
     /** a board seen end-on, slanted: a strip from [u, z] to [u, z] in the plane across `across` ("x": the side view, u = y;
      *  "y": the front view, u = x), t thick across its run and `width` wide along the other axis, centred on `c`.
      *  `grounded` lifts it just enough that its lowest corner rests on z = 0 (a slanted leg's foot is cut square to its run). */
     beam(name, { across = "x", c = 0, width, from: [u0, z0], to: [u1, z1], t, mat, rot, grounded = false }) {
       const run = Math.hypot(u1 - u0, z1 - z0), du = (-(z1 - z0) / run) * (t / 2), dz = ((u1 - u0) / run) * (t / 2);
       const lift = grounded ? -Math.min(z0 + dz, z0 - dz, z1 + dz, z1 - dz) : 0;
-      const side = [[u0 + du, z0 + dz + lift], [u1 + du, z1 + dz + lift], [u1 - du, z1 - dz + lift], [u0 - du, z0 - dz + lift]];
-      const at = ([u, z]) => (across === "x" ? [c - width / 2, u, z] : [u, c - width / 2, z]);
-      return kit.extrude(name, { points: side.map(at), dist: width, toward: AXES[across], mat, rot });
+      const outline = [[u0 + du, z0 + dz + lift], [u1 + du, z1 + dz + lift], [u1 - du, z1 - dz + lift], [u0 - du, z0 - dz + lift]];
+      return kit.prism(name, { across, c, width, outline, mat, rot });
     },
+    /** a board with pockets, grooves and notches taken out of one face: `at` = centre of the footprint on its base, face = "top" | "bottom" |
+     *  "front" (-Y) | "back" | "left" (-X) | "right". cuts = [{ u: [from, to], v: [from, to], depth }] measured on that face from the board's
+     *  lowest corner (u, v = the two axes of the face in x, y, z order); a depth of the whole thickness cuts clean through. */
+    relief(name, { at: [x, y, z], size, face = "top", cuts, mat, rot }) {
+      const { u: ua, v: va, w: wa, out } = FACES[face], lo = [x - size[0] / 2, y - size[1] / 2, z];
+      const [U, V, W] = [size[ua], size[va], size[wa]].map(round);
+      const breaks = (len, spans) => [...new Set([0, round(len), ...spans.flat().map((s) => Math.min(len, Math.max(0, round(s))))])].sort((a, b) => a - b);
+      const us = breaks(U, cuts.map((c) => c.u)), vs = breaks(V, cuts.map((c) => c.v));
+      const depthAt = (u, v) => Math.max(0, ...cuts.filter((c) => u > c.u[0] && u < c.u[1] && v > c.v[0] && v < c.v[1]).map((c) => c.depth));
+      const strips = []; // [{ v0, v1, runs: [{ u0, u1, depth }] }] with equal neighbours merged
+      for (let j = 0; j < vs.length - 1; j++) {
+        const runs = [];
+        for (let i = 0; i < us.length - 1; i++) {
+          const depth = depthAt((us[i] + us[i + 1]) / 2, (vs[j] + vs[j + 1]) / 2), last = runs[runs.length - 1];
+          if (last && last.depth === depth) last.u1 = us[i + 1]; else runs.push({ u0: us[i], u1: us[i + 1], depth });
+        }
+        const prev = strips[strips.length - 1];
+        if (prev && JSON.stringify(prev.runs) === JSON.stringify(runs)) prev.v1 = vs[j + 1]; else strips.push({ v0: vs[j], v1: vs[j + 1], runs });
+      }
+      const boxes = strips.flatMap(({ v0, v1, runs }, s) => runs.filter((r) => r.depth < W - 1e-6).map((r, i) => {
+        const mn = [...lo], sz = [size[0], size[1], size[2]];
+        mn[ua] += r.u0; sz[ua] = r.u1 - r.u0; mn[va] += v0; sz[va] = v1 - v0;
+        sz[wa] = W - r.depth; if (out < 0) mn[wa] += r.depth;
+        return kit.box(`Part ${s + 1}.${i + 1}`, { at: [mn[0] + sz[0] / 2, mn[1] + sz[1] / 2, mn[2]], size: sz });
+      }));
+      return part(name, boxes.flat(), { mat, rot });
+    },
+    /** parts turned together: the whole group rotates about `rot.center` on `rot.axis` by `rot.angle` degrees */
+    turned: (name, rot, ...parts) => part(name, parts.flat(), { rot }),
     /** a table: a top of thickness `top` on four legs standing `inset` in from its edge; round makes a disc (width = diameter) */
     table(name, { at: [x, y, z], size: [w, d, h], top = 0.04, leg = 0.05, inset = 0.04, mat, legMat = mat, round: isRound = false, shelf }) {
       const legH = h - top, reach = (a) => a / 2 - inset - leg / 2, diag = ((w / 2 - inset) * Math.SQRT1_2) - leg / 2;

@@ -16,11 +16,16 @@ Models are organised **category > pack > model**, after SketchUp's 3D Warehouse:
 | Interior design | Bedroom | bed (twin, full, queen, king), nightstand, dresser, tall chest, wardrobe, desk, desk chair, bench, floor mirror, table lamp |
 | Woodworking | Shop furniture | workbench (with vise, rolling), sawhorse, rolling tool chest, pegboard tool wall, lumber rack, assembly table, outfeed table, shop stool, router table, mobile base cart |
 | Woodworking | Cabinet boxes | base cabinet box, wall cabinet box, tall pantry box, drawer box, face frame, frameless (Euro) box, shelf with shelf pins, blind corner cabinet box, vanity box, sink base box |
+| Woodworking | Joinery samples | mortise and tenon, through dovetail, half-blind dovetail, box joint, half-lap, bridle joint, dado, rabbet, dowel joint, pocket-hole joint (each pulled apart so the joint reads) |
+| Woodworking | Jigs | crosscut sled, tapering jig, featherboard, push block (and stick), circle-cutting jig, dowelling jig, drill press table with fence, miter sled, bench hook, shooting board |
+| Architecture | Doors and windows | interior door, exterior door with sidelights, sliding patio door, French doors, barn door, garage door, double-hung window, casement window, picture window, sliding window |
+| Architecture | Stairs and railings | straight stair, L-shaped stair with landing, spiral stair, open-riser stair, handrail section, baluster railing, glass railing, cable railing, deck stairs, ladder |
 | Landscape | Backyard | picnic table, patio table, patio chair, Adirondack chair, raised garden bed, gas grill, fence panel, garden gate, planter, garden shed, fire pit |
 
 Every model has variants (a 2 m and a 3 m shelter, a single and a double vanity). Real-world sizes, in metres: Z is up and the
 front faces -Y. Each model builds at the origin as **one top-level group** named after the model, with a sub-group per part.
-Wall-mounted things (mirror, towel bar, medicine cabinet, wall toilet paper holder, upper cabinet, range hood, picture, clock, curtains, wall shelf, pegboard, lumber rack, wall cabinet box) have their back on the plane y = 0.
+Wall-mounted things (mirror, towel bar, medicine cabinet, wall toilet paper holder, upper cabinet, range hood, picture, clock, curtains, wall shelf, pegboard, lumber rack, wall cabinet box, handrail section, ladder, barn door's rail) have their back on the plane y = 0.
+Doors and windows are wall-ready units: centred on x = 0 and y = 0 (the wall's thickness), standing on z = 0 (raise a window to its sill height), the front facing -Y; a door unit's size is its frame with casing, a window's is its frame with the inside stool projecting at the front. Stairs climb toward +Y from the first riser at y = 0. Joinery samples show each joint exploded: the two boards are pulled apart along the direction the joint assembles.
 
 ## What a recipe is
 
@@ -36,12 +41,15 @@ The commands use the **SketchCraft AI training format** (`tools/minimodel/lib/sp
 `"as"` names and `"@name"` references and never raw ids. The kit (`kit/`) writes them:
 
 - `kit/palette.mjs`: every material, in one place. Paint by name (`"oak"`, `"chrome"`, `"safetyOrange"`).
-- `kit/shapes.mjs`: `box`, `cyl` (any axis), `frustum` (cones), `extrude` (any outline), `beam` (a slanted board, in side or front view),
+- `kit/shapes.mjs`: `box`, `cyl` (any axis), `frustum` (cones), `extrude` (any outline), `prism` (a side or front outline pushed across), `plan` (a plan outline stood up, optionally tapered), `relief` (a board with pockets, grooves and notches cut from one face), `turned` (parts rotated together), `beam` (a slanted board, in side or front view),
   `slats` (n boards stepped along a vector: shelves, pickets), `legs`, `table`, `cushion`, `panel`, `door` (slab and handle), `drawers`
   (fronts with bar pulls, in rows and columns), `counter` (a slab with sunk basins), `signPlate`, `postSign`, `group`.
 - `kit/fixtures.mjs`: shared assemblies: `faucet`, `cabinet` (carcass, toe kick and a front of door and drawer rows), `baseCabinet` (with its
   stone counter), `chest` (a case piece on legs or a kick), `sofa` (sofa, loveseat and armchair), `lamp`, `fencePanel`, `pullBar`, `swivelChair` (the five-star office chair), `legFrame` (legs, aprons and lower rails for a bench or table), `caseBox` (a plywood cabinet carcass as cut parts, with toe kick or feet, shelves, shelf pins and a plumbing cut-out), `casters`, `dogHoles` (a row of bench-top holes), `leafRing` (leaves fanned round a point: plants) and `orb` (a rough ball).
-- `kit/dimensions.mjs`: real-world sizes the packs share (counter 91 cm, wall cabinets at 1.37 m, seat 43 cm, mattress sizes, desk 75 cm, 3/4 in cabinet panels, box heights, workbench 91 cm).
+- `kit/openings.mjs`: doors and windows: `rectFrame` (a frame of four members), `muntins` (a grid of bars), `sash` (frame, glass and bars), `doorFrame` (jambs and casing round an opening), `panelLeaf`, `lockset`, `hinges` and `windowFrame` (with its stool), with the `JAMB`, `CASING` and `WINDOW` sizes.
+- `kit/stairs.mjs`: `stairFlight` (notched stringers, treads, risers, open or decked), `stairGuard` (newels, handrail on the pitch line, balusters), `stringerOutline`, `flightSize` and `pitchLine`.
+- `kit/joinery.mjs`: `cornerJoint` (box, through dovetail and half-blind dovetail pulled apart) and the stock every joint sample is cut from.
+- `kit/dimensions.mjs`: real-world sizes the packs share (counter 91 cm, wall cabinets at 1.37 m, seat 43 cm, mattress sizes, desk 75 cm, 3/4 in cabinet panels, box heights, workbench 91 cm, 1x and 2x stock, door and window sizes, stair rise and run, guard and handrail heights).
 - `kit/model.mjs`: `assemble(meta, params, (kit, params) => [...parts])` wraps the parts in the one top-level group and checks
   the params against their ranges.
 

@@ -22,7 +22,7 @@ const entries = (await loadRecipes()) as { modelId: string; recipe: Recipe }[];
 
 describe("warehouse recipes (no engine)", () => {
   it("finds every pack", () => {
-    expect(entries.length).toBeGreaterThanOrEqual(100);
+    expect(entries.length).toBeGreaterThanOrEqual(140);
   });
   for (const entry of entries) {
     it(`${entry.modelId}: exports are well formed and its commands fit the training table`, () => {
@@ -38,7 +38,7 @@ describe("warehouse recipes (no engine)", () => {
     for (const id of ids) expect(id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
   });
   it("refuses a param outside its range or one that does not exist", () => {
-    const { meta } = entries[0].recipe as unknown as { meta: object };
+    const { meta } = entries.find((e) => e.modelId === "sawhorse")!.recipe as unknown as { meta: object };
     expect(() => resolveParams(meta, { nonsense: 1 })).toThrow(/unknown param/);
     expect(() => resolveParams(meta, { height: 99 })).toThrow(/outside/);
   });
