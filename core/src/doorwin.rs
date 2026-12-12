@@ -26,6 +26,8 @@ const ROUGH: ((f64, f64), (f64, f64)) = ((0.2, 5.0), (0.2, 3.5));
 const ROUGH_KIND: &str = "rough";
 /// The least wall left between two openings, in metres.
 const GAP: f64 = 0.05;
+/// Two outlines whose corners are this close (metres) are one place: a copy made right on its original adds no hole.
+const SAME_PLACE: f64 = 1e-5;
 
 /// The IFC class of a door or window (a rough opening is no building element: none).
 fn ifc_class(kind: &str) -> Option<&'static str> {
@@ -361,6 +363,20 @@ impl Model {
         Some(back.iter().map(|p| i.transform.transform_point3(*p)).collect())
     }
 
+    /// Refuse a component `id` whose back outline lies where another door or window has cut its hole (or within `GAP`
+    /// of it): the two cuts would cross and leave the wall open (the same refusal `opening` gives).
+    fn refuse_clash(&self, id: Id, outline: &[DVec3], scope: &Scope) -> Result<()> {
+        for (&other, i) in &self.instances {
+            let same_place = |o: &[DVec3]| o.len() == outline.len() && outline.iter().all(|p| o.iter().any(|q| p.distance(*q) < SAME_PLACE));
+            let clashes = |o: &Vec<DVec3>| outlines_clash(outline, o) && !same_place(o) && openings::find_hole(self, scope, o).is_some();
+            if other != id && self.cutting_outline(other).is_some_and(|o| clashes(&o)) {
+                let kind = self.instances.get(&id).and_then(|me| sized(self.definitions.get(&me.def)?)).map_or("opening", |(kind, ..)| kind);
+                bail!("that {kind} would overlap or touch {} already in this wall: leave at least {} cm of wall between them", i.name, GAP * 100.0);
+            }
+        }
+        Ok(())
+    }
+
     /// Cut a hole for each of the components among `ids` that cuts and now lies on a face, unless one is already there
     /// (placed, moved or copied by hand, as the Window tool does when it places one).
     pub(crate) fn cut_where_they_lie(&mut self, ids: &[Id]) -> Result<()> {
@@ -368,6 +384,8 @@ impl Model {
         let scope = Scope::around(self, outlines.iter().map(|(_, outline)| outline));
         for (id, outline) in &outlines {
             crate::deadline::poll();
+            // before the host is looked for: a copy half in another opening's hole has none under its middle
+            self.refuse_clash(*id, outline, &scope)?;
             let Some(host) = openings::host_under(self, &scope, outline) else { continue };
             self.check_unlocked(&[host])?;
             let i = &self.instances[id];

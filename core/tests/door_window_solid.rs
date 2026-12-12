@@ -147,26 +147,48 @@ fn move_then_rebuild_does_not_corrupt_the_wall() {
     after_rebuild(&mut e, g, json!({"thickness": 0.3}));
 }
 
+/// What a refused copy must leave alone: the faces (and their total area), the components and whether the wall is closed.
+fn state(e: &Engine) -> (usize, usize, String) {
+    (e.model.faces.len(), e.model.instances.len(), format!("{:.6}", e.model.faces.keys().map(|&k| e.model.face_area(k)).sum::<f64>()))
+}
+
+fn refused_whole(e: &mut Engine, cmd: Value) {
+    let before = state(e);
+    let r = run(e, cmd.clone());
+    assert_eq!(r["ok"], false, "{cmd} -> {r}");
+    assert!(r["error"].as_str().unwrap().contains("would overlap or touch"), "{r}");
+    assert_eq!(state(e), before, "{cmd} left something behind");
+    assert!(solid(e), "{cmd} left the wall open");
+}
+
 #[test]
-fn duplicate_then_rebuild_does_not_corrupt_the_wall() {
+fn a_copy_that_overlaps_its_original_is_refused_and_the_wall_is_left_as_it_was() {
     let (mut e, g, ids) = two_windows();
-    ok(&mut e, json!({"cmd": "duplicate", "ids": [ids[0]], "by": [0.3, 0, 0]}));
+    // offsets up to the width (1.0 m) and a little past it (the 5 cm gap) all overlap or touch
+    for dx in [0.3, 0.5, 1.0, 1.04, -0.9] {
+        refused_whole(&mut e, json!({"cmd": "duplicate", "ids": [ids[0]], "by": [dx, 0, 0]}));
+    }
+    // a copy right on its original adds no hole and is still allowed
+    ok(&mut e, json!({"cmd": "duplicate", "ids": [ids[0]], "by": [0, 0, 0]}));
+    assert!(solid(&mut e));
+    // and a copy that is clear of the others is still made, cut and solid
+    ok(&mut e, json!({"cmd": "duplicate", "ids": [ids[0]], "by": [-1.5, 0, 0]}));
+    assert!(solid(&mut e));
     after_rebuild(&mut e, g, json!({"height": 2.8}));
 }
 
 #[test]
-fn array_then_rebuild_does_not_corrupt_the_wall() {
+fn an_array_whose_copies_overlap_is_refused_whole() {
     let (mut e, g, ids) = two_windows();
-    ok(&mut e, json!({"cmd": "array", "ids": [ids[0]], "count": 3, "by": [0.5, 0, 0]}));
+    refused_whole(&mut e, json!({"cmd": "array", "ids": [ids[0]], "count": 3, "by": [0.5, 0, 0]}));
+    // copies spaced apart (but not onto the other window, 2.5 m along) are fine
+    ok(&mut e, json!({"cmd": "array", "ids": [ids[0]], "count": 2, "by": [-1.2, 0, 0]}));
+    assert!(solid(&mut e));
     after_rebuild(&mut e, g, json!({"height": 2.7}));
 }
 
 #[test]
-fn a_rebuild_says_which_openings_it_left_out() {
-    let (mut e, g, ids) = two_windows();
-    // a copy lands on the first window (a move onto it would be refused)
-    ok(&mut e, json!({"cmd": "duplicate", "ids": [ids[1]], "by": [-2.5, 0, 0]}));
-    let r = ok(&mut e, json!({"cmd": "rebuild", "group": g, "set": {"thickness": 0.3}}));
-    assert_eq!(r["openings"], 2, "{r}");
-    assert_eq!(r["openings_overlapping"], 1, "{r}");
+fn a_copy_almost_onto_another_window_is_refused() {
+    let (mut e, _g, ids) = two_windows();
+    refused_whole(&mut e, json!({"cmd": "duplicate", "ids": [ids[1]], "by": [-2.4, 0, 0]}));
 }
