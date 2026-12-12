@@ -7,3 +7,7 @@ opt-level = 3
 
 [profile.dev]
 opt-level = 1
+
+# tiny_http 0.12.0 with its worker pool fixed (vendor/tiny_http/PATCH.md): the bridge answers a burst of connections
+[patch.crates-io]
+tiny_http = { path = "vendor/tiny_http" }

@@ -66,6 +66,7 @@ What changed in each SketchCraft release, newest first. The format follows
   in-window menu bar back.
 
 ### Fixed
+- **The dev bridge answers every connection of a browser's first burst (Refs #664).** The HTTP library's worker pool queued a connection for a worker that was already taken, so with five or more connections at once the last requests were never read: the page never got its first scene (the intermittent browser-suite failure). `vendor/tiny_http` is tiny_http 0.12.0 with that one change (`vendor/tiny_http/PATCH.md`). The desktop app does not use this server.
 - **Sheet DXFs write each edge as one LINE (Refs #671)** instead of the hidden-line pass's short pieces.
 - **The townhouse sample's Bed 2 door is clear of the bath wall (Refs #658).**
 - **A guest's Build with friends bar shows the room's name.**
