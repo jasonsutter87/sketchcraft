@@ -54,12 +54,17 @@ impl<'a> Mesh<'a> {
 
     /// A loose line (kept, e.g. soft seams or wires).
     pub fn line(&mut self, a: DVec3, b: DVec3, soft: bool) {
+        self.line_flagged(a, b, soft, false);
+    }
+
+    /// As `line`, hidden when the source hides it (also a face's own edge: the line then hides that edge).
+    pub fn line_flagged(&mut self, a: DVec3, b: DVec3, soft: bool, hidden: bool) {
         let (va, vb) = (self.vertex(a), self.vertex(b));
         if va != vb {
-            let e = self.edge(va, vb);
-            if soft {
-                self.m.edges.get_mut(&e).unwrap().soft = true;
-            }
+            let id = self.edge(va, vb);
+            let e = self.m.edges.get_mut(&id).unwrap();
+            e.soft |= soft;
+            e.hidden |= hidden;
         }
     }
 
@@ -71,6 +76,11 @@ impl<'a> Mesh<'a> {
     /// As `face`, and with `uv` the face keeps its picture's place at each corner (`Face::uv`), worked out from the
     /// corner's point (an import that knows where its textures sit).
     pub fn face_mapped(&mut self, outer: &[DVec3], holes: &[Vec<DVec3>], material: Option<String>, uv: Option<&dyn Fn(DVec3) -> [f32; 2]>) {
+        self.face_with(outer, holes, material, uv, false);
+    }
+
+    /// As `face_mapped`, and `hidden` when the source hides the face (it is kept, and Unhide All shows it).
+    pub fn face_with(&mut self, outer: &[DVec3], holes: &[Vec<DVec3>], material: Option<String>, uv: Option<&dyn Fn(DVec3) -> [f32; 2]>, hidden: bool) {
         crate::deadline::poll();
         let n = geom::newell(outer);
         if n == DVec3::ZERO {
@@ -81,7 +91,7 @@ impl<'a> Mesh<'a> {
         let flat = outer.iter().all(|p| (*p - c).dot(n).abs() < 1e-4);
         if !flat && outer.len() > 3 {
             for k in 1..outer.len() - 1 {
-                self.face_mapped(&[outer[0], outer[k], outer[k + 1]], &[], material.clone(), uv);
+                self.face_with(&[outer[0], outer[k], outer[k + 1]], &[], material.clone(), uv, hidden);
             }
             return;
         }
@@ -120,7 +130,7 @@ impl<'a> Mesh<'a> {
             let at = |r: &Vec<Id>| r.iter().map(|v| f(self.m.vertices[v].p)).collect::<Vec<_>>();
             crate::model::FaceUv { outer: at(&ring), holes: holes.iter().map(at).collect() }
         });
-        self.m.faces.insert(id, Face { outer: ring, holes, material, group: self.group, hidden: false, tex: None, uv, vcol: None, uv2: None });
+        self.m.faces.insert(id, Face { outer: ring, holes, material, group: self.group, hidden, tex: None, uv, vcol: None, uv2: None });
         self.faces += 1;
     }
 

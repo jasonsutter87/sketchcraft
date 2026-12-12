@@ -19,6 +19,9 @@ use std::collections::{BTreeMap, HashMap};
 pub const ASSET_NAMES: [&str; 3] = ["index.html", "viewer.js", "viewer.css"];
 /// The file this module writes: the model and the page's settings.
 pub const MODEL_FILE: &str = "model.js";
+/// The file of the "model file only" export: the same data as `model.js`, as plain JSON, for the hosted viewer to load
+/// from any https address (`app/src/viewer/source.ts`). Data only: it holds no script.
+pub const MODEL_JSON: &str = "model.json";
 /// The place in `index.html` where the page's title goes (escaped).
 pub const TITLE_SLOT: &str = "{{title}}";
 /// The name the page's data goes under, which `viewer.js` reads.
@@ -69,11 +72,15 @@ pub struct Request {
     pub camera: Option<Value>,
     /// the controls the page shows (`CONTROLS`); none: `DEFAULT_CONTROLS`
     pub controls: Option<Vec<String>>,
+    /// write only the data as JSON (no page, no viewer files): for the hosted viewer
+    pub file_only: bool,
 }
 
 /// The files of the page, and their sizes.
 pub struct Page {
     pub files: Vec<(String, Vec<u8>)>,
+    /// `files` is the one JSON data file, written to the path itself rather than into a folder
+    pub file_only: bool,
     /// saved scenes that got their own copy of the geometry, and how many were left to the base picture for lack of room
     pub pictures: usize,
     pub left_out: usize,
@@ -235,7 +242,8 @@ fn stamp(bytes: &[u8]) -> u64 {
 /// Build the page for `model`. `files` are the viewer's files as (name, text), see `ASSET_NAMES`.
 pub fn build(model: &Model, req: &Request, files: &[(String, String)]) -> Result<Page> {
     let mut assets: BTreeMap<&str, &str> = BTreeMap::new();
-    for (name, body) in files {
+    // the data file alone needs none of the viewer's files
+    for (name, body) in files.iter().filter(|_| !req.file_only) {
         if !ASSET_NAMES.contains(&name.as_str()) {
             bail!("{name:?} is not a file of the web page");
         }
@@ -246,7 +254,7 @@ pub fn build(model: &Model, req: &Request, files: &[(String, String)]) -> Result
             bail!("{name} is given twice");
         }
     }
-    for name in ASSET_NAMES {
+    for name in ASSET_NAMES.iter().filter(|_| !req.file_only) {
         if !assets.contains_key(name) {
             bail!("the viewer's {name} is missing: export from the SketchCraft app, which has it");
         }
@@ -322,6 +330,9 @@ pub fn build(model: &Model, req: &Request, files: &[(String, String)]) -> Result
         "pictures": pictures.iter().map(|p| b64.encode(p)).collect::<Vec<_>>(),
     });
     let count = pictures.len();
+    if req.file_only {
+        return Ok(Page { files: vec![(MODEL_JSON.to_string(), serde_json::to_vec(&data)?)], file_only: true, pictures: count - 1, left_out });
+    }
     let model_js = format!("window.{GLOBAL}={};\n", script_safe(&serde_json::to_string(&data)?));
 
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
@@ -330,11 +341,18 @@ pub fn build(model: &Model, req: &Request, files: &[(String, String)]) -> Result
         files.push((name.to_string(), if name == "index.html" { body.replace(TITLE_SLOT, &escape_html(&title)).into_bytes() } else { body.as_bytes().to_vec() }));
     }
     files.push((MODEL_FILE.to_string(), model_js.into_bytes()));
-    Ok(Page { files, pictures: count - 1, left_out })
+    Ok(Page { files, file_only: false, pictures: count - 1, left_out })
 }
 
 /// Write the page into the folder `path`, or as a .zip of the same files when `path` ends in .zip (a browser has no folder to write to).
 pub fn write(page: &Page, path: &str) -> Result<()> {
+    if page.file_only {
+        let [(_, body)] = page.files.as_slice() else { bail!("the data file is one file") };
+        if std::path::Path::new(path).is_dir() {
+            bail!("{path} is a folder: pick a file name for the model file");
+        }
+        return Ok(crate::safety::write_atomic(path, body)?);
+    }
     if path.to_ascii_lowercase().ends_with(".zip") {
         use std::io::Write as _;
         let mut buf = std::io::Cursor::new(Vec::new());

@@ -12,7 +12,7 @@ export default defineConfig({
     // the same browsers as the app (see vite.config.ts)
     target: ["safari15", "chrome100", "firefox100"],
     cssCodeSplit: false,
-    lib: { entry: "src/viewer/main.ts", name: "SketchCraftViewer", formats: ["iife"], fileName: () => "viewer.js", cssFileName: "viewer" },
+    lib: { entry: "src/viewer/embedded.ts", name: "SketchCraftViewer", formats: ["iife"], fileName: () => "viewer.js", cssFileName: "viewer" },
   },
   define: { "import.meta.env.DEV": "false" },
 });

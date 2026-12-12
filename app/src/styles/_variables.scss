@@ -55,3 +55,13 @@ $viewer-accent: #6b5cff;
 $viewer-glass: rgba(255, 255, 255, 0.92);
 $viewer-edge: rgba(29, 30, 36, 0.14);
 $viewer-gap: 8px;
+$viewer-title-size: 20px;
+
+// Build with friends (group/): the bar over the model, the code in the dialog, a builder's name tag
+$group-code-size: 38px;
+$group-avatar: 22px;
+$group-swatch: 20px;
+$group-chat-height: 180px;
+$group-state-ok: $green;
+$group-state-wait: #f0b429;
+$group-state-bad: #d92d20;

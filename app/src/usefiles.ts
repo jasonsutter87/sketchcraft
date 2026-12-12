@@ -361,6 +361,15 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
       const r = await run({ cmd: "section", ...plane, path });
       if (r.ok) say(`Exported the section cut to ${path.split("/").pop()}`);
     },
+    /** The view on screen as flat 2D lines, hidden lines removed. A perspective view is flattened along the way the camera looks. */
+    viewDxf: async (parallel: boolean) => {
+      const path = await pickSave(`${modelBase(currentFile)} view.dxf`, "dxf", "DXF");
+      if (!path) return;
+      const r = await run({ cmd: "export_view_dxf", path, camera: api.current!.camera() });
+      if (!r.ok) return;
+      const name = path.split("/").pop();
+      say(parallel ? `Exported the view to ${name}` : `Exported the view to ${name} as a parallel (flat) drawing: perspective is not kept. Switch to Parallel for a drawing to scale.`);
+    },
     blueprint: async () => {
       const base = modelBase(currentFile);
       const path = await pickSave(`${base} blueprint.pdf`, "pdf", "PDF");

@@ -39,6 +39,8 @@ export interface MenuCtx {
   showRight: boolean;
   leftTabs: string[];
   desktop: boolean;
+  /** Build with friends can be used here (the desktop app, or a dev build); the menu item is hidden otherwise */
+  groupBuild: boolean;
   /** Blender can render here (not on a phone or in the browser build); its menu item is hidden otherwise */
   blender: boolean;
   /** TextureCraft is installed here (found by the desktop side); the Tools item is hidden otherwise */
@@ -52,6 +54,8 @@ export interface MenuCtx {
     upload: () => void;
     export: (format: string) => void;
     section: (format: "svg" | "dxf") => void;
+    /** the current view as flat 2D lines (DXF) */
+    viewDxf: () => void;
     png: () => void;
     exportTexture: () => void;
     tour: () => void;
@@ -128,7 +132,7 @@ export interface MenuCtx {
     tangent: (i: "auto" | "linear" | "stepped" | "flat") => void;
   };
   // dialogs and links
-  open: Record<"graphEditor" | "dopeSheet" | "displaySettings" | "restore" | "render" | "renderBlender" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "liveLink" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "textureCraft" | "fixModel" | "checkModel" | "printCheck" | "loft" | "deform" | "cutPlan" | "roundCorner" | "simplify" | "dado" | "rabbet" | "tenon" | "makeFaces" | "railing" | "profileSweep" | "flatten" | "thicken" | "plugins" | "pluginLibrary" | "themes" | "settings" | "keys" | "keyEditor" | "spaceMouse" | "mouseSettings" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
+  open: Record<"graphEditor" | "dopeSheet" | "displaySettings" | "restore" | "render" | "renderBlender" | "sheets" | "layout" | "timeline" | "location" | "text3d" | "liveLink" | "groupBuild" | "projection" | "positionTexture" | "uvEditor" | "newPaintTexture" | "photocraft" | "textureCraft" | "fixModel" | "checkModel" | "printCheck" | "loft" | "deform" | "cutPlan" | "roundCorner" | "simplify" | "dado" | "rabbet" | "tenon" | "makeFaces" | "railing" | "profileSweep" | "flatten" | "thicken" | "plugins" | "pluginLibrary" | "warehouse" | "themes" | "settings" | "keys" | "keyEditor" | "spaceMouse" | "mouseSettings" | "palette" | "learn" | "about" | "customize" | "welcome", () => void>;
   checkForUpdates: () => void;
   openLink: (which: "issues") => void;
 }
@@ -160,6 +164,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("file.export.web", c.file.webPage);
   add("file.export.section.svg", () => c.file.section("svg"), c.section);
   add("file.export.section.dxf", () => c.file.section("dxf"), c.section);
+  add("file.export.view.dxf", c.file.viewDxf, model);
   add("file.render", c.open.render);
   add("file.renderblender", c.open.renderBlender);
   out["file.renderblender"].hidden = !c.blender;
@@ -171,6 +176,9 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("file.text3d", c.open.text3d);
   add("file.livelink", c.open.liveLink, !c.onPaper && c.desktop);
   out["file.livelink"].hidden = !c.desktop;
+  add("file.groupbuild", c.open.groupBuild, !c.onPaper);
+  out["file.groupbuild"].hidden = !c.groupBuild;
+  add("file.warehouse", c.open.warehouse, !c.onPaper);
   add("file.report", c.file.report);
   add("win.plugins", c.open.plugins);
   add("file.getplugins", c.open.pluginLibrary);
@@ -237,7 +245,7 @@ export function buildMenuActions(c: MenuCtx): Record<string, MenuAction> {
   add("view.quad", c.toggleFourViews, model, c.fourViews);
 
   // every tool a menu offers (Draw, Tools, Camera)
-  for (const id of ["orbit", "pan", "zoom", "zoomwindow", "position", "lookaround", "walk", "line", "freehand", "spline", "arc", "arccenter", "arc3", "pie", "rect", "rrect", "circle", "polygon", "wall", "room", "select", "move", "rotate", "scale", "push", "wallpull", "followme", "offset", "inset", "insertloop", "knife", "tape", "dimension", "text", "paint", "vpaint", "tpaint", "erase", "section"] as const) {
+  for (const id of ["orbit", "pan", "zoom", "zoomwindow", "position", "lookaround", "walk", "line", "freehand", "spline", "arc", "arccenter", "arc3", "pie", "rect", "rrect", "circle", "polygon", "torus", "wall", "room", "select", "move", "rotate", "scale", "push", "wallpull", "followme", "offset", "inset", "insertloop", "knife", "tape", "dimension", "text", "paint", "vpaint", "tpaint", "erase", "section"] as const) {
     add(`tool:${id}`, () => c.tool(id), model);
   }
 

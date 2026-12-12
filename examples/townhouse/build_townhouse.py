@@ -134,7 +134,7 @@ window("upper_walls", "rear", 3.8, 8.7, 3, 7, z2)
 window("upper_walls", "rear", 14.8, 18.3, 3, 7, z2)
 
 wall("bedroom_wall", [(EXT, 23), (22 - EXT, 23)], INT, z2, WALL_H)
-opening("bedroom_wall", 6.2, 22, 9.0, 24, z2)
+opening("bedroom_wall", 8.6, 22, 11.4, 24, z2)  # right of bath2_wall (x = 8), left of bed_divider (x = 12)
 opening("bedroom_wall", 12.8, 22, 15.5, 24, z2)
 wall("bed_divider", [(12, 23), (12, 35 - EXT)], INT, z2, WALL_H)
 wall("bath2_wall", [(8, 15), (8, 23)], INT, z2, WALL_H)
@@ -258,7 +258,7 @@ swing((13, 38.8), (13, 36.4), (16, 37), 0)  # walk-in closet
 swing((11.8, 20), (14.2, 20), (13, 23), 0)  # pantry
 swing((11, 6.5), (11, 3.5), (14, 5), 0)  # garage to foyer
 swing((13.8, 0), (16.8, 0), (15, 4), 0)  # front door
-swing((9.0, 23), (6.2, 23), (7, 27), FLOOR)  # bed 2
+swing((11.4, 23), (8.6, 23), (10, 27), FLOOR)  # bed 2
 swing((12.8, 23), (15.5, 23), (14, 27), FLOOR)  # bed 3
 swing((8, 20.6), (8, 18.3), (5, 19.5), FLOOR)  # bath 2
 

@@ -47,6 +47,9 @@ export const FIXTURES: readonly Fixture[] = [
 ];
 
 const BY_KEY = new Map(FIXTURES.map((f) => [f.key, f]));
+/** A library or warehouse file's path as a name to show: its file name without the extension, dashes and underscores as spaces. */
+export const fileLabel = (path: string): string => (path.split(/[\\/]/).pop() ?? "").replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
+
 export const fixtureOf = (key: string | null | undefined): Fixture | null => (key ? BY_KEY.get(key) ?? null : null);
 
 /** "0.38 × 0.70 × 0.78 m (15 × 28 × 31 in)": the tooltip size, in both systems. */

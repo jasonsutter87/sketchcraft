@@ -2,7 +2,7 @@
 
 use super::{CageOp, KnownLength};
 use crate::model::Id;
-use crate::render::RenderOpts;
+use crate::render::{CameraSpec, RenderOpts};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -46,6 +46,22 @@ pub enum Command {
         normal: [f64; 3],
         #[serde(default = "circle_segments")]
         segments: usize,
+    },
+    /// A ring (torus) as a closed solid group: `major` (center to the middle of the tube) and `minor` (the tube's
+    /// radius) around `normal`, `segments` around the ring and `tube_segments` around the tube. A `sweep` under 360
+    /// degrees makes a partial ring (a handle, an arch) closed with flat end caps.
+    Torus {
+        center: [f64; 3],
+        major: f64,
+        minor: f64,
+        #[serde(default = "up")]
+        normal: [f64; 3],
+        #[serde(default = "torus_segments")]
+        segments: usize,
+        #[serde(default = "torus_tube_segments")]
+        tube_segments: usize,
+        #[serde(default = "torus_sweep")]
+        sweep: f64,
     },
     /// Arc as edges, from `start` to `end`, bowing out by `bulge` meters.
     Arc {
@@ -360,6 +376,13 @@ pub enum Command {
     },
     /// Picture `n` of a plugin in the library, as a data: URL (kept on disk after the first look).
     PluginLibraryPicture { id: String, n: usize },
+    /// The warehouse at trysketchcraft.com (or the copy kept from last time, offline): free models, category > pack > model
+    /// (core/src/warehouse.rs).
+    Warehouse,
+    /// A warehouse model variant's file, downloaded (once), checked against the index's size and SHA-256 and kept: its path, for insert_file.
+    WarehouseGet { model: String, variant: String },
+    /// A warehouse model variant's picture, as a data: URL.
+    WarehousePicture { model: String, variant: String },
     /// Remove a plugin you installed (moved aside to Plugins/.removed, not deleted).
     RemovePlugin { id: String },
     /// Write text to a file (the app's Save CSV; plugins can't reach it).
@@ -560,6 +583,9 @@ pub enum Command {
         opts: RenderOpts,
     },
     Save { path: String },
+    /// The model as the text a saved file holds (what `save` would write), for Build with friends: the host hands it to a
+    /// builder who joins late. The person's own caller only (not in policy's lists, so a plugin or an agent is refused).
+    ModelText,
     /// Open a model: from `path`, or from `data`, a model's file contents (the app's bundled examples). Exactly one.
     Open {
         #[serde(default)]
@@ -589,7 +615,11 @@ pub enum Command {
         /// the controls the page shows (see `webexport::CONTROLS`); none: the default set
         #[serde(default)]
         controls: Option<Vec<String>>,
+        #[serde(default)]
         assets: Vec<WebAsset>,
+        /// write just the data as one JSON file at `path` (no page, no assets), for the hosted viewer to load from a link
+        #[serde(default)]
+        file_only: bool,
         #[serde(default)]
         dry_run: bool,
     },
@@ -996,6 +1026,19 @@ pub enum Command {
     ExportDae { path: String },
     /// 3D DXF: 3DFACE triangles in millimeters, a layer per object.
     ExportDxf { path: String },
+    /// 2D DXF of one view (SketchUp's "Export 2D graphic"): the visible lines with hidden ones removed, flat in the
+    /// view plane, in millimeters. `view` is a saved view or a standard one (iso, top, front, back, left, right), or
+    /// `camera` gives the way to look. Always a parallel projection: a perspective camera only sets the direction.
+    /// `beyond` also writes what is hidden, dashed, on the HIDDEN layer.
+    ExportViewDxf {
+        path: String,
+        #[serde(default)]
+        view: Option<String>,
+        #[serde(default)]
+        camera: Option<CameraSpec>,
+        #[serde(default)]
+        beyond: bool,
+    },
     /// PDF: a rendered view (same options as render) on a landscape A4 sheet.
     ExportPdf {
         path: String,
@@ -2644,6 +2687,18 @@ fn heightmap_side() -> usize {
 
 fn with_model() -> String {
     "model".into()
+}
+
+fn torus_segments() -> usize {
+    crate::shapes::TORUS_SEGMENTS
+}
+
+fn torus_tube_segments() -> usize {
+    crate::shapes::TORUS_TUBE_SEGMENTS
+}
+
+fn torus_sweep() -> f64 {
+    crate::shapes::TORUS_FULL_SWEEP
 }
 
 fn circle_segments() -> usize {

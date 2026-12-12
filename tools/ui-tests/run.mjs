@@ -9,7 +9,7 @@
 // It makes a scratch folder (SKETCHCRAFT_SCRATCH, else a new one under the system temp folder), points HOME,
 // XDG_CACHE_HOME and SKETCHCRAFT_DOC into it, starts `sketchcraft bridge` and `vite` on SKETCHCRAFT_DEV_PORT /
 // VITE_BRIDGE_PORT (default 5501 / 5502) with a per-run bridge token, runs each suite as its own process with a
-// timeout, and stops everything it started. Your real ~/Documents/SketchCraft is never touched.
+// timeout (each with its own empty Plugins folder), and stops everything it started. Your real ~/Documents/SketchCraft is never touched.
 // A watchdog stops the run if what it started grows past SKETCHCRAFT_RSS_MB (default 3072) of memory.
 // Needs: `cargo build --release -p sketchcraft-core` and `npm ci` in app/ (and Playwright, see tools/demos/lib.mjs).
 import { spawn, execFileSync } from 'node:child_process';
@@ -75,6 +75,7 @@ const SUITES = [
   ['tags-panel', 'tools/ui-tests/tags-panel.mjs', 300],
   ['tags-panel-phone', 'tools/ui-tests/tags-panel-phone.mjs', 300],
   ['closed-component-hint', 'tools/ui-tests/closed-component-hint.mjs', 300],
+  ['torus', 'tools/ui-tests/torus.mjs', 300],
   ['face-dimensions', 'tools/ui-tests/face-dimensions.mjs', 300],
   ['flipbook', 'tools/ui-tests/flipbook.mjs', 300],
   ['web-page', 'tools/ui-tests/web-page.mjs', 300],
@@ -84,18 +85,24 @@ const SUITES = [
   ['render-video', 'tools/ui-tests/render-video.mjs', 420],
   ['channel-box', 'tools/ui-tests/channel-box.mjs', 300],
   ['zoom-and-tags', 'tools/ui-tests/zoom-and-tags.mjs', 300],
+  ['tag-picker-view-menu', 'tools/ui-tests/tag-picker-view-menu.mjs', 300],
+  ['scenes-openings', 'tools/ui-tests/scenes-openings.mjs', 300],
   ['scatter', 'tools/ui-tests/scatter.mjs', 300],
+  ['warehouse', 'tools/ui-tests/warehouse.mjs', 300],
   ['cabinets', 'tools/ui-tests/cabinets.mjs', 300],
   ['blueprint-trace', 'tools/ui-tests/blueprint-trace.mjs', 300],
   ['edges-to-tubes', 'tools/ui-tests/edges-to-tubes.mjs', 300],
   ['unfold-to-flat', 'tools/ui-tests/unfold-to-flat.mjs', 300],
   ['selection-filters', 'tools/ui-tests/selection-filters.mjs', 300],
   ['play-mode', 'tools/ui-tests/play-mode.mjs', 420],
+  ['group-build', 'tools/ui-tests/group-build.mjs', 120],
+  ['ai-peer', 'tools/ui-tests/ai-peer.mjs', 150],
   ['feel-designer', 'tools/ui-tests/feel-designer.mjs', 300],
   ['feel-previz', 'tools/ui-tests/feel-previz.mjs', 300],
   ['feel-drafter', 'tools/ui-tests/feel-drafter.mjs', 300],
   ['feel-sheeter', 'tools/ui-tests/feel-sheeter.mjs', 300],
   ['feel-small-lengths', 'tools/ui-tests/feel-small-lengths.mjs', 300],
+  ['move-corner-hover', 'tools/ui-tests/move-corner-hover.mjs', 240],
   ['android-keyboard', 'tools/ui-tests/android-keyboard.mjs', 300],
   ['plugin-sandbox', 'tools/security-tests/plugin-sandbox.mjs', 240],
   ['ruby', 'tools/ruby-tests/run.mjs', 300],
@@ -154,6 +161,8 @@ const env = {
   SKETCHCRAFT_DOC: path.join(scratch, 'live.sketchcraft'),
   // the downloads' plugin.json "requires" the coming release (Play mode's game needs 0.3.18); the source tree's version moves at the release
   SKETCHCRAFT_APP_VERSION: process.env.SKETCHCRAFT_APP_VERSION ?? '0.3.18',
+  // a folder standing in for trysketchcraft.com/warehouse/ (never the network)
+  SKETCHCRAFT_WAREHOUSE: process.env.SKETCHCRAFT_WAREHOUSE ?? path.join(ROOT, 'tools/ui-tests/fixtures/warehouse'),
   SKETCHCRAFT_DEV_PORT: devPort,
   VITE_BRIDGE_PORT: bridgePort,
   SKETCHCRAFT_BRIDGE_TOKEN: [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, '0')).join(''),
@@ -246,7 +255,11 @@ if (!((await up(BR)) && (await up(PG)))) {
 }
 
 const results = [];
+// the Plugins folder sits beside the model (tools/demos/lib.mjs installDownload): every suite starts with it empty, so what
+// a suite sees (and what the visual references show) never depends on the plugins an earlier suite in the shard installed
+const pluginsDir = path.join(path.dirname(env.SKETCHCRAFT_DOC), 'Plugins');
 for (const [name, file, secs] of chosen) {
+  fs.rmSync(pluginsDir, { recursive: true, force: true });
   const t0 = Date.now();
   console.log(`\n=== ${name} ===`);
   nowSuite = name;

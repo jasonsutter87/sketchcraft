@@ -397,16 +397,36 @@ const inOrder = queue.inOrder;
 const wasmExec = (cmd: Record<string, unknown>, as: "ui" | "plugin", plugin: string | null = null) =>
   ask<Reply>({ op: "exec", cmd, as, plugin }).then(handOver, (e: Error) => ({ ok: false, error: `SketchCraft's engine stopped: ${e.message}` }) as Reply);
 
+/** Run a command on this machine's engine as the person using the app, whatever a room says (what a room itself uses). */
+export const execHere = (cmd: Record<string, unknown>) => (inTauri ? inOrder(() => invoke<Reply>("exec", { cmd })).then((r) => (onMobileApp ? settleSaves(cmd, r) : r)) : inWasm ? wasmExec(cmd, "ui") : http<Reply>("/exec", cmd)).then(noteRev);
+/** The same as a plugin would run it: only modeling, through the engine's allowlist and checks (core/src/policy.rs). */
+export const execPluginHere = (cmd: Record<string, unknown>, plugin?: string) =>
+  (inTauri ? inOrder(() => invoke<Reply>("exec", { cmd, source: "plugin", plugin: plugin ?? null })) : inWasm ? wasmExec(cmd, "plugin", plugin?.slice(0, 80) ?? null) : http<Reply>(`/exec?as=plugin${plugin ? `&plugin=${encodeURIComponent(plugin.slice(0, 80))}` : ""}`, cmd)).then(noteRev);
+
+/**
+ * Build with friends (group/session.ts): while the person is in a room, a command that changes the model goes through
+ * the room first. The gate answers a command itself (a guest's goes to the host) or returns null to let it run here.
+ * Not in a room: no gate, and nothing here changes.
+ */
+export type RoomGate = (cmd: Record<string, unknown>, real: () => Promise<Reply>) => Promise<Reply> | null;
+let roomGate: RoomGate | null = null;
+export const setRoomGate = (gate: RoomGate | null) => void (roomGate = gate);
+
 /** Run an engine command as the person using the app. */
-export const exec = (cmd: Record<string, unknown>) => (inTauri ? inOrder(() => invoke<Reply>("exec", { cmd })).then((r) => (onMobileApp ? settleSaves(cmd, r) : r)) : inWasm ? wasmExec(cmd, "ui") : http<Reply>("/exec", cmd)).then(noteRev);
+export const exec = (cmd: Record<string, unknown>): Promise<Reply> => roomGate?.(cmd, () => execHere(cmd)) ?? execHere(cmd);
 /**
  * Run an engine command that plugin code asked for (JavaScript or SketchUp
  * Ruby). The engine only lets these model: no files, programs, network or
  * plugin management (core/src/policy.rs). Anything a plugin triggers goes
  * through here, never through `exec`.
  */
-export const execPlugin = (cmd: Record<string, unknown>, plugin?: string) =>
-  (inTauri ? inOrder(() => invoke<Reply>("exec", { cmd, source: "plugin", plugin: plugin ?? null })) : inWasm ? wasmExec(cmd, "plugin", plugin?.slice(0, 80) ?? null) : http<Reply>(`/exec?as=plugin${plugin ? `&plugin=${encodeURIComponent(plugin.slice(0, 80))}` : ""}`, cmd)).then(noteRev);
+export const execPlugin = (cmd: Record<string, unknown>, plugin?: string): Promise<Reply> => roomGate?.(cmd, () => execPluginHere(cmd, plugin)) ?? execPluginHere(cmd, plugin);
+/** The model as a saved file's text, for a builder joining a room late (null when it could not be made). The page's own copy; no file is written on the desktop. */
+export async function modelText(): Promise<string | null> {
+  if (inWasm) return browserSnapshot();
+  const r = await execHere({ cmd: "model_text" });
+  return r.ok && typeof r.data === "string" ? r.data : null;
+}
 /** The tab's model as a .sketchcraft file's text, for the browser's own autosave (#521); null on the desktop. */
 export async function browserSnapshot(): Promise<string | null> {
   if (!inWasm) return null;

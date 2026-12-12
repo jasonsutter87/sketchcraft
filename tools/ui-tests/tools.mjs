@@ -411,6 +411,24 @@ await scenario('polygon', ['polygon'], async () => {
   check(s.faces.length === 1 && s.faces[0].outer.length === 5 && near(Math.max(...s.faces[0].outer.map((v) => Math.hypot(v[0], v[1]))), 3, 0.01), `5s then 3: a pentagon of radius 3 (${s.faces[0]?.outer.length} sides)`);
 });
 
+// Ring / Torus (#358): the center, the ring's radius, then the tube's; the full walkthrough is tools/ui-tests/torus.mjs
+const TORUS_RING = 1;
+const TORUS_TUBE = 0.25;
+const TORUS_PIECES = 32;
+const TORUS_TUBE_SIDES = 16;
+await scenario('torus', ['torus'], async () => {
+  await fresh();
+  await tool('torus');
+  await click([0, 0, 0]);
+  await click([TORUS_RING, 0, 0]);
+  await click([TORUS_RING + TORUS_TUBE, 0, 0]);
+  const s = await until((s) => s.faces.length > 100);
+  const xs = s.faces.flatMap((f) => f.outer.map((v) => v[0]));
+  check(s.faces.length === TORUS_PIECES * TORUS_TUBE_SIDES, `Ring / Torus: three clicks make a ring of ${TORUS_PIECES} x ${TORUS_TUBE_SIDES} faces (${s.faces.length})`);
+  check(near(Math.max(...xs), TORUS_RING + TORUS_TUBE, 0.02) && near(Math.min(...xs), -(TORUS_RING + TORUS_TUBE), 0.02), 'the ring is as wide as its radius and tube say');
+  check((s.groups?.length ?? 0) >= 1, 'and it is a group');
+});
+
 // =====================================================================================================================
 // arcs, pie, freehand
 // =====================================================================================================================

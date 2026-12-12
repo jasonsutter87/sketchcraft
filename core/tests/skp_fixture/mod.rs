@@ -53,7 +53,11 @@ impl W {
     }
     /// The 10 bytes after an entity's id: material, flags, the 01 01 marker.
     pub fn rest(&mut self, material: u16) -> &mut Self {
-        self.u16(material).u8(0).u8(1).u8(1).0.extend([0u8; 5]);
+        self.rest_flagged(material, 0)
+    }
+    /// As `rest`, with the flags byte given (bit 0: hidden in SketchUp).
+    pub fn rest_flagged(&mut self, material: u16, flags: u8) -> &mut Self {
+        self.u16(material).u8(flags).u8(1).u8(1).0.extend([0u8; 5]);
         self
     }
 }
@@ -118,18 +122,18 @@ pub fn classic_2017_skp() -> Vec<u8> {
     w.0
 }
 
-fn rec(tag: u16, body: &[u8]) -> Vec<u8> {
+pub fn rec(tag: u16, body: &[u8]) -> Vec<u8> {
     let mut v = tag.to_le_bytes().to_vec();
     v.extend((body.len() as u32).to_le_bytes());
     v.extend(body);
     v
 }
 
-fn recs(tag: u16, kids: &[Vec<u8>]) -> Vec<u8> {
+pub fn recs(tag: u16, kids: &[Vec<u8>]) -> Vec<u8> {
     rec(tag, &kids.concat())
 }
 
-fn with_id(id: u8) -> Vec<u8> {
+pub fn with_id(id: u8) -> Vec<u8> {
     recs(0x5dc, &[rec(0x5de, &[id])])
 }
 

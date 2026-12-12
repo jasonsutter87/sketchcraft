@@ -34,6 +34,10 @@ import { SettingsDialog } from "./settingsdialog";
 import { plainScene } from "./instanced";
 import { clock, LiveLink, rememberLink, rememberedLink, type LinkConfig, type LinkStatus } from "./livelink";
 import { LiveLinkDialog, baseName, linkLine } from "./livelinkdialog";
+import { GroupDialog } from "./groupdialog";
+import { GroupBar } from "./groupbar";
+import { enterRoom, leaveRoom, useRoom } from "./group/store";
+import type { RemoteView } from "./viewport/presence";
 import { Icons, Logo } from "./icons";
 import { BuildOptions, BuildTools, SETTINGS_TOOLS, Sandbox } from "./buildpanels";
 import { ContextMenu, contextItems } from "./contextmenu";
@@ -82,6 +86,7 @@ import { useLook } from "./uselook";
 import { CommandPalette, type Command } from "./palette";
 import { TOOL_INFO, WORKSPACES, oneSidebar } from "./workspace";
 import { RAIL_ICONS, WebRail } from "./webrail";
+import { usesSystemMenuBar, useInWindowMenus } from "./menubarpref";
 import { hasNativeMenus, useNativeMenus } from "./nativemenu";
 import { useLayout } from "./paper/uselayout";
 import { PagesPanel } from "./paper/PagesPanel";
@@ -92,6 +97,7 @@ import { WorkspaceStrip } from "./wsstrip";
 import { Toolbar } from "./toolbar";
 import { loadPlugins, PluginFormDialog, PluginResultDialog, PluginsDialog, type Plugin, type PluginsTab } from "./plugins";
 import { usePlugins } from "./useplugins";
+import { WarehouseDialog } from "./warehouseui";
 import { dailyCheck, FIRST_CHECK_MS as PLUGIN_CHECK_DELAY_MS } from "./pluginupdates";
 import { MenuBar, type PluginEntry } from "./menubar";
 import { menusFor } from "./menumodel";
@@ -165,6 +171,9 @@ const DEFAULT_BUILD: BuildSettings = {
   columnSize: 0.3,
   columnHeight: 2.7,
   columnRound: false,
+  torusAround: 32,
+  torusTube: 16,
+  torusSweep: 360,
   doorWidth: 0.9,
   doorHeight: 2.1,
   windowWidth: 1.2,
@@ -300,6 +309,7 @@ function ModelingApp() {
   const [showText3d, setShowText3d] = useState(false);
   // Live link (#299): the model re-exported for a renderer after changes settle (desktop app only)
   const [showLiveLink, setShowLiveLink] = useState(false);
+  const [showGroup, setShowGroup] = useState(false);
   const [linkStatus, setLinkStatus] = useState<LinkStatus>(LiveLink.idle());
   const liveLink = useMemo(
     () =>
@@ -319,6 +329,8 @@ function ModelingApp() {
   useEffect(() => liveLink.subscribe(setLinkStatus), [liveLink]);
   useEffect(() => () => liveLink.stop(), [liveLink]);
   const linkAvailable = inTauri && !onMobileApp && !inWasm;
+  // Build with friends: the desktop app, and a dev build (the browser build's page policy allows no other servers)
+  const groupAvailable = (inTauri && !onMobileApp) || import.meta.env.DEV;
   // Project texture: the panel is about the selection it opened on
   const [showProjection, setShowProjection] = useState(false);
   // the UV editor
@@ -378,6 +390,7 @@ function ModelingApp() {
   };
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [showPlugins, setShowPlugins] = useState(false);
+  const [showWarehouse, setShowWarehouse] = useState(false);
   const [pluginsTab, setPluginsTab] = useState<PluginsTab>("installed");
   /** the Plugins window, on its Installed tab or (Get plugins…) the library */
   const openPlugins = (tab: PluginsTab) => {
@@ -617,6 +630,34 @@ function ModelingApp() {
     },
     [refreshSoon, say]
   );
+  // Build with friends: the room this window is in, if any, and what it needs from the page
+  const room = useRoom();
+  const lastAt = useRef<Vec3 | null>(null);
+  const shareWhere = useCallback((at: Vec3 | null) => ((lastAt.current = at), room?.setCursor(at, sel)), [room, sel]);
+  const joinRoom = useCallback(
+    async (o: Parameters<typeof enterRoom>[0]) =>
+      (
+        await enterRoom(o, {
+          t: (key) => trRef.current(key),
+          notify: (key, bad, vars) => say(Object.entries(vars ?? {}).reduce((text, [k, v]) => text.replace(`{${k}}`, () => v), trRef.current(key)), bad),
+          changed: refreshSoon,
+        })
+      ).code,
+    [say, refreshSoon]
+  );
+  const [remotes, setRemotes] = useState<RemoteView[]>([]);
+  useEffect(() => {
+    if (!room) return setRemotes([]);
+    const show = (rs: ReturnType<typeof room.remotes>) => setRemotes(rs.map((r) => ({ id: r.person.userId, name: r.person.name, color: r.person.color, cursor: r.cursor })));
+    show(room.remotes());
+    return room.onRemotes(show);
+  }, [room]);
+  // what this person has selected goes along with where the pointer is
+  useEffect(() => {
+    if (room) room.setCursor(lastAt.current, sel);
+  }, [room, sel]);
+  const presence = useMemo(() => (room ? { remotes, onCursor: shareWhere } : undefined), [room, remotes, shareWhere]);
+  const saveAsNow = () => void file.save(true);
   // what a plugin says is shown as the plugin's, never in the app's own voice
   const sayAs = useCallback((plugin: Plugin, t: string, bad?: boolean, undo?: boolean) => say(plugin.builtin ? t : trRef.current("app.pluginSays").replace("{name}", () => String(cleanLabel(plugin.name, 40))).replace("{text}", () => String(t)), bad, undo), [say]);
   const { plugins, setPlugins, pluginShown, setPluginShown, pluginRuns, toolSession, pluginTool, pluginForm, runningPlugins, reloadPlugins, livePlugins, pluginButtons, runPluginCommand } = usePlugins({ sel, setSel, scene, tool, setTool, say, sayAs, runForPlugin, refresh, appCommand: (pid, cid) => (pid === PLAY_PLUGIN && cid === "play" ? (startPlayRef.current(), true) : false) });
@@ -1004,7 +1045,7 @@ function ModelingApp() {
     backAsked.current = true;
     void run({ cmd: "lay_out_parts", on: false });
   }, [run]);
-  const { skin, wearSkin, wsId, layout, setLayout, ws, editWs, switchWs, tray, setTray, trayOpen, setTrayOpen } = useLook({ tool, chooseTool, setStyles, setTab });
+  const { skin, wearSkin, follow, setFollow, wsId, layout, setLayout, ws, editWs, switchWs, tray, setTray, trayOpen, setTrayOpen } = useLook({ tool, chooseTool, setStyles, setTab });
   // Layout: the paper covers the 3D view, which stays loaded (and paused) underneath
   const inLayout = wsId === "layout";
   wsIdRef.current = wsId;
@@ -1277,6 +1318,7 @@ function ModelingApp() {
       ...livePlugins.flatMap((pl) => pl.commands.map((c) => ({ id: `plugin:${pl.id}:${c.id}`, label: c.label, hint: `${tr("palette.g.plugin")} · ${cleanLabel(c.hint ?? pl.name, 120)}`, run: () => void runPluginCommand(pl, c.id) }))),
       ...(PLUGINS_UI
         ? [
+            { id: "file.warehouse", label: tr("menu.warehouse"), hint: tr("palette.d.warehouse"), run: () => setShowWarehouse(true) },
             { id: "file.getplugins", label: tr("menu.getPlugins"), hint: tr("palette.d.getPlugins"), run: () => openPlugins("browse") },
             { id: "win.plugins", label: tr("menu.manage"), hint: tr("palette.d.plugins"), run: () => openPlugins("installed") },
           ]
@@ -1417,6 +1459,7 @@ function ModelingApp() {
       },
     },
     desktop: inTauri,
+    groupBuild: groupAvailable,
     blender: blenderHere,
     textureCraft,
     file: {
@@ -1427,6 +1470,7 @@ function ModelingApp() {
       upload: () => fileRef.current?.click(),
       export: (k) => file.export(k as Parameters<typeof file.export>[0]),
       section: (k) => file.section(k),
+      viewDxf: () => file.viewDxf(!!styles.parallel),
       png: file.render,
       exportTexture: askExportTexture,
       tour: file.animation,
@@ -1521,6 +1565,7 @@ function ModelingApp() {
       location: () => setShowLocation(true),
       text3d: () => setShowText3d(true),
       liveLink: () => setShowLiveLink(true),
+      groupBuild: () => setShowGroup(true),
       projection: askProjection,
       positionTexture: askPosition,
       uvEditor: askUv,
@@ -1545,6 +1590,7 @@ function ModelingApp() {
       thicken: () => void askThicken(),
       plugins: () => openPlugins("installed"),
       pluginLibrary: () => openPlugins("browse"),
+      warehouse: () => setShowWarehouse(true),
       themes: () => setShowSkins(true),
       settings: () => setShowSettings(true),
       keys: () => setShowKeys(true),
@@ -1566,7 +1612,8 @@ function ModelingApp() {
     ...plugins.problems.map((p) => ({ key: `x${p.id}`, label: `${p.id}: ${p.error}`, title: p.error, disabled: true, run: () => {} })),
   ];
   // Desktop on a Mac: the menus go to the system menu bar
-  const nativeMenus = layout === "desktop" && hasNativeMenus();
+  const inWindowMenus = useInWindowMenus();
+  const nativeMenus = usesSystemMenuBar(hasNativeMenus(), inWindowMenus);
   useNativeMenus(nativeMenus, menusFor(wsId), menuActions, pluginEntries, tr);
 
   const learnCtx = useLearnCtx(scene, wsId, section, !!styles.byTag, { theme: skin.id, layout, pluginRuns, figure });
@@ -1711,6 +1758,7 @@ function ModelingApp() {
       }
       run={run}
       onToast={say}
+      onWarehouse={() => setShowWarehouse(true)}
       place={(k) => {
         // components and assets would land inside the open component's own table
         if (k && scene.editing != null) return say(tr("app.closeFirst"), true);
@@ -2098,7 +2146,7 @@ function ModelingApp() {
   return (
     <div className={`app ${inLayout ? "ws-layout" : ""} ${showSide ? "" : "no-left"} ${(ws.showRight || trayLeft) && !merged ? "" : "no-right"} ${trayLeft ? "tray-on" : ""} ${ws.dock === "left" ? "dock-left" : ws.dock === "classic" ? "dock-classic" : ""} ${merged ? "panels-right" : ""} ${layout === "web" ? "web-layout" : ""} ${layout === "desktop" ? "desktop-layout" : ""}`} style={panelW.style}>
       {layout === "desktop" ? (
-        <header className={`su-top${nativeMenus ? " native" : ""}`}>
+        <header className={`su-top${hasNativeMenus() ? " native" : ""}`}>
           <div className="su-title" data-tauri-drag-region>
             <Logo />
             {docName} - SketchCraft
@@ -2116,7 +2164,7 @@ function ModelingApp() {
             <Logo />
             <span className="brand-name">SketchCraft</span>
             <span className="sep">/</span>
-            <MenuBar menus={menusFor(wsId)} actions={menuActions} plugins={pluginEntries} onOpenPlugins={() => void loadPlugins().then(setPlugins, () => {})} />
+            {!nativeMenus && <MenuBar menus={menusFor(wsId)} actions={menuActions} plugins={pluginEntries} onOpenPlugins={() => void loadPlugins().then(setPlugins, () => {})} />}
             <span className="doc">{docName}</span>
             {linkStatus.on && (
               <button className="linklive" data-state={linkStatus.error ? "error" : linkStatus.busy ? "busy" : "ok"} onClick={() => setShowLiveLink(true)} title={`${baseName(linkStatus.path ?? "")}: ${linkLine(linkStatus, tr, clock)}`}>
@@ -2207,6 +2255,7 @@ function ModelingApp() {
           setTool={chooseTool}
           sel={sel}
           setSel={setSel}
+          presence={presence}
           color={color}
           setColor={setColor}
           paintMaterial={paintMaterial}
@@ -2214,6 +2263,7 @@ function ModelingApp() {
           styles={styles}
           placeAsset={placing}
           build={build}
+          onBuild={(patch) => setBuild({ ...build, ...patch })}
           vpaint={vpaint}
           setVPaint={setVPaint}
           tpaint={tpaint}
@@ -2528,12 +2578,14 @@ function ModelingApp() {
             onClose={() => setShowLiveLink(false)}
           />
         )}
+        {showGroup && <GroupDialog onEnter={joinRoom} onClose={() => setShowGroup(false)} />}
+        {room && <GroupBar room={room} onLeave={leaveRoom} onSaveAs={saveAsNow} />}
         {showText3d && scene && <Text3dDialog scene={scene} run={run} camera={() => api.current!.camera()} onClose={() => setShowText3d(false)} onToast={say} />}
         {showWebExport && scene && <WebExportDialog scene={scene} styles={styles} camera={() => ({ ...api.current!.camera() })} base={modelBase(currentFile)} onClose={() => setShowWebExport(false)} onToast={say} />}
         {showFlipExport && scene && <FlipbookExportDialog scene={scene} camera={() => ({ ...api.current!.camera() })} base={modelBase(currentFile)} onClose={() => setShowFlipExport(false)} onToast={say} />}
         {showRef && scene && <RefImageDialog scene={scene} run={run} onClose={() => setShowRef(false)} onToast={say} />}
         {showPhotoModel && scene && <PhotoModeler scene={scene} run={run} onClose={() => setShowPhotoModel(false)} onToast={say} />}
-        {showSkins && <AppearanceDialog current={skin} onPick={wearSkin} onClose={() => setShowSkins(false)} onToast={say} layout={layout} onLayout={setLayout} tray={tray} onTray={setTray} />}
+        {showSkins && <AppearanceDialog current={skin} onPick={wearSkin} follow={follow} onFollow={setFollow} onClose={() => setShowSkins(false)} onToast={say} layout={layout} onLayout={setLayout} tray={tray} onTray={setTray} />}
         {pluginForm && (
           <ErrorBoundary onError={() => pluginForm.done(null)} fallback={() => null}>
             <PluginFormDialog form={pluginForm.form} plugin={pluginForm.plugin} units={scene?.units || "m"} done={pluginForm.done} stop={pluginForm.stop} />
@@ -2546,6 +2598,21 @@ function ModelingApp() {
               {tr("plugins.stop")}
             </button>
           </div>
+        )}
+        {showWarehouse && scene && (
+          <WarehouseDialog
+            units={scene.units || "m"}
+            onClose={() => setShowWarehouse(false)}
+            onToast={say}
+            // the model is placed like a Library file: click in the model where it goes
+            onInsert={(path, name) => {
+              if (scene.editing != null) return say(tr("app.closeFirst"), true);
+              setShowWarehouse(false);
+              setPlacing(`file:${path}`);
+              setTool("place");
+              say(tr("wh.placeIt").replace("{name}", () => cleanLabel(name, 60)));
+            }}
+          />
         )}
         {showPlugins && <PluginsDialog start={pluginsTab} list={plugins} reload={reloadPlugins} onClose={() => setShowPlugins(false)} onToast={say} commandsOf={(p) => livePlugins.find((x) => x.id === p.id)?.commands ?? p.commands} />}
         {pluginShown && (

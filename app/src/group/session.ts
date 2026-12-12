@@ -1,0 +1,777 @@
+// Build with friends: one person's side of a room. It speaks partyparrot (wire.ts), keeps who is here, and runs the
+// room's one rule: the HOST's engine is the truth.
+//
+//   host   runs every command that changes the model (its own, and a guest's after the engine's plugin checks), numbers
+//          it, and tells everyone (`op`). It sends the whole model (`snap`) to a joiner, and to everyone after a step it
+//          cannot send as a command (Undo, opening a file).
+//   guest  does not run a model-changing command itself: it asks the host (`req`), and applies what the host says, in
+//          order. A copy that misses one asks for the whole model again (`need`).
+//
+// The engine, the socket and the clock are handed in (`Deps`), so tests drive the whole thing with fakes.
+import { ChatLimiter, historyLine, MAX_CHAT_LINES, parseChatText, type ChatLine } from "./chat";
+import { decide, type Role } from "./filter";
+import { OpBatcher, OpSequencer, type OpFrame } from "./ops";
+import { Outbox, type Priority } from "./outbox";
+import { packSnapshot, Reassembler, SnapshotTooBig, unpackSnapshot } from "./snapshot";
+import { Clock, CLIENT_VERSION, MAX_REPLY_BYTES, MAX_SELECTED, SERVER_SENTINEL, type Prop, cleanCursorLabel, cleanName, cleanRoomName, envelope, newUlid, nudge, parseApp, parseCmd, parseCursor, parseEnvelope, parsePerson, selectionPayload, type Answer, type Cmd, type CursorState, type PeerSelection, type Person, type Ulid } from "./wire";
+import { MAX_BUILDERS } from "./code";
+
+export type Phase = "connecting" | "loading" | "live" | "reconnecting" | "host-left" | "closed";
+export type RoomErrorReason = "unreachable" | "no-room" | "full" | "taken" | "closed";
+
+export class RoomError extends Error {
+  constructor(readonly reason: RoomErrorReason) {
+    super(reason);
+  }
+}
+
+export interface Peer extends Person {
+  host: boolean;
+  you: boolean;
+}
+
+export interface RoomView {
+  phase: Phase;
+  role: Role;
+  code: string;
+  roomName: string;
+  people: Peer[];
+  /** while the model arrives: 0 to 1 */
+  progress: number;
+}
+
+export interface Remote {
+  person: Peer;
+  cursor: CursorState | null;
+}
+
+export interface SocketLike {
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+  onopen: (() => void) | null;
+  onmessage: ((ev: { data: unknown }) => void) | null;
+  onclose: ((ev: { code?: number }) => void) | null;
+  onerror: (() => void) | null;
+}
+
+export interface Timers {
+  every(fn: () => void, ms: number): () => void;
+  after(fn: () => void, ms: number): () => void;
+}
+
+export interface ReplyLike {
+  ok: boolean;
+  error?: string;
+  [k: string]: unknown;
+}
+
+export interface Deps {
+  open(url: string): SocketLike;
+  now(): number;
+  timers: Timers;
+  /** run a command as a plugin would (the engine's own filter); `label` names who asked, for Undo's "made by" */
+  runShared(cmd: Cmd, label: string): Promise<ReplyLike>;
+  /** the model as a saved file's text (null: could not) */
+  modelText(): Promise<string | null>;
+  /** replace the model with a saved file's text */
+  openModel(text: string): Promise<ReplyLike>;
+  /** the model on screen should be redrawn */
+  changed(): void;
+  /** a word in this person's language (the key is in locale-en.ts) */
+  t(key: string): string;
+  /** tell the person (a toast); `vars` fill {name}-style holes */
+  notify(key: string, bad?: boolean, vars?: Record<string, string>): void;
+}
+
+export interface SessionOptions {
+  server: string;
+  code: string;
+  roomId: Ulid;
+  role: Role;
+  name: string;
+  color: string;
+  roomName: string;
+  userId?: Ulid;
+}
+
+export const CONNECT_TIMEOUT_MS = 8000;
+export const FLUSH_MS = 80;
+export const HEAD_MS = 3000;
+/** At most 5 cursor sends a second (and none while it is still): each message counts against the free relay's daily quota. */
+export const CURSOR_MS = 200;
+export const FORWARD_TIMEOUT_MS = 15000;
+export const MAX_PENDING_FORWARDS = 50;
+/** a guest may have this many commands waiting at the host */
+export const MAX_QUEUED_PER_GUEST = 30;
+/** the host sends a model to the same person at most this often */
+export const SNAP_COOLDOWN_MS = 3000;
+export const LOAD_SILENCE_MS = 20000;
+/** a copy that has to ask for the model more than this many times in this long leaves the room */
+export const MAX_RESYNCS = 5;
+export const RESYNC_WINDOW_MS = 60_000;
+/** partyparrot's close code for a room at its size cap (the free relay is set to MAX_BUILDERS). */
+export const CLOSE_ROOM_FULL = 4001;
+export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000];
+
+const ALL = SERVER_SENTINEL;
+
+/** What the engine said, trimmed to what goes back to a guest (small, plain). */
+export function smallReply(r: ReplyLike): Record<string, unknown> | undefined {
+  const rest: Record<string, unknown> = { ...r };
+  for (const k of ["ok", "error", "rev", "files"]) delete rest[k];
+  const text = JSON.stringify(rest);
+  return text.length <= MAX_REPLY_BYTES && text !== "{}" ? rest : undefined;
+}
+
+export class GroupSession {
+  readonly role: Role;
+  readonly code: string;
+  private readonly roomId: Ulid;
+  private readonly me: Person;
+  private roomName: string;
+  private readonly url: string;
+  private readonly clock = new Clock();
+  private readonly out: Outbox;
+  private socket: SocketLike | null = null;
+  private phase: Phase = "connecting";
+  private people: Peer[] = [];
+  private hostId: Ulid | null = null;
+  private left = false;
+  private running = false;
+  private tries = 0;
+  private stops: (() => void)[] = [];
+  private view_: RoomView;
+  private viewers = new Set<(v: RoomView) => void>();
+  private watchers = new Set<(r: Remote[]) => void>();
+  private cursors = new Map<Ulid, CursorState>();
+  private chat_: ChatLine[] = [];
+  private chatWatchers = new Set<(l: ChatLine[]) => void>();
+  private readonly chatLimit = new ChatLimiter();
+  private remotes_: Remote[] = [];
+  private lastCursor = { at: -Infinity, text: "" };
+  private cursorWait: (() => void) | null = null;
+  private nextCursor: CursorState | null | undefined;
+  private progress = 0;
+  // host
+  private readonly batcher = new OpBatcher();
+  private chain: Promise<unknown> = Promise.resolve();
+  private snapWanted = new Set<Ulid>();
+  private snapBusy = false;
+  private lastSnap = new Map<Ulid, number>();
+  private deferred = new Set<Ulid>();
+  private queued = new Map<Ulid, number>();
+  private lastHead = -1;
+  // guest
+  private readonly seqr = new OpSequencer();
+  private readonly pieces = new Reassembler();
+  private applyChain: Promise<unknown> = Promise.resolve();
+  private forwards = new Map<number, { done: (r: ReplyLike) => void; answer?: Answer; stop: () => void }>();
+  private rid = 0;
+  private needOpen = false;
+  private asked: number[] = [];
+  private loadWatch: (() => void) | null = null;
+  private applied = 0;
+
+  constructor(o: SessionOptions, private readonly deps: Deps) {
+    this.role = o.role;
+    this.code = o.code;
+    this.roomId = o.roomId;
+    this.roomName = cleanRoomName(o.roomName);
+    this.url = `${o.server.replace(/\/+$/, "")}/p/${o.roomId}`;
+    this.me = { userId: o.userId ?? newUlid(), name: cleanName(o.name), color: o.color };
+    this.out = new Outbox(deps.now());
+    this.view_ = this.makeView();
+  }
+
+  // ---- what the page reads ----
+  view(): RoomView {
+    return this.view_;
+  }
+  onView(cb: (v: RoomView) => void): () => void {
+    this.viewers.add(cb);
+    return () => this.viewers.delete(cb);
+  }
+  remotes(): Remote[] {
+    return this.remotes_;
+  }
+  onRemotes(cb: (r: Remote[]) => void): () => void {
+    this.watchers.add(cb);
+    return () => this.watchers.delete(cb);
+  }
+  get selfId(): Ulid {
+    return this.me.userId;
+  }
+  /** The room's chat, oldest first. */
+  chatLines(): ChatLine[] {
+    return this.chat_;
+  }
+  onChat(cb: (l: ChatLine[]) => void): () => void {
+    this.chatWatchers.add(cb);
+    return () => this.chatWatchers.delete(cb);
+  }
+  /** Say a line to the room. False when it is empty, or this person is sending too fast. The line shows here at once. */
+  say(text: string): boolean {
+    const clean = parseChatText({ text });
+    if (!clean || !this.active || this.phase === "reconnecting" || !this.chatLimit.allow(this.me.userId, this.deps.now())) return false;
+    const env = envelope(this.clock, "chat", this.roomId, this.me.userId, { text: clean });
+    this.sendRaw(env);
+    this.addChat({ id: env.id, from: this.me.userId, name: this.me.name, color: this.me.color, text: clean, at: this.deps.now() });
+    return true;
+  }
+  private addChat(line: ChatLine): void {
+    if (this.chat_.some((l) => l.id === line.id)) return;
+    this.chat_ = [...this.chat_, line].slice(-MAX_CHAT_LINES);
+    for (const cb of this.chatWatchers) cb(this.chat_);
+  }
+  /** The room is running (the model is the shared one). */
+  get active(): boolean {
+    return this.phase === "live" || this.phase === "loading" || this.phase === "reconnecting";
+  }
+
+  private makeView(): RoomView {
+    return { phase: this.phase, role: this.role, code: this.code, roomName: this.roomName, people: this.people, progress: this.progress };
+  }
+  private publish(): void {
+    this.view_ = this.makeView();
+    for (const cb of this.viewers) cb(this.view_);
+  }
+  private publishRemotes(): void {
+    this.remotes_ = this.people.filter((p) => !p.you).map((person) => ({ person, cursor: this.cursors.get(person.userId) ?? null }));
+    for (const cb of this.watchers) cb(this.remotes_);
+  }
+  private setPhase(p: Phase): void {
+    this.phase = p;
+    this.publish();
+  }
+
+  // ---- connecting ----
+  /** Open the socket, say hello, and check the room is as the person expects. Rejects with a `RoomError`. */
+  connect(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const fail = (reason: RoomErrorReason) => {
+        if (settled) return;
+        settled = true;
+        this.shutSocket();
+        this.setPhase("closed");
+        reject(new RoomError(reason));
+      };
+      const stopTimer = this.deps.timers.after(() => fail("unreachable"), CONNECT_TIMEOUT_MS);
+      const ok = () => {
+        if (settled) return;
+        settled = true;
+        stopTimer();
+        resolve();
+      };
+      this.attach(
+        (reason) => (stopTimer(), fail(reason)),
+        ok,
+      );
+    });
+  }
+
+  /** One socket: hello, then welcome decides. `bad` / `good` report the first answer. */
+  private attach(bad: (r: RoomErrorReason) => void, good: () => void, resuming = false): void {
+    let welcomed = false;
+    let socket: SocketLike;
+    try {
+      socket = this.deps.open(this.url);
+    } catch {
+      return bad("unreachable");
+    }
+    this.socket = socket;
+    socket.onopen = () => this.sendRaw(envelope(this.clock, "hello", this.roomId, this.me.userId, { userId: this.me.userId, displayName: this.me.name, color: this.me.color, clientVersion: CLIENT_VERSION }, 0));
+    socket.onerror = () => {};
+    socket.onclose = (ev) => {
+      if (this.socket !== socket) return;
+      this.socket = null;
+      if (!welcomed) return bad(ev?.code === CLOSE_ROOM_FULL ? "full" : "unreachable");
+      if (!this.left) this.dropped();
+    };
+    socket.onmessage = (ev) => {
+      const env = parseEnvelope(ev.data, this.roomId);
+      if (!env) return;
+      this.clock.receive(env.t[0]);
+      if (!welcomed) {
+        // only the server says welcome: a person's frame of that type is not it
+        if (env.type !== "welcome" || env.from !== SERVER_SENTINEL) return;
+        const verdict = this.welcome(env.payload, resuming);
+        if (verdict) return bad(verdict);
+        welcomed = true;
+        this.tries = 0;
+        good();
+        return;
+      }
+      this.onFrame(env);
+    };
+  }
+
+  /** The server's welcome: who is here already. Returns why this room is not for us, or null. */
+  private welcome(payload: Record<string, unknown>, resuming: boolean): RoomErrorReason | null {
+    const self = parsePerson(payload.self);
+    if (self) this.me.color = self.color;
+    const others = (Array.isArray(payload.users) ? payload.users : []).map(parsePerson).filter((p): p is Person => !!p && p.userId !== this.me.userId);
+    if (this.role === "host") {
+      if (others.length > 0 && !resuming) return "taken";
+    } else {
+      if (others.length === 0) return "no-room";
+      if (others.length >= MAX_BUILDERS && !resuming) return "full";
+      // the host is the first one in the room; a copy that reconnects keeps who it took for the host, and leaves when that person is gone
+      const host = resuming && this.hostId ? others.find((p) => p.userId === this.hostId) : others[0];
+      if (!host) return "no-room";
+      this.hostId = host.userId;
+    }
+    const you: Peer = { ...this.me, host: this.role === "host", you: true };
+    const list: Peer[] = others.map((p) => ({ ...p, host: p.userId === this.hostId, you: false }));
+    this.people = this.role === "host" ? [you, ...list] : [...list, you];
+    if (!resuming && Array.isArray(payload.chat)) {
+      const who = (id: Ulid) => this.people.find((p) => p.userId === id);
+      for (const entry of payload.chat.slice(-MAX_CHAT_LINES)) {
+        const line = historyLine(entry, who, this.deps.now());
+        if (line) this.addChat(line);
+      }
+    }
+    if (!this.running) {
+      this.running = true;
+      this.stops.push(this.deps.timers.every(() => this.pump(), FLUSH_MS));
+      if (this.role === "host") this.stops.push(this.deps.timers.every(() => this.head(), HEAD_MS));
+    }
+    if (this.role === "host") {
+      this.phase = "live";
+      this.publish();
+      this.publishRemotes();
+    } else {
+      this.phase = "loading";
+      this.publish();
+      this.publishRemotes();
+      this.seqr.reset();
+      this.need(resuming ? "rejoin" : "join", true);
+    }
+    return null;
+  }
+
+  private dropped(): void {
+    if (this.phase === "closed" || this.phase === "host-left") return;
+    this.setPhase("reconnecting");
+    const delay = RECONNECT_DELAYS_MS[this.tries++];
+    if (delay == null) return this.end("closed");
+    this.stops.push(
+      this.deps.timers.after(() => {
+        if (this.left) return;
+        this.attach(
+          () => this.dropped(),
+          () => {
+            this.setPhase(this.role === "host" ? "live" : "loading");
+            this.publishRemotes();
+          },
+          true,
+        );
+      }, delay),
+    );
+  }
+
+  // ---- leaving ----
+  /** Leave the room: the others see this person go. */
+  leave(): void {
+    if (this.left) return;
+    this.left = true;
+    this.sendRaw(envelope(this.clock, "bye", this.roomId, this.me.userId, { reason: "user-quit" }));
+    this.end("closed");
+  }
+
+  private end(phase: "closed" | "host-left"): void {
+    this.left = this.left || phase === "closed";
+    for (const stop of this.stops.splice(0)) stop();
+    this.loadWatch?.();
+    this.cursorWait?.();
+    this.out.clear();
+    this.shutSocket();
+    for (const [rid, f] of this.forwards) (f.stop(), f.done({ ok: false, error: this.deps.t("group.err.left") }), this.forwards.delete(rid));
+    this.cursors.clear();
+    this.setPhase(phase);
+    this.publishRemotes();
+  }
+
+  private shutSocket(): void {
+    const s = this.socket;
+    this.socket = null;
+    if (s) {
+      s.onclose = s.onmessage = s.onerror = s.onopen = null;
+      try {
+        s.close(4000, "bye");
+      } catch {
+        /* already closed */
+      }
+    }
+  }
+
+  // ---- sending ----
+  private sendRaw(env: object): void {
+    try {
+      this.socket?.send(JSON.stringify(env));
+    } catch {
+      /* the close handler reports it */
+    }
+  }
+  private queue(prop: Prop, value: unknown, priority: Priority = 0): boolean {
+    return this.out.push(priority, JSON.stringify(nudge(this.clock, this.roomId, this.me.userId, prop, value)));
+  }
+  private pump(): void {
+    if (this.role === "host") this.flush();
+    for (const frame of this.out.drain(this.deps.now())) {
+      try {
+        this.socket?.send(frame);
+      } catch {
+        /* the close handler reports it */
+      }
+    }
+  }
+  private flush(): void {
+    for (let f = this.batcher.take(); f; f = this.batcher.take()) this.queue("op", f);
+  }
+  private head(): void {
+    if (this.batcher.seq === this.lastHead && this.batcher.seq === 0) return;
+    this.lastHead = this.batcher.seq;
+    this.queue("head", { seq: this.batcher.seq });
+  }
+
+  // ---- what comes in ----
+  private onFrame(env: ReturnType<typeof parseEnvelope> & object): void {
+    switch (env.type) {
+      case "presence":
+        // who is here is the server's word alone
+        if (env.from !== SERVER_SENTINEL) return;
+        return this.presence(env.payload);
+      case "cursor": {
+        const c = parseCursor(env.payload);
+        if (c && env.from !== this.me.userId && this.people.some((p) => p.userId === env.from)) {
+          this.cursors.set(env.from, c);
+          this.publishRemotes();
+        }
+        return;
+      }
+      case "chat": {
+        const text = parseChatText(env.payload);
+        const from = this.people.find((p) => p.userId === env.from);
+        // only someone in the room, not this person's own echo, and not faster than a person may type
+        if (text && from && !from.you && this.chatLimit.allow(from.userId, this.deps.now())) this.addChat({ id: env.id, from: from.userId, name: from.name, color: from.color, text, at: this.deps.now() });
+        return;
+      }
+      case "nudge": {
+        const m = parseApp(env);
+        if (m) this.app(env.from, m);
+        return;
+      }
+      case "bye":
+        // the server shutting down says so itself; a person leaving shows as presence
+        if (env.from === SERVER_SENTINEL) this.dropped();
+        return;
+    }
+  }
+
+  private presence(payload: Record<string, unknown>): void {
+    const p = parsePerson(payload);
+    if (!p || p.userId === this.me.userId) return;
+    if (payload.joined === false) {
+      const was = this.people.find((x) => x.userId === p.userId);
+      this.people = this.people.filter((x) => x.userId !== p.userId);
+      this.cursors.delete(p.userId);
+      this.queued.delete(p.userId);
+      this.chatLimit.forget(p.userId);
+      if (was?.host) return this.end("host-left");
+      if (was) this.deps.notify("group.left", false, { name: was.name });
+      this.publish();
+      return this.publishRemotes();
+    }
+    const known = this.people.find((x) => x.userId === p.userId);
+    if (known) {
+      known.name = p.name;
+      known.color = p.color;
+    } else {
+      this.people = [...this.people, { ...p, host: p.userId === this.hostId, you: false }];
+      if (this.role === "host" && this.people.length > MAX_BUILDERS) this.queue("deny", { to: p.userId, reason: "full" });
+      else if (payload.joined === true) this.deps.notify("group.joined", false, { name: p.name });
+    }
+    this.publish();
+    this.publishRemotes();
+  }
+
+  /** May this person ask the host for things: one of the first six in the room. */
+  private admitted(id: Ulid): boolean {
+    const at = this.people.findIndex((p) => p.userId === id);
+    return at >= 0 && at < MAX_BUILDERS;
+  }
+
+  private app(from: Ulid, m: NonNullable<ReturnType<typeof parseApp>>): void {
+    if (this.role === "host") {
+      if (m.kind === "req" && this.admitted(from)) this.request(from, m.rid, m.cmd);
+      else if (m.kind === "need" && this.admitted(from)) this.wantSnapshot(from);
+      return;
+    }
+    // a guest believes the host, and only the host
+    if (from !== this.hostId) return;
+    switch (m.kind) {
+      case "op":
+        return this.operations({ seq: m.seq, cmds: m.cmds, res: m.res });
+      case "snap":
+        if (m.to === this.me.userId || m.to === ALL) {
+          // the host names the room; a guest has no name of its own to show until it hears it
+          if (m.room && m.room !== this.roomName) {
+            this.roomName = m.room;
+            this.publish();
+          }
+          void this.piece(m);
+        }
+        return;
+      case "head":
+        if (this.phase === "live" && this.seqr.behind(m.seq)) this.need("behind");
+        return;
+      case "deny":
+        if (m.to === this.me.userId) {
+          this.deps.notify("group.err.full", true);
+          this.end("closed");
+        }
+        return;
+    }
+  }
+
+  // ---- host: running what guests ask ----
+  private request(from: Ulid, rid: number, cmd: Cmd): void {
+    const who = this.people.find((p) => p.userId === from);
+    // the guest's own check (`gate`) is only a courtesy: the host decides again, so a hand-made request for Undo, a file or a look is refused here
+    if (decide("guest", cmd).route !== "forward") {
+      this.batcher.answer({ to: from, rid, ok: false, seq: 0, error: this.deps.t("group.err.refused") });
+      return;
+    }
+    const waiting = this.queued.get(from) ?? 0;
+    if (!who || waiting >= MAX_QUEUED_PER_GUEST) {
+      this.batcher.answer({ to: from, rid, ok: false, seq: 0, error: this.deps.t("group.err.busy") });
+      return;
+    }
+    this.queued.set(from, waiting + 1);
+    void this.serial(async () => {
+      let r: ReplyLike;
+      try {
+        r = await this.deps.runShared(cmd, `${who.name} (room)`);
+      } catch (e) {
+        r = { ok: false, error: String(e) };
+      }
+      this.queued.set(from, Math.max(0, (this.queued.get(from) ?? 1) - 1));
+      const seq = r.ok ? this.batcher.add(cmd) : 0;
+      this.batcher.answer({ to: from, rid, ok: !!r.ok, seq, ...(r.ok ? { data: smallReply(r) } : { error: String(r.error ?? "") }) });
+      this.deps.changed();
+    });
+  }
+
+  /** The host's own steps (and each guest's), one at a time, so the order they ran in is the order they are numbered in. */
+  private serial<T>(job: () => Promise<T>): Promise<T> {
+    const next = this.chain.then(job, job);
+    this.chain = next.catch(() => undefined);
+    return next;
+  }
+
+  // ---- the model, whole ----
+  /** Someone needs the model. A person gets one at most every few seconds (a copy that keeps asking cannot flood the room): a sooner ask waits its turn. */
+  private wantSnapshot(to: Ulid): void {
+    // a model still being sent is not queued again (a copy that keeps asking would fill the queue, and with it lose the commands behind it)
+    const sending = this.out.waiting(1) > 0 ? SNAP_COOLDOWN_MS : 0;
+    const wait = Math.max(sending, SNAP_COOLDOWN_MS - (this.deps.now() - (this.lastSnap.get(to) ?? -Infinity)));
+    if (wait > 0) {
+      if (!this.deferred.has(to)) {
+        this.deferred.add(to);
+        this.stops.push(this.deps.timers.after(() => (this.deferred.delete(to), this.wantSnapshot(to)), wait));
+      }
+      return;
+    }
+    this.lastSnap.set(to, this.deps.now());
+    this.snapWanted.add(to);
+    void this.sendSnapshots();
+  }
+
+  private async sendSnapshots(): Promise<void> {
+    if (this.snapBusy) return;
+    this.snapBusy = true;
+    try {
+      while (this.snapWanted.size) {
+        const targets = [...this.snapWanted];
+        this.snapWanted.clear();
+        // the model and its sequence number are read between two commands: nothing runs in between
+        const taken = await this.serial(async () => ({ seq: this.batcher.seq, text: await this.deps.modelText() }));
+        if (taken.text == null) {
+          this.deps.notify("group.err.snapshot", true);
+          continue;
+        }
+        let pieces: string[];
+        try {
+          pieces = await packSnapshot(taken.text);
+        } catch (e) {
+          this.deps.notify(e instanceof SnapshotTooBig ? "group.err.tooBig" : "group.err.snapshot", true);
+          continue;
+        }
+        const sid = newUlid().slice(-12).toLowerCase();
+        const to = targets.length === 1 ? targets[0] : ALL;
+        pieces.forEach((data, i) => this.queue("snap", { to, sid, i, n: pieces.length, data, seq: taken.seq, room: this.roomName }, 1));
+      }
+    } finally {
+      this.snapBusy = false;
+    }
+  }
+
+  /** (host) A step that cannot be sent as a command has run: everyone gets the model. */
+  private shareWhole(): void {
+    this.batcher.clear();
+    this.snapWanted.add(ALL);
+    void this.sendSnapshots();
+  }
+
+  // ---- guest: taking in the model, then the commands after it ----
+  /** (guest) Ask the host for the model: to join, or because this copy can no longer be trusted to match. One ask at a time. */
+  private need(why: string, join = false): void {
+    if (this.needOpen && !join) return;
+    const now = this.deps.now();
+    this.asked = this.asked.filter((t) => now - t < RESYNC_WINDOW_MS);
+    // a copy that keeps going wrong is better out of the room than asking for ever
+    if (!join && this.asked.push(now) > MAX_RESYNCS) {
+      this.deps.notify("group.err.sync", true);
+      return this.end("closed");
+    }
+    this.needOpen = true;
+    this.seqr.reset();
+    this.progress = 0;
+    this.setPhase("loading");
+    this.queue("need", { why });
+    this.loadWatch?.();
+    this.loadWatch = this.deps.timers.after(() => {
+      this.deps.notify("group.err.silent", true);
+      this.end("closed");
+    }, LOAD_SILENCE_MS);
+  }
+
+  private async piece(m: { sid: string; i: number; n: number; data: string; seq: number }): Promise<void> {
+    let whole: { seq: number; b64: string } | null;
+    try {
+      whole = this.pieces.accept(m);
+    } catch {
+      return this.need("decode");
+    }
+    this.progress = this.pieces.progress;
+    this.loadWatch?.();
+    this.loadWatch = this.deps.timers.after(() => (this.deps.notify("group.err.silent", true), this.end("closed")), LOAD_SILENCE_MS);
+    if (!whole) return this.publish();
+    this.loadWatch();
+    this.loadWatch = null;
+    try {
+      const text = await unpackSnapshot(whole.b64);
+      await this.applyChain;
+      const r = await this.deps.openModel(text);
+      if (!r.ok) throw new Error(String(r.error));
+    } catch {
+      return this.need("decode");
+    }
+    this.applied = whole.seq;
+    this.needOpen = false;
+    const { ready, gap } = this.seqr.start(whole.seq);
+    this.progress = 1;
+    this.setPhase("live");
+    this.deps.changed();
+    if (gap) return this.need("gap");
+    for (const f of ready) this.operations(f, true);
+  }
+
+  /** (guest) frames from the host go in one at a time, in order. */
+  private operations(frame: OpFrame, ordered = false): void {
+    const taken = ordered ? { ready: [frame], gap: false, overflow: false } : this.seqr.accept(frame);
+    if (taken.gap || taken.overflow) return this.need(taken.gap ? "gap" : "overflow");
+    for (const f of taken.ready) {
+      this.applyChain = this.applyChain.then(async () => {
+        for (const cmd of f.cmds) {
+          const r = await this.deps.runShared(cmd, "room").catch((e) => ({ ok: false, error: String(e) }) as ReplyLike);
+          // a copy that cannot do what the host did is no longer the same model
+          if (!r.ok) return void this.need("refused");
+        }
+        if (f.cmds.length) this.applied = f.seq + f.cmds.length - 1;
+        this.settle(f);
+        if (f.cmds.length) this.deps.changed();
+      });
+    }
+  }
+
+  /** The host's answers to this person's requests: given back once the command they are for is in this copy too. */
+  private settle(f: OpFrame): void {
+    for (const a of f.res) {
+      const w = a.to === this.me.userId ? this.forwards.get(a.rid) : undefined;
+      if (w) w.answer = a;
+    }
+    for (const [rid, w] of this.forwards) {
+      const a = w.answer;
+      if (!a || a.seq > this.applied) continue;
+      this.forwards.delete(rid);
+      w.stop();
+      w.done(a.ok ? { ok: true, ...(a.data ?? {}), seq: a.seq } : { ok: false, error: a.error || this.deps.t("group.err.refused") });
+    }
+  }
+
+  // ---- the engine's gate (see engine.ts `setRoomGate`) ----
+  /**
+   * Called for every engine command the page runs. null: run it here as always. Else the command's answer.
+   * `real` runs it on this machine's engine.
+   */
+  gate(cmd: Cmd, real: () => Promise<ReplyLike>): Promise<ReplyLike> | null {
+    if (!this.active) return null;
+    const d = decide(this.role, cmd);
+    if (d.route === "local") return null;
+    if (d.route === "refuse") return Promise.resolve({ ok: false, error: this.deps.t(`group.refuse.${d.why}`) });
+    if (this.role === "host") {
+      return this.serial(async () => {
+        const r = await real();
+        if (r.ok) {
+          if (d.route === "share" && d.how === "op") this.batcher.add(cmd);
+          else this.shareWhole();
+        }
+        return r;
+      });
+    }
+    return this.forward(cmd);
+  }
+
+  private forward(cmd: Cmd): Promise<ReplyLike> {
+    if (this.phase !== "live") return Promise.resolve({ ok: false, error: this.deps.t("group.err.loading") });
+    if (this.forwards.size >= MAX_PENDING_FORWARDS || parseCmd(cmd) == null) return Promise.resolve({ ok: false, error: this.deps.t("group.err.busy") });
+    const rid = ++this.rid;
+    return new Promise<ReplyLike>((done) => {
+      const stop = this.deps.timers.after(() => {
+        this.forwards.delete(rid);
+        done({ ok: false, error: this.deps.t("group.err.hostSilent") });
+      }, FORWARD_TIMEOUT_MS);
+      this.forwards.set(rid, { done, stop });
+      if (!this.queue("req", { rid, cmd })) {
+        this.forwards.delete(rid);
+        stop();
+        done({ ok: false, error: this.deps.t("group.err.busy") });
+      }
+    });
+  }
+
+  // ---- presence: where I am and what I have selected ----
+  /** The pointer's place in the model (metres; null: not over it) and what is selected. Sent at most every 100 ms. */
+  setCursor(at: [number, number, number] | null, sel: PeerSelection | null, label?: string): void {
+    if (!this.active || this.phase === "reconnecting") return;
+    const list = sel && sel.faces.length + sel.edges.length + sel.groups.length + sel.instances.length <= MAX_SELECTED * 4 ? sel : null;
+    const tag = label ? cleanCursorLabel(label) : undefined;
+    this.nextCursor = at ? { x: at[0], y: at[1], z: at[2], off: false, sel: list, ...(tag ? { label: tag } : {}) } : { x: 0, y: 0, z: 0, off: true, sel: list };
+    const wait = this.lastCursor.at + CURSOR_MS - this.deps.now();
+    if (wait <= 0) return this.sendCursor();
+    if (!this.cursorWait) this.cursorWait = this.deps.timers.after(() => ((this.cursorWait = null), this.sendCursor()), wait);
+  }
+
+  private sendCursor(): void {
+    const c = this.nextCursor;
+    this.nextCursor = undefined;
+    if (!c || !this.socket) return;
+    const payload = { x: c.x, y: c.y, z: c.z, ...(c.off ? { off: true } : {}), ...(c.sel ? { sel: selectionPayload(c.sel) } : {}), ...(c.label ? { label: c.label } : {}) };
+    const text = JSON.stringify(payload);
+    if (text === this.lastCursor.text) return;
+    this.lastCursor = { at: this.deps.now(), text };
+    this.sendRaw(envelope(this.clock, "cursor", this.roomId, this.me.userId, payload));
+  }
+}

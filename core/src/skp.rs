@@ -13,6 +13,7 @@
 //!
 //! Records this importer understands (sizes in bytes; doubles are inches):
 //!   CVertex   2, then x y z
+//!   (Every drawing element's 12-byte header: byte 4 bit 0 = hidden in SketchUp, byte 10 = its tag.)
 //!   CEdge     12-byte entity header (byte 8 = soft), start vertex, end vertex, curve
 //!   CCurve    3, then a u32 edge count (the edges point at the curve)
 //!   CArcCurve 3, u32 segment count, then 14 doubles (center, normal, axes, angles)
@@ -37,6 +38,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 const INCH: f64 = 0.0254;
 /// The most dimensions one list may give (a damaged file can't flood the model with annotations).
 const MAX_DIMS: usize = 10_000;
+/// The bit of a drawing element's flags that says SketchUp hides it (a placement, face or edge), in either format.
+pub(crate) const HIDDEN_FLAG: u64 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Kind {
@@ -110,12 +113,12 @@ impl Slot {
 #[derive(Clone, Debug)]
 enum Obj {
     Vertex(DVec3),
-    Edge { a: Slot, b: Slot, soft: bool },
-    Face { loops: Vec<Slot>, material: u32, back: u32, layer: u32, normal: DVec3, tex: Option<Box<TexRec>> },
+    Edge { a: Slot, b: Slot, soft: bool, hidden: bool, layer: u32 },
+    Face { loops: Vec<Slot>, material: u32, back: u32, layer: u32, hidden: bool, normal: DVec3, tex: Option<Box<TexRec>> },
     Loop { uses: Vec<Slot> },
     EdgeUse { edge: Slot, reversed: bool, loop_ref: u32 },
     Curve,
-    Instance { def: Slot, m: [f64; 13], material: u32, layer: u32 },
+    Instance { def: Slot, m: [f64; 13], material: u32, layer: u32, hidden: bool },
     Font,
     /// a text label: found and read, not placed (`screen`: fixed to the window, not to the model)
     /// a label: on the screen, or pointing at `anchor` (a point, or a vertex by object index) with its words `leader` away
@@ -236,6 +239,14 @@ impl<'a> Reader<'a> {
     fn head(&mut self) -> R<()> {
         self.attrs()?;
         self.id_field()
+    }
+
+    /// What the 10 bytes of a drawing element's header (right at the cursor) say besides its material: whether
+    /// SketchUp hides it (bit 0 of byte 2, the one flag the files here never set, so read by elimination: byte 6 is the
+    /// soft edge, bytes 3 and 4 are always 1), and its tag, a map index (byte 8; 0: the default; see `layers`).
+    fn element_flags(&self) -> (bool, u32) {
+        let hidden = self.d[self.p + 2] & HIDDEN_FLAG as u8 != 0;
+        (hidden, u16::from_le_bytes([self.d[self.p + 8], self.d[self.p + 9]]) as u32)
     }
 
     fn id_field(&mut self) -> R<()> {
@@ -437,11 +448,12 @@ impl<'a> Reader<'a> {
                 self.head()?;
                 self.need(10)?;
                 let soft = self.d[self.p + 6] != 0;
+                let (hidden, layer) = self.element_flags();
                 self.skip(10)?;
                 let a = self.obj()?;
                 let b = self.obj()?;
                 let _curve = self.obj()?;
-                Obj::Edge { a, b, soft }
+                Obj::Edge { a, b, soft, hidden, layer }
             }
             Kind::Curve => {
                 self.head()?;
@@ -461,7 +473,7 @@ impl<'a> Reader<'a> {
                 self.need(10)?;
                 let material = u16::from_le_bytes([self.d[self.p], self.d[self.p + 1]]) as u32;
                 // the drawing element's tag: a u16 map index at byte 8 (0: the default; see `layers`)
-                let layer = u16::from_le_bytes([self.d[self.p + 8], self.d[self.p + 9]]) as u32;
+                let (hidden, layer) = self.element_flags();
                 self.skip(10)?;
                 let normal = DVec3::new(self.f64()?, self.f64()?, self.f64()?);
                 let _d = self.f64()?;
@@ -477,7 +489,7 @@ impl<'a> Reader<'a> {
                     loops.push(self.obj()?);
                 }
                 let back = self.u16()? as u32; // back material
-                Obj::Face { loops, material, back, layer, normal, tex }
+                Obj::Face { loops, material, back, layer, hidden, normal, tex }
             }
             Kind::Loop => {
                 self.head()?;
@@ -546,7 +558,7 @@ impl<'a> Reader<'a> {
                 // the faces inside left at the default take (SketchUp's paint on a whole group or component)
                 self.need(10)?;
                 let material = u16::from_le_bytes([self.d[self.p], self.d[self.p + 1]]) as u32;
-                let layer = u16::from_le_bytes([self.d[self.p + 8], self.d[self.p + 9]]) as u32;
+                let (hidden, layer) = self.element_flags();
                 self.skip(10)?;
                 let def = self.obj()?;
                 let mut m = [0.0; 13];
@@ -560,7 +572,7 @@ impl<'a> Reader<'a> {
                 if !self.old {
                     self.skip(16)?; // its GUID
                 }
-                Obj::Instance { def, m, material, layer }
+                Obj::Instance { def, m, material, layer, hidden }
             }
         })
     }
@@ -808,7 +820,7 @@ impl<'a> Reader<'a> {
 #[derive(Default, Debug, Clone)]
 pub struct Entities {
     pub faces: Vec<SkpFace>,
-    pub lines: Vec<(DVec3, DVec3, bool)>,
+    pub lines: Vec<SkpLine>,
     pub instances: Vec<(u32, DMat4)>,
     /// each placement's own material (the same order as `instances`; 0 or missing: none)
     pub instance_materials: Vec<u32>,
@@ -816,6 +828,8 @@ pub struct Entities {
     pub instance_layers: Vec<u32>,
     /// each placement hidden in SketchUp (the same order; missing: shown)
     pub instance_hidden: Vec<bool>,
+    /// each placement's own id in the file (the same order; 0 or missing: unknown), which scenes name to hide it
+    pub instance_ids: Vec<u32>,
     /// dimensions (inches)
     pub dims: Vec<SkpDim>,
     /// dimension records the file had that couldn't be placed (an end on a vertex that isn't in this list)
@@ -861,6 +875,17 @@ pub struct TexRec {
     pub pins: Vec<[f64; 4]>,
 }
 
+/// A line as the file has it: its ends (inches), whether it is soft, whether SketchUp hides it, and its tag (by map
+/// index; 0: the default).
+#[derive(Debug, Clone)]
+pub struct SkpLine {
+    pub a: DVec3,
+    pub b: DVec3,
+    pub soft: bool,
+    pub hidden: bool,
+    pub layer: u32,
+}
+
 #[derive(Debug, Clone)]
 pub struct SkpFace {
     pub outer: Vec<DVec3>,
@@ -877,6 +902,8 @@ pub struct SkpFace {
     pub tex: Option<Box<TexRec>>,
     /// its tag, by map index (0: the default)
     pub layer: u32,
+    /// hidden in SketchUp: it comes across hidden, not left out (Unhide All shows it)
+    pub hidden: bool,
 }
 
 #[derive(Debug, Default)]
@@ -908,6 +935,8 @@ pub struct SkpScene {
     pub name: String,
     pub camera: Option<SkpCamera>,
     pub hidden_tags: Option<Vec<u32>>,
+    /// the placements (groups and components, by their id in the file) it hides, when it remembers hidden geometry
+    pub hidden_placements: Option<Vec<u32>>,
 }
 
 /// SketchUp's camera as the file keeps it (inches): the view it opens on.
@@ -924,12 +953,14 @@ pub struct SkpCamera {
 /// The most scenes a file brings in.
 const MAX_SCENES: usize = 200;
 
-/// The file's scenes as saved views (name, camera and, where the scene remembers them, the tags it shows). A scene
+/// The file's scenes as saved views (name, camera and, where the scene remembers them, the tags it shows and the
+/// groups and components it hides). A scene
 /// with no camera is left out; a name already taken gets a number. Returns how many came in, and how many of those
 /// remembered tag visibility in the file but came without it (past the size budget).
-fn add_scenes(m: &mut Model, file: &SkpFile, at: DVec3) -> (usize, usize) {
+fn add_scenes(m: &mut Model, file: &SkpFile, placements: &HashMap<u32, Id>, at: DVec3) -> (usize, usize, usize) {
     let mut n = 0;
     let mut untagged = 0;
+    let mut partly_hidden = 0;
     // what one scene's copy of the tag table weighs, worked out before any copy is made; scenes share a budget, so many
     // scenes of many tags (or very long tag names) can't grow without bound: a scene past it keeps its camera and its tags
     // are left as they are
@@ -966,10 +997,24 @@ fn add_scenes(m: &mut Model, file: &SkpFile, at: DVec3) -> (usize, usize) {
             }
             None => None,
         };
-        m.views.push(crate::model::View { name, eye: (at + c.eye * INCH).to_array(), target: (at + c.target * INCH).to_array(), fov: c.fov, photo: None, style: None, tags, hidden: None, section: None, only: None });
+        // the placements it hides, as the groups and components they became (the scenes' lists share the budget too:
+        // one past it leaves what is hidden as it is)
+        let hidden = match &sc.hidden_placements {
+            Some(ids) => {
+                let found: Vec<Id> = ids.iter().filter_map(|id| placements.get(id).copied()).collect();
+                partly_hidden += (found.len() < ids.len()) as usize;
+                let weight = found.len() * std::mem::size_of::<Id>();
+                (spent + weight <= MAX_SCENE_TAG_BYTES).then(|| {
+                    spent += weight;
+                    found
+                })
+            }
+            None => None,
+        };
+        m.views.push(crate::model::View { name, eye: (at + c.eye * INCH).to_array(), target: (at + c.target * INCH).to_array(), fov: c.fov, photo: None, style: None, tags, hidden, section: None, only: None });
         n += 1;
     }
-    (n, untagged)
+    (n, untagged, partly_hidden)
 }
 
 /// All the scenes' copies of the tag table together may weigh this much (bytes of names and bookkeeping).
@@ -1034,7 +1079,7 @@ fn resolve(r: &Reader, items: &[Slot]) -> Entities {
             continue;
         }
         match r.objects.get(&idx) {
-            Some(Obj::Face { loops, material, back, layer, normal, tex }) => {
+            Some(Obj::Face { loops, material, back, layer, hidden, normal, tex }) => {
                 let mut rings = Vec::new();
                 for l in loops {
                     let Some(Obj::Loop { uses }) = r.kind(*l) else { continue };
@@ -1062,7 +1107,7 @@ fn resolve(r: &Reader, items: &[Slot]) -> Entities {
                         m.copy_from_slice(&t.m[..9]);
                         m
                     });
-                    out.faces.push(SkpFace { outer, holes: rings, material: *material, back: *back, layer: *layer, normal: *normal, map, tex: tex.clone() });
+                    out.faces.push(SkpFace { outer, holes: rings, material: *material, back: *back, layer: *layer, hidden: *hidden, normal: *normal, map, tex: tex.clone() });
                 }
             }
             Some(Obj::Text { screen, text, anchor, path, leader }) => {
@@ -1101,26 +1146,27 @@ fn resolve(r: &Reader, items: &[Slot]) -> Entities {
                     _ => out.dims_skipped += 1,
                 }
             }
-            Some(Obj::Instance { def, m, material, layer }) => {
+            Some(Obj::Instance { def, m, material, layer, hidden }) => {
                 if let Some(d) = def.index() {
                     let t = placement_matrix(m);
                     out.instances.push((d, t));
                     out.instance_materials.push(*material);
                     out.instance_layers.push(*layer);
+                    out.instance_hidden.push(*hidden);
                 }
             }
             _ => {}
         }
     }
-    // loose lines: edges listed directly that no face uses
+    // loose lines: edges listed directly that no face uses (and a face's own that SketchUp hides)
     for it in items {
         if let Some(idx) = it.index() {
-            if face_edges.contains(&idx) {
-                continue;
-            }
-            if let Some(Obj::Edge { a, b, soft }) = r.objects.get(&idx) {
+            if let Some(Obj::Edge { a, b, soft, hidden, layer }) = r.objects.get(&idx) {
+                if face_edges.contains(&idx) && !*hidden {
+                    continue;
+                }
                 if let (Some(pa), Some(pb)) = (point(*a), point(*b)) {
-                    out.lines.push((pa, pb, *soft));
+                    out.lines.push(SkpLine { a: pa, b: pb, soft: *soft, hidden: *hidden, layer: *layer });
                 }
             }
         }
@@ -1982,7 +2028,7 @@ fn import_parsed(m: &mut Model, file: SkpFile, at: DVec3, name: &str) -> Result<
     // opened and edited (SketchCraft opens one component at a time, not one inside another); the other components stay
     // components, placed in those groups. Paint on a group or a placement goes onto the faces inside left at the default
     // (a component painted differently in different places gets a copy for each paint).
-    let mut b = Build { file: &file, defs: HashMap::new(), needs: HashMap::new(), faces: 0, placed: 0, groups: 0, made: 0, left_out: 0, welds: HashMap::new(), path: Vec::new() };
+    let mut b = Build { file: &file, defs: HashMap::new(), needs: HashMap::new(), faces: 0, placed: 0, groups: 0, made: 0, left_out: 0, welds: HashMap::new(), path: Vec::new(), placements: HashMap::new() };
     // the model's own entities
     let gid = m.begin_group(name.to_string());
     let base = DMat4::from_translation(at);
@@ -2064,7 +2110,7 @@ fn import_parsed(m: &mut Model, file: SkpFile, at: DVec3, name: &str) -> Result<
         }
         for (i, (child, t)) in root.instances.iter().enumerate() {
             let own = root.instance_materials.get(i).copied().filter(|k| file.materials.contains_key(k));
-            b.place(m, *child, base * s * *t * s_inv, gid, own, root.instance_layers.get(i).copied().unwrap_or(0), root.instance_hidden.get(i).copied().unwrap_or(false), 0);
+            b.place(m, *child, base * s * *t * s_inv, gid, own, root.instance_layers.get(i).copied().unwrap_or(0), root.instance_hidden.get(i).copied().unwrap_or(false), root.instance_ids.get(i).copied().unwrap_or(0), 0);
         }
     }
     placed += b.placed;
@@ -2075,7 +2121,7 @@ fn import_parsed(m: &mut Model, file: SkpFile, at: DVec3, name: &str) -> Result<
         let used: HashSet<u32> = file.definitions.values().flat_map(|(_, e)| e.instances.iter().map(|(d, _)| *d)).collect();
         let before = b.placed;
         for &key in file.definitions.keys().filter(|k| !used.contains(k)) {
-            b.place(m, key, base, gid, None, 0, false, 0);
+            b.place(m, key, base, gid, None, 0, false, 0, 0);
         }
         placed += b.placed - before;
     }
@@ -2094,7 +2140,7 @@ fn import_parsed(m: &mut Model, file: SkpFile, at: DVec3, name: &str) -> Result<
     }
     summary.openings_cut = cut_glued_openings(m);
     summary.camera = file.camera.map(|c| ((at + c.eye * INCH).to_array(), (at + c.target * INCH).to_array(), c.fov));
-    (summary.scenes, summary.scenes_without_tags) = add_scenes(m, &file, at);
+    (summary.scenes, summary.scenes_without_tags, summary.scenes_hiding_parts) = add_scenes(m, &file, &b.placements, at);
     summary.report = build_report(&file, &summary, dims_skipped, texts);
     // drop definitions nothing uses (SketchUp keeps unused ones in the file)
     summary.components = m.definitions.len();
@@ -2216,6 +2262,8 @@ struct Build<'f> {
     welds: HashMap<Id, Weld>,
     /// the definitions being unfolded, outermost first: one met again is a loop in the file, and is not unfolded again
     path: Vec<u32>,
+    /// the group or component made for each placement (by its id in the file), for the scenes that hide placements
+    placements: HashMap<u32, Id>,
 }
 
 impl Build<'_> {
@@ -2229,8 +2277,15 @@ impl Build<'_> {
     /// A list's untagged faces (with its loose lines), and its faces on each tag: SketchCraft tags groups and
     /// components, not faces, so faces drawn on a tag come across in a group of their own carrying it.
     fn split(&self, e: &Entities) -> (Entities, Vec<(u32, Entities)>) {
-        let mut plain = Entities { lines: e.lines.clone(), ..Default::default() };
+        let mut plain = Entities::default();
         let mut tagged: BTreeMap<u32, Entities> = BTreeMap::new();
+        for l in &e.lines {
+            if self.file.layers.contains_key(&l.layer) {
+                tagged.entry(l.layer).or_default().lines.push(l.clone());
+            } else {
+                plain.lines.push(l.clone());
+            }
+        }
         for f in &e.faces {
             if self.file.layers.contains_key(&f.layer) {
                 tagged.entry(f.layer).or_default().faces.push(f.clone());
@@ -2326,9 +2381,16 @@ impl Build<'_> {
         Some(id)
     }
 
+    /// Remember what a placement became, so a scene that hides it by its id in the file can find it (0: no id).
+    fn note_placement(&mut self, entity: u32, id: Id) {
+        if entity != 0 {
+            self.placements.insert(entity, id);
+        }
+    }
+
     /// A placement of `key` at `t` (metres, in the model) inside group `parent`: a group unfolded there, or a component
     /// placed there.
-    fn place(&mut self, m: &mut Model, key: u32, t: DMat4, parent: Id, paint: Option<u32>, layer: u32, hidden: bool, depth: usize) {
+    fn place(&mut self, m: &mut Model, key: u32, t: DMat4, parent: Id, paint: Option<u32>, layer: u32, hidden: bool, entity: u32, depth: usize) {
         crate::deadline::poll();
         if self.made >= MAX_PLACEMENTS {
             self.left_out += 1;
@@ -2348,12 +2410,13 @@ impl Build<'_> {
             let (o, x, y) = (t.w_axis.truncate(), t.x_axis.truncate().normalize_or_zero(), t.y_axis.truncate().normalize_or_zero());
             let axes = (x.length() > 0.5 && y.length() > 0.5 && x.dot(y).abs() < 1e-6).then(|| [o.to_array(), x.to_array(), y.to_array()]);
             m.groups.insert(gid, crate::model::Group { name, parent: Some(parent), axes, tag, hidden, ..Default::default() });
+            self.note_placement(entity, gid);
             self.placed += (depth == 0) as usize;
             self.fill_into(m, ents, gid, t, paint);
             let s = DMat4::from_scale(DVec3::splat(INCH));
             for (i, (child, ct)) in ents.instances.iter().enumerate() {
                 let own = ents.instance_materials.get(i).copied().filter(|k| file.materials.contains_key(k)).or(paint);
-                self.place(m, *child, t * s * *ct * s.inverse(), gid, own, ents.instance_layers.get(i).copied().unwrap_or(0), ents.instance_hidden.get(i).copied().unwrap_or(false), depth + 1);
+                self.place(m, *child, t * s * *ct * s.inverse(), gid, own, ents.instance_layers.get(i).copied().unwrap_or(0), ents.instance_hidden.get(i).copied().unwrap_or(false), ents.instance_ids.get(i).copied().unwrap_or(0), depth + 1);
             }
             self.path.pop();
             return;
@@ -2362,6 +2425,7 @@ impl Build<'_> {
             let iid = m.new_id();
             let name = if label.is_empty() { "part".to_string() } else { label.clone() };
             m.instances.insert(iid, Instance { parent: Some(parent), def: cid, name, transform: t, tag, hidden, attrs: Default::default() });
+            self.note_placement(entity, iid);
             self.placed += (depth == 0) as usize;
         }
     }
@@ -2397,6 +2461,8 @@ pub struct ImportSummary {
     pub scenes: usize,
     /// of those, the ones whose tag visibility was left out (the file's scenes share a size budget for it; #580)
     pub scenes_without_tags: usize,
+    /// of those, the ones that hide something SketchCraft can't hide in a scene: a part inside a shared component
+    pub scenes_hiding_parts: usize,
     /// the words of the text labels left out (the first `MAX_LISTED_LABELS`), so they can be added by hand
     pub skipped_labels: Vec<String>,
     /// what came across and what did not, for the person to read (the app's report after an import)
@@ -2457,6 +2523,9 @@ fn build_report(file: &SkpFile, s: &ImportSummary, dims_skipped: usize, texts: u
     }
     if dims_skipped > 0 {
         skip("dimensions", Some(dims_skipped), "an end sits on geometry that wasn't read, so they can't be placed", Vec::new());
+    }
+    if s.scenes_hiding_parts > 0 {
+        skip("scene hidden parts", Some(s.scenes_hiding_parts), "these scenes hide parts that sit inside a component shared by several placements; SketchCraft hides whole groups and components per scene, so those parts stay shown", Vec::new());
     }
     if s.scenes_without_tags > 0 {
         skip("scene tag visibility", Some(s.scenes_without_tags), "the file has so many tags and scenes that these scenes came in with their cameras but not which tags they show; showing them leaves your tags as they are", Vec::new());
@@ -2541,13 +2610,13 @@ fn fill(m: &mut Model, e: &Entities, file: &SkpFile, inherit: Option<u32>) -> us
         match mat.and_then(|k| file.textures.get(&k)).map(|t| (t.tile, t.tile * t.aspect)) {
             Some(tile) => {
                 let map = texture_map(f.normal, if own { f.map } else { None }, tile);
-                mesh.face_mapped(&outer, &holes, key, Some(&map));
+                mesh.face_with(&outer, &holes, key, Some(&map), f.hidden);
             }
-            None => mesh.face(&outer, &holes, key),
+            None => mesh.face_with(&outer, &holes, key, None, f.hidden),
         }
     }
-    for (a, b, soft) in &e.lines {
-        mesh.line(*a * INCH, *b * INCH, *soft);
+    for l in &e.lines {
+        mesh.line_flagged(l.a * INCH, l.b * INCH, l.soft, l.hidden);
     }
     mesh.finish().0
 }
@@ -2628,6 +2697,7 @@ fn merge_into(m: &mut Model, src: &Model, gid: Id, t: DMat4, weld: &mut Weld) {
         let id = weld.edge(m, map[&e.a], map[&e.b], gid);
         let ne: &mut Edge = m.edges.get_mut(&id).unwrap();
         ne.soft = e.soft;
+        ne.hidden |= e.hidden;
     }
     for (k, mat) in &src.materials {
         m.materials.entry(k.clone()).or_insert(mat.clone());
@@ -2654,7 +2724,7 @@ fn merge_into(m: &mut Model, src: &Model, gid: Id, t: DMat4, weld: &mut Weld) {
             holes: f.holes.iter().map(ring).collect(),
             material: f.material.clone(),
             group: Some(gid),
-            hidden: false,
+            hidden: f.hidden,
             tex: None,
             uv: f.uv.as_ref().map(|u| crate::model::FaceUv { outer: corners(&u.outer), holes: u.holes.iter().map(corners).collect() }),
             vcol: None,
@@ -2851,7 +2921,7 @@ mod tests {
         let cam = SkpCamera { eye: DVec3::new(10.0, 10.0, 10.0), target: DVec3::ZERO, up: DVec3::Z, fov: 35.0, perspective: true };
         for i in 0..scenes {
             let hidden = (0..hidden_ids as u32).map(|k| 1_000_000 + k).chain([1, 2]).collect();
-            f.scenes.push(SkpScene { name: format!("s{i}"), camera: Some(cam), hidden_tags: Some(hidden) });
+            f.scenes.push(SkpScene { name: format!("s{i}"), camera: Some(cam), hidden_tags: Some(hidden), hidden_placements: None });
         }
         f
     }
@@ -2863,7 +2933,7 @@ mod tests {
         let f = scenes_file(1000, 8000, 200, 0);
         let mut m = Model::default();
         let t = std::time::Instant::now();
-        let (came, untagged) = add_scenes(&mut m, &f, DVec3::ZERO);
+        let (came, untagged, _) = add_scenes(&mut m, &f, &HashMap::new(), DVec3::ZERO);
         assert_eq!(came, 200);
         // the scenes past the budget are counted, so the import can say so (#580)
         assert_eq!(untagged, m.views.iter().filter(|v| v.tags.is_none()).count());
@@ -2874,8 +2944,22 @@ mod tests {
         // a normal file keeps every scene's tags
         let f = scenes_file(40, 12, 50, 3);
         let mut m = Model::default();
-        assert_eq!(add_scenes(&mut m, &f, DVec3::ZERO), (50, 0));
+        assert_eq!(add_scenes(&mut m, &f, &HashMap::new(), DVec3::ZERO), (50, 0, 0));
         assert!(m.views.iter().all(|v| v.tags.as_ref().is_some_and(|t| t.len() == 40)));
+    }
+
+    /// A scene's hidden placements come in as the groups and components they became; one it can't reach (a part inside
+    /// a shared component) is counted so the import can say so (#600).
+    #[test]
+    fn scene_hidden_placements_are_mapped_and_the_unreachable_counted() {
+        let mut f = scenes_file(2, 4, 2, 0);
+        f.scenes[0].hidden_placements = Some(vec![7, 8]);
+        f.scenes[1].hidden_placements = Some(vec![7]);
+        let mut m = Model::default();
+        let placed: HashMap<u32, Id> = [(7, 70)].into();
+        assert_eq!(add_scenes(&mut m, &f, &placed, DVec3::ZERO), (2, 0, 1));
+        assert_eq!(m.views[0].hidden, Some(vec![70]));
+        assert_eq!(m.views[1].hidden, Some(vec![70]));
     }
 
     /// Each scene looks its hidden ids up in a set: a long list of ids that match nothing is quick.
@@ -2884,7 +2968,7 @@ mod tests {
         let f = scenes_file(10_000, 8, 200, 400_000);
         let mut m = Model::default();
         let t = std::time::Instant::now();
-        add_scenes(&mut m, &f, DVec3::ZERO);
+        add_scenes(&mut m, &f, &HashMap::new(), DVec3::ZERO);
         assert!(t.elapsed().as_secs() < 20, "{:?}", t.elapsed());
     }
 
@@ -2894,7 +2978,7 @@ mod tests {
         let f = scenes_file(10, 5, 20, 0);
         let mut m = Model::default();
         crate::deadline::adopt(Some(crate::clock::Instant::now()));
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| add_scenes(&mut m, &f, DVec3::ZERO)));
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| add_scenes(&mut m, &f, &HashMap::new(), DVec3::ZERO)));
         crate::deadline::adopt(None);
         assert!(r.is_err(), "ran past the limit");
     }

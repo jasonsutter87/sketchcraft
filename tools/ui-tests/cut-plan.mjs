@@ -14,6 +14,13 @@ if (!process.env.SKETCHCRAFT_DOC) {
   process.exit(2);
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms = 6000) => {
+  for (let t = 0; t < ms; t += 150) {
+    if (await fn()) return true;
+    await wait(150);
+  }
+  return false;
+};
 let failed = 0;
 let passed = 0;
 const check = (ok, what) => {
@@ -89,11 +96,12 @@ try {
   // pick the second sheet from the list
   await dlg.locator('select').selectOption({ index: 1 });
   await wait(200);
+  await until(async () => (await dlg.locator('svg.cut-diagram g[data-part]').count()) === 1);
   const second = await dlg.locator('svg.cut-diagram g[data-part]').count();
   check(second === 1, `the second sheet is the hardboard back (${second} part)`);
   await dlg.locator('select').selectOption({ index: 2 });
   await wait(200);
-  check((await dlg.locator('svg.cut-diagram g[data-part]').count()) === 2, 'and the board holds the stile and the rail');
+  check(await until(async () => (await dlg.locator('svg.cut-diagram g[data-part]').count()) === 2), 'and the board holds the stile and the rail');
   await sh('diagram');
 
   // stock & prices
@@ -108,7 +116,7 @@ try {
   await dlg.locator('input[aria-label="Saw kerf"]').fill('wide');
   await dlg.getByRole('button', { name: 'Update plan' }).click();
   await wait(300);
-  check(/kerf/i.test(await dlg.locator('[role=alert]').innerText().catch(() => '')), 'a kerf that is not a length is refused with a message');
+  check(await until(async () => /kerf/i.test(await dlg.locator('[role=alert]').innerText({ timeout: 300 }).catch(() => ''))), 'a kerf that is not a length is refused with a message');
   await dlg.locator('input[aria-label="Saw kerf"]').fill('3');
   await dlg.getByRole('button', { name: 'Update plan' }).click();
   await wait(700);
@@ -129,22 +137,22 @@ try {
   await dlg.locator('[data-action="export-diagrams"]').click();
   await answerAsk(p, pdf);
   await wait(900);
-  check(fs.existsSync(pdf) && fs.readFileSync(pdf).subarray(0, 5).toString() === '%PDF-', 'Export diagrams writes a PDF');
-  check(/diagrams\.pdf/.test(await toastText()), 'and says which file it saved');
+  check(await until(async () => fs.existsSync(pdf) && fs.readFileSync(pdf).subarray(0, 5).toString() === '%PDF-'), 'Export diagrams writes a PDF');
+  check(await until(async () => /diagrams\.pdf/.test(await toastText())), 'and says which file it saved');
   await dlg.locator('[data-action="print-labels"]').click();
   await answerAsk(p, labels);
   await wait(900);
-  check(fs.existsSync(labels) && fs.readFileSync(labels).subarray(0, 5).toString() === '%PDF-', 'Print labels writes a PDF');
+  check(await until(async () => fs.existsSync(labels) && fs.readFileSync(labels).subarray(0, 5).toString() === '%PDF-'), 'Print labels writes a PDF');
   const svg = path.join(OUT, 'diagrams.svg');
   await dlg.locator('[data-action="export-svg"]').click();
   await answerAsk(p, svg);
   await wait(900);
-  check(fs.existsSync(svg) && fs.readFileSync(svg, 'utf8').includes('Side left'), 'Export SVG writes the diagrams with the part names');
+  check(await until(async () => fs.existsSync(svg) && fs.readFileSync(svg, 'utf8').includes('Side left')), 'Export SVG writes the diagrams with the part names');
 
   // Escape closes it; nothing in the model changed besides the stock
   await p.keyboard.press('Escape');
   await wait(200);
-  check((await p.locator('.sheet.cut-plan').count()) === 0, 'Escape closes the dialog');
+  check(await until(async () => (await p.locator('.sheet.cut-plan').count()) === 0), 'Escape closes the dialog');
   // one Undo takes the stock back
   const before = await X({ cmd: 'cut_plan' });
   await X({ cmd: 'undo' });

@@ -1,0 +1,150 @@
+@use "../styles/variables" as *;
+
+// The hosted viewer's own chrome: the first screen (pick or drop a model), the source line, the status. The viewer's controls
+// are the exported page's (viewer.scss); until a model is shown they stay out of the way.
+body:not(.loaded) {
+  .tools,
+  #scenes {
+    display: none;
+  }
+}
+
+.gate {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: $viewer-gap * 2;
+  padding: $viewer-gap * 3;
+  text-align: center;
+  background: $viewer-glass;
+
+  &[hidden] {
+    display: none;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: $viewer-title-size;
+  }
+
+  p {
+    margin: 0;
+    max-width: 46ch;
+  }
+
+  .drop,
+  #gate-status {
+    color: $viewer-muted;
+  }
+
+  // a refusal reads as one: the words stay plain and the ink is the page's own
+  #gate-status:not([hidden]) {
+    color: $viewer-ink;
+  }
+}
+
+.pick,
+#another {
+  min-height: $tap;
+  padding: 0 $viewer-gap * 3;
+  border: 1px solid $viewer-edge;
+  border-radius: $radius-sm;
+  background: $viewer-accent;
+  color: $white;
+  font: inherit;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid $viewer-ink;
+    outline-offset: 2px;
+  }
+}
+
+// whose model this is: a strip across the top that stays on screen, with the view controls just below it
+$source-bar-height: 44px;
+// on a phone the sentence takes more lines
+$source-bar-height-phone: 88px;
+
+.source-bar {
+  position: fixed;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $viewer-gap;
+  min-height: $source-bar-height;
+  box-sizing: border-box;
+  padding: 0 $viewer-gap 0 $viewer-gap * 2;
+  background: $viewer-glass;
+  border-bottom: 1px solid $viewer-edge;
+
+  &[hidden] {
+    display: none;
+  }
+
+  p {
+    margin: 0;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+
+  #another {
+    flex: none;
+    min-height: $tap-row;
+    background: transparent;
+    color: $viewer-accent;
+    border-color: transparent;
+  }
+}
+
+body.loaded .tools {
+  top: calc(#{$source-bar-height + $viewer-gap} + env(safe-area-inset-top));
+}
+
+@media (max-width: $phone-portrait-width) {
+  .source-bar {
+    min-height: $source-bar-height-phone;
+    font-size: $font-s;
+  }
+
+  body.loaded .tools {
+    top: calc(#{$source-bar-height-phone + $viewer-gap} + env(safe-area-inset-top));
+  }
+}
+
+// Embedded in another page (an iframe, `#src=<link>&embed=1`): the model fills the frame. The source line stays, small, along the
+// bottom; there is no way to pick another model (the page that framed it chooses), and no credit link over a small picture.
+$embedded-bar-height: 24px;
+
+.embedded {
+  .source-bar {
+    top: auto;
+    bottom: 0;
+    min-height: $embedded-bar-height;
+    padding: 0 $viewer-gap;
+    border-top: 1px solid $viewer-edge;
+    border-bottom: 0;
+    font-size: $font-xs;
+
+    #another {
+      display: none;
+    }
+  }
+
+  .gate .pick,
+  .gate .drop,
+  .credit {
+    display: none;
+  }
+
+  &.loaded .tools {
+    top: calc(#{$viewer-gap} + env(safe-area-inset-top));
+  }
+}

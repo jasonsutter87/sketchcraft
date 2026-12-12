@@ -6,6 +6,97 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.19] - 2026-12-12
+
+### Added
+- **Ring / Torus tool (#358).** On the Draw menu and the tool bar, next to Circle and Polygon: click the center (on the
+  ground or on a face), then set the ring's radius, then the tube's, and you get a closed, solid ring in its own group,
+  smooth-shaded and a clean cage for SubD (`subdivide`). In the Value box type `0.6, 0.12` (ring radius, tube radius) to
+  make one at once, `48s` or `48, 16s` for the pieces around the ring (and around the tube), and `270°` for a partial ring
+  (a handle, an arch) that is closed with flat end caps; the tool's card also has the three numbers. Agents and plugins
+  get `torus {center, major, minor, normal?, segments?=32, tube_segments?=16, sweep?=360}`: the tube radius must be under
+  the ring radius, 3 to 256 pieces around the ring and 3 to 128 around the tube, a sweep above 0 to 360 degrees; anything
+  else is refused and nothing is made. Translated into all 16 languages.
+- **File > Warehouse… (#688).** Browse the free CC0 models on trysketchcraft.com (category, pack, model), search by name or
+  tag, pick a size (shown in your units, with metric after feet and inches), and **Insert**: click in the model to place it,
+  as with a Library file. The window (and a button at the top of the Library panel) uses the plugin library's gallery. The
+  desktop app reads the site's `warehouse/index.json` (kept for offline), shows the pictures as data, and downloads a model
+  only on Insert: https to trysketchcraft.com only, no redirects, size caps, and the file must match the index's SHA-256
+  (checked again each time it is used from the cache beside the live document). Nothing in it is ever run. Plugins and
+  agents can't use it; in a group build it runs on your own machine and never makes the host fetch anything.
+- **Online viewer, steps 1 and 2 of #652.** File > Export > Web page now also offers **Model file only (for the online
+  viewer)**: one `.json` file with the model (the data `model.js` carries, plus its `format` number) for a hosted viewer
+  that loads it from any https link (`#src=`) or a file you drop on it, never uploading a local file. The viewer shell
+  builds with `npm run build:viewer` into a static folder for trysketchcraft.com/view/ (deploying it comes separately).
+  The shell always shows whose model it is, never lets the model rename the tab or add a link, fetches data only (no
+  script), refuses non-https, loopback, private-network and other special hosts, and caps size and time. The folder
+  export is unchanged and still opens offline. CORS notes for GitHub, S3 and R2: `docs/dev/online-viewer.md`.
+- **File > Build with friends… (step 1 of #673).** Build one model together, live, through SketchCraft's free relay
+  (`wss://partyparrot.jasonsutter87.workers.dev`, the default: no setup; over its daily quota it turns connections away and
+  never bills) or a partyparrot server you run (<https://github.com/jasonsutter87/partyparrot>, see
+  `docs/dev/group-build-server.md`). **Create a room** and share its eight-character code, or **join** with a code and a name;
+  the server address, your name and your colour are remembered (a saved `ws://localhost:8787` moves to the relay once). Up to 6 builders. A bar shows
+  who is here, the code and the connection; each builder's pointer is a coloured pin with their name and their selection is
+  outlined in their colour. The host's model is the truth: a guest's change goes to the host, which runs it under the plugin
+  command policy (modeling only: never files, plugins or Undo) and sends it to everyone, in order; a copy that falls behind
+  asks for the whole model again. A late joiner gets the model as it is. If the host leaves, guests keep their copy and are
+  offered Save as…. Desktop app and dev builds only; the browser build is unchanged.
+  Undo and Redo belong to the host (a guest's are refused with a note, and the host's send everyone the whole model, so no
+  copy can differ). Opening a group is shared too, so everyone is in the group the last person opened (locks come in step 2).
+  The room code is the only gate. A remote server must be `wss://` (plain `ws://` only for `localhost` and `127.0.0.1`), and
+  the desktop app's page policy allows exactly those (a plugin's worker still has no network). A full room says so.
+- **Room chat in Build with friends (Refs #685).** A chat panel on the group bar: text only, 300 characters, rate-limited,
+  and a late joiner sees the room's history. For developers, `tools/group/peer.ts` is a headless guest (the app's own
+  session and the browser engine) with a local control API, the first step to an AI that builds alongside you as a guest; its
+  changes go to the host like anyone's. Translated into all 16 languages.
+- **The Warehouse's first 141 models (#688).** 14 packs (street, bathroom, living room, kitchen, bedroom, backyard, office,
+  decor, shop furniture, cabinet boxes, joinery samples, jigs, doors and windows, stairs and railings), CC0, at
+  trysketchcraft.com/warehouse/, each with a 3D preview in the online viewer (`#src=…&embed=1` is a small framed mode).
+- **File > Export > 2D DXF (current view) (Refs #671).** The view as a flat drawing for LibreCAD, CADcraft or AutoCAD, as
+  SketchUp's Export 2D graphic does: model millimetres, visible lines on layer 0 and, with hidden lines on, dashed ones on a
+  HIDDEN layer. A perspective view is saved as a parallel one (the toast says so). Works on every platform, Android too.
+- **Follow system appearance (Refs #656).** A Follow system box at the top of Themes: Classic when the system is light,
+  Midnight when it is dark, switching live. On by default for new installs only; picking a theme turns it off.
+- **Mac: the menus are in the system menu bar (Refs #655),** in every layout, with the usual app menu (About, Settings,
+  Services, Hide, Quit), Window and Help. Shortcuts stay the app's own, so rebinding keeps working. Settings can bring the
+  in-window menu bar back.
+
+### Fixed
+- **Sheet DXFs write each edge as one LINE (Refs #671)** instead of the hidden-line pass's short pieces.
+- **The townhouse sample's Bed 2 door is clear of the bath wall (Refs #658).**
+- **A guest's Build with friends bar shows the room's name.**
+- **SketchUp files open with their hidden faces, edges and placements still hidden (#629).** The reader had read a
+  placement's hidden flag in the 2021+ format only: a hidden face was left out of the model altogether (and its edges
+  then showed as loose lines), a hidden edge showed as a plain line, and a classic (SketchUp 6 to 2020) file showed
+  everything. Now all three come across hidden in both formats, kept in the model: Unhide All (or Edit > Unhide) brings
+  back a face, an edge or a placement at the top of the model. Loose lines on a tag come in with that tag, so hiding the
+  tag hides them. (The classic file's hidden flag is read from the one header byte the sample files never set, so it is
+  inferred, not confirmed against a SketchUp-made file with hidden parts.)
+- **Shapes that cross on one plane split each other's faces (#421).** A circle drawn across a freehand outline (or a
+  rectangle across a rectangle) used to leave two faces overlapping, so whichever drew last hid the other (a painted eye
+  that poked out past the body showed as a hollow ring). Now both are split where their edges cross, as in SketchUp: the
+  outline only, the overlap and the shape only are three faces, in one Undo step. A shape wholly inside another is still a
+  hole plus a face, and shapes that only touch are left alone.
+- **Select drags a box from on top of a reference image (#597).** Drag-selecting what you traced over a reference image
+  works from anywhere on the picture (the press still selects at once and a click still takes the picture; once it
+  travels it is a box that replaces it), now covered by a browser story. Reported by timrowledge (Refs #597).
+- **Scenes imported from SketchUp keep what they hide (#600).** A scene's own hidden groups and components now come
+  across with it (SketchUp's "hidden geometry" page property), so picking a scene hides what that scene hid and shows the
+  rest, as in SketchUp, next to the tag visibility it already brought. A part hidden inside a component shared by several
+  placements can't be hidden per scene here; the import report says how many scenes hide such parts. Scenes made in
+  SketchCraft already saved and restored hidden things, tag visibility, style and section (kept as a regression test and a
+  browser story).
+- **A door or window in a hand-drawn wall takes its hole with it (#608).** Moving a component that cuts its opening
+  (a door or window from the Door and Window tools or `opening`) now fills the old hole, front, back and the sides between,
+  and cuts a new one where it ends up; moving it off the wall just leaves the wall whole; deleting it fills the hole; and a
+  copy of it cuts a hole of its own. Each is one Undo step and the wall stays a closed solid. A doorway cut down to the floor
+  gets its floor back too. Walls the Wall tool made were already rebuilt this way in 0.3.18; walls edited by hand since are
+  now filled the same way instead of keeping the hole. If a hole can't be filled cleanly it stays as it was, and the move or
+  delete says `holes_left`.
+
+### Security
+- **Hardening for 0.3.19.**
+
 ## [0.3.18] - 2026-12-10
 
 ### Added
@@ -53,9 +144,20 @@ What changed in each SketchCraft release, newest first. The format follows
   are at the end of the Tools menu. Desktop and the browser build are unchanged. Refs #508.
 
 ### Fixed
+- **The Tag picker and the View menu, now covered.** Both were fixed in 0.3.18 (the Tag value in the selection panel is the
+  picker, no Set button; View no longer repeats Settings, Themes and Language, which live in Window > Settings) and now have
+  tests: the menu model checks each of those has one home, and a browser story picks a tag for two groups at once, undoes
+  it in one step, makes a new tag by typing a name, and opens Settings from Window. Reported by a Discord tester on 0.3.17
+  (Refs #599, #602).
+- **Move takes the corner you point at, and Select's hover no longer looks like a selection.** Fixed in 0.3.18 and now covered
+  by a browser story on a mouse-drawn box (off-grid corners): with nothing selected, Move picks up just the corner under
+  the pointer, not the whole edge; Select's hover is a thin outline while a selected face is filled, and a shape drawn on
+  a grouped face picks the same thing every time. Reported by timrowledge (Refs #596, #598).
 - **No Blender on phones and tablets.** The Android app offered Render with Blender (in the Render window, the File menu
   and the Previz panel), which can't work there: Blender runs beside the desktop app. It's left out on a phone or tablet
   and in the browser version, like PhotoCraft.
+- **The flipbook no longer leaves a stray "Frame" group** in a model started (by an agent, say) while a flipbook model was
+  opening.
 - **Picking something no longer makes the whole view jump (#601).** In the Classic and Desktop layouts the strip of quick
   actions above the model wrapped to a second row when a selection filled it, pushing the model (and the axes) down a row.
   It stays one row now; what doesn't fit scrolls sideways, with the mouse wheel too.
@@ -73,7 +175,19 @@ What changed in each SketchCraft release, newest first. The format follows
   both showing; now only the submenu and its Back row show, upright and sideways. Computers still cascade. Refs #508.
 
 ### Security
-- Hardening for 0.3.18.
+- **Hardening for 0.3.18.**
+  - A locked tag, group or component can't be changed by any tool or command: Push/Pull, Offset, Paint, Soften, Divide,
+    Group, Explode, Resize, Raise walls, Rename and Make unique all refuse, and moving a door doesn't rebuild a locked wall.
+  - Plugin updates: an update whose download names a host its library entry doesn't is refused, so an automatic update
+    can never add a site you didn't agree to. The plugin library shows each download host in full.
+  - Exported web pages: the model file escapes markup characters, the page builds only what it shows so a doctored
+    model file can't exhaust a visitor's browser, and scene pictures stop at 64 MB (a model too big for a page is refused).
+  - A tag named like a JavaScript built-in (`constructor`, `__proto__`) no longer crashes the window.
+  - SketchUp files: the record reader walks records one at a time, so a crafted or broken file can't make it hold
+    millions of records at once, and a big file's bytes are let go as soon as they're read.
+  - Play mode ignores marker names over 256 characters, and checkpoint names are matched in linear time.
+  - The triangles an agent or plugin can ask for are capped at 100,000, with points kept to a micrometre.
+  - Big models free old copies one at a time, and on Android the daily plugin check doesn't run while plugins are hidden.
 
 ## [0.3.17] - 2026-12-07
 
@@ -1891,7 +2005,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.18...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.19...HEAD
+[0.3.19]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.18...v0.3.19
 [0.3.18]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.17...v0.3.18
 [0.3.17]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.16...v0.3.17
 [0.3.16]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.15...v0.3.16

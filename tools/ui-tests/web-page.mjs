@@ -160,6 +160,15 @@ const hash = async (page) => {
   await page.mouse.move(2, 2);
   return crypto.createHash('sha1').update(await page.screenshot()).digest('hex');
 };
+/** the picture once it is not `from` (an orbit, a zoom or a scene move is drawn a frame or more after the input), or the last one seen after 5 s */
+const hashAfter = async (page, from) => {
+  let h = await hash(page);
+  for (let t = 0; t < 5000 && h === from; t += 150) {
+    await wait(150);
+    h = await hash(page);
+  }
+  return h;
+};
 /** just the model: the band between the buttons along the top and the bottom (a button under a pointer or in focus is drawn differently) */
 const modelHash = async (page) => {
   const { width, height } = page.viewportSize();
@@ -205,7 +214,7 @@ const centre = async (page) => {
   for (let i = 1; i <= 12; i++) await d.mouse.move(c.x + i * 12, c.y + i * 3);
   await d.mouse.up();
   await wait(400);
-  const orbited = await hash(d);
+  const orbited = await hashAfter(d, first);
   check(orbited !== first, 'dragging turns the model');
 
   await d.mouse.move(c.x, c.y);
@@ -213,35 +222,35 @@ const centre = async (page) => {
   for (let i = 1; i <= 12; i++) await d.mouse.move(c.x - i * 10, c.y + i * 6);
   await d.mouse.up({ button: 'right' });
   await wait(400);
-  const panned = await hash(d);
+  const panned = await hashAfter(d, orbited);
   check(panned !== orbited, 'a right-button drag moves it');
 
   await d.mouse.move(c.x, c.y);
   await d.mouse.wheel(0, -500);
   await wait(500);
-  const zoomed = await hash(d);
+  const zoomed = await hashAfter(d, panned);
   check(zoomed !== panned, 'the wheel zooms');
 
   await d.getByRole('button', { name: 'Fit', exact: true }).click();
   await wait(500);
-  const fitted = await hash(d);
+  const fitted = await hashAfter(d, zoomed);
   check(fitted !== zoomed, 'Fit frames the whole model again');
   await d.screenshot({ path: path.join(shots, 'web-page-desktop-fit.png') });
 
   // a saved scene: its camera and its own look
   await d.getByRole('button', { name: 'Overview', exact: true }).click();
   await wait(500);
-  const overview = await hash(d);
+  const overview = await hashAfter(d, fitted);
   check((await d.locator('#scenes button[aria-pressed=true]').textContent()) === 'Overview' && overview !== fitted, 'a scene button goes to that scene and marks itself');
   const withBlock = overview;
   await d.getByRole('button', { name: 'Tower only', exact: true }).click();
   await wait(500);
-  const towerOnly = await hash(d);
+  const towerOnly = await hashAfter(d, withBlock);
   check(towerOnly !== withBlock, 'a scene that hides the block shows without it, in its own style');
   await d.screenshot({ path: path.join(shots, 'web-page-desktop-scene.png') });
   await d.getByRole('button', { name: 'Close on block', exact: true }).click();
   await wait(500);
-  check((await hash(d)) !== withBlock, 'the third scene is its own camera, with the block back');
+  check((await hashAfter(d, withBlock)) !== withBlock, 'the third scene is its own camera, with the block back');
 
   // nothing is editable: keys and clicks change nothing on the page
   await d.evaluate(() => document.activeElement?.blur()); // Enter on a focused scene button would (rightly) pick that scene again
@@ -257,7 +266,7 @@ const centre = async (page) => {
   // auto-rotate turns by itself, and stops when taken hold of
   const still = await hash(d);
   await d.getByRole('button', { name: 'Auto-rotate', exact: true }).click();
-  await wait(900);
+  await hashAfter(d, still);
   check((await hash(d)) !== still && (await d.getByRole('button', { name: 'Auto-rotate', exact: true }).getAttribute('aria-pressed')) === 'true', 'Auto-rotate turns the model on its own');
   await d.mouse.move(c.x, c.y);
   await d.mouse.down();

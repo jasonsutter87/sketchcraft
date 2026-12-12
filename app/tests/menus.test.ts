@@ -134,6 +134,28 @@ describe("the menus", () => {
   });
 });
 
+describe("one home for each setting (#599)", () => {
+  const inMenu = (menu: string) => leaves(MENUS.find((m) => m.id === menu)!.items).map((l) => l.id);
+
+  it("keeps Settings and Themes in Window, and out of View", () => {
+    expect(inMenu("window")).toEqual(expect.arrayContaining(["win.settings", "win.themes"]));
+    expect(inMenu("view")).not.toContain("win.settings");
+    expect(inMenu("view")).not.toContain("win.themes");
+  });
+
+  it("has no language items in any menu: the language is chosen in Settings", () => {
+    expect(ids.filter((id) => id.startsWith("lang."))).toEqual([]);
+    expect(MENUS.flatMap((m) => JSON.stringify(m.items)).join("")).not.toContain("language.label");
+  });
+
+  it("lists each action once across the menus", () => {
+    const seen = ids.filter((id) => !id.startsWith("tool:"));
+    // Manage plugins is both in the Plugins submenu and in Window, on purpose
+    const dupes = seen.filter((id, i) => seen.indexOf(id) !== i && id !== "win.plugins");
+    expect(dupes).toEqual([]);
+  });
+});
+
 describe("what is available", () => {
   it("greys out Cut, Copy, Delete, Group and Hide with nothing selected, and Paste with nothing copied", () => {
     const { ctx } = stub({ selection: { total: 0, faces: 0, edges: 0, groups: 0, instances: 0 }, canPaste: false });
@@ -187,6 +209,17 @@ describe("what is available", () => {
     expect(on["file.export.section.svg"].enabled).toBe(true);
     expect(on["view.section.clear"].enabled).toBe(true);
     expect(on["view.plan"].enabled).toBe(false);
+  });
+
+  it("exports the current view as a 2D DXF from the File menu, on the model only", () => {
+    const { ctx, calls } = stub();
+    const on = buildMenuActions(ctx);
+    expect(on["file.export.view.dxf"].enabled).toBe(true);
+    on["file.export.view.dxf"].run();
+    expect(calls).toEqual(["file.viewDxf()"]);
+    expect(buildMenuActions(stub({ onPaper: true }).ctx)["file.export.view.dxf"].enabled).toBe(false);
+    expect(english["menu.dxfView"]).toBe("2D DXF (current view)…");
+    expect(JSON.stringify(MENUS)).toContain("file.export.view.dxf");
   });
 
   it("hides Check for updates outside the desktop app, and the Library on paper", () => {

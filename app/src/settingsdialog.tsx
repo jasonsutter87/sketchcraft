@@ -9,6 +9,8 @@ import { useLocale } from "./locale";
 import { BACKGROUNDS, bgLabel, FACE_STYLES, LANGUAGES } from "./menumodel";
 import { DEFAULT_SELECTION, loadSelectionStyle, onSelectionStyle, saveSelectionStyle, SELECTION_TINTS, SELECTION_WIDTHS, type SelectionStyle } from "./selectionstyle";
 import { onMobileApp } from "./engine";
+import { saveInWindowMenus, useInWindowMenus } from "./menubarpref";
+import { hasNativeMenus } from "./nativemenu";
 import { Sheet, SheetHead } from "./sheet";
 import { cleanUiSize, loadUiSize, saveUiSize, UI_SIZES, type UiSize } from "./uiscale";
 import { UNIT_OPTIONS } from "./units";
@@ -50,6 +52,7 @@ export function SettingsDialog({
   const { t, preference, setPreference } = useLocale();
   const [sel, setSel] = useState<SelectionStyle>(loadSelectionStyle);
   const [uiSize, setUiSize] = useState<UiSize>(loadUiSize);
+  const inWindowMenus = useInWindowMenus();
   useEffect(() => {
     const off = onSelectionStyle(setSel);
     return off;
@@ -92,6 +95,12 @@ export function SettingsDialog({
           {t("menu.themes")}
         </button>
       )}
+      {hasNativeMenus() &&
+        row(
+          t("settings.inWindowMenus"),
+          <input type="checkbox" checked={inWindowMenus} onChange={(e) => saveInWindowMenus(e.target.checked)} data-testid="settings-in-window-menus" />,
+          t("settings.inWindowMenusTip")
+        )}
       {onMobileApp &&
         row(
           t("settings.uiSize"),

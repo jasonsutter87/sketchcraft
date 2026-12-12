@@ -39,6 +39,7 @@ await story('the Previz tab: scenes and cameras on the left, the presentation pa
 await story('two scenes from two camera angles', async () => {
   await p.locator('.previz-cameras button', { hasText: 'Look around' }).click();
   await wait(200);
+  await p.locator('.previz-cameras button[aria-pressed="true"]', { hasText: /^Look around$/ }).waitFor({ timeout: 5000 }).catch(() => {});
   check((await p.locator('.previz-cameras button[aria-pressed="true"]').innerText()) === 'Look around', 'Cameras › Look around picks the camera tool');
   await key('Escape');
   await p.locator('.previz-cameras button[aria-pressed="true"]').click().catch(() => {});
@@ -67,16 +68,19 @@ await story('shadows and a place around the house', async () => {
 await story('a render and a turntable', async () => {
   await p.locator('.previz-render button', { hasText: 'Render…' }).first().click();
   await wait(500);
+  await p.locator('.render-dlg').first().waitFor({ timeout: 5000 }).catch(() => {});
   check((await p.locator('.render-dlg').count()) === 1, 'Render › Render… opens the render window (size, quality, sun)');
   await key('Escape');
   await wait(300);
   await p.locator('.previz-render button', { hasText: 'Blender' }).click();
   await wait(500);
+  await p.locator('.render-dlg').first().waitFor({ timeout: 5000 }).catch(() => {});
   check((await p.locator('.render-dlg').count()) === 1, 'Render › Render with Blender… opens the same window for the Blender bridge');
   await key('Escape');
   await wait(300);
   await p.locator('.previz-anim button', { hasText: 'Timeline' }).click();
   await wait(500);
+  await p.locator('.timeline').first().waitFor({ timeout: 5000 }).catch(() => {});
   check((await p.locator('.timeline').count()) === 1, 'Animation › Timeline opens the timeline for turntables, walkthroughs and sun studies');
   await p.locator('.timeline button', { hasText: /close|×|✕/i }).first().click().catch(() => {});
 });
@@ -85,6 +89,7 @@ await story('nothing is lost: paint is a click away, and the other tabs are as t
   await key('Escape');
   await p.locator('.previz-panel summary', { hasText: 'Paint' }).click();
   await wait(200);
+  await p.locator('.previz-panel .swatches:visible').first().waitFor({ timeout: 5000 }).catch(() => {});
   check((await p.locator('.previz-panel .swatches:visible').count()) > 0, 'Paint opens the swatches in place');
   await workspace('Model');
   check((await p.locator('.previz-panel').count()) === 0, 'Model: no Previz panel');

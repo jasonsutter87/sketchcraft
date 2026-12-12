@@ -178,7 +178,7 @@
 {"cmd": "wall", "points": [[0.2032, 7.0104, 3.048], [6.5024, 7.0104, 3.048]], "thickness": 0.1143, "height": 2.7432, "closed": false, "as": "bedroom_wall"}
 {"cmd": "rename", "id": "@bedroom_wall", "name": "Bedroom wall"}
 {"cmd": "begin_group", "name": "cutter", "as": "_cut"}
-{"cmd": "polygon", "points": [[1.88976, 6.7056, 3.048], [2.7432, 6.7056, 3.048], [2.7432, 7.3152, 3.048], [1.88976, 7.3152, 3.048]], "as": "_f"}
+{"cmd": "polygon", "points": [[2.62128, 6.7056, 3.048], [3.47472, 6.7056, 3.048], [3.47472, 7.3152, 3.048], [2.62128, 7.3152, 3.048]], "as": "_f"}
 {"cmd": "pushpull", "face": "@_f", "distance": 2.032}
 {"cmd": "end_group"}
 {"cmd": "solid", "op": "subtract", "ids": ["@_cut", "@bedroom_wall"], "as": "bedroom_wall"}
@@ -340,7 +340,7 @@
 {"cmd": "door_swing", "hinge": [3.59664, 6.096, 0.01524], "strike": [4.32816, 6.096, 0.01524], "toward": [3.9624, 7.0104, 0.01524]}
 {"cmd": "door_swing", "hinge": [3.3528, 1.9812, 0.01524], "strike": [3.3528, 1.0668, 0.01524], "toward": [4.2672, 1.524, 0.01524]}
 {"cmd": "door_swing", "hinge": [4.20624, 0.0, 0.01524], "strike": [5.12064, 0.0, 0.01524], "toward": [4.572, 1.2192, 0.01524]}
-{"cmd": "door_swing", "hinge": [2.7432, 7.0104, 3.06324], "strike": [1.88976, 7.0104, 3.06324], "toward": [2.1336, 8.2296, 3.06324]}
+{"cmd": "door_swing", "hinge": [3.47472, 7.0104, 3.06324], "strike": [2.62128, 7.0104, 3.06324], "toward": [3.048, 8.2296, 3.06324]}
 {"cmd": "door_swing", "hinge": [3.90144, 7.0104, 3.06324], "strike": [4.7244, 7.0104, 3.06324], "toward": [4.2672, 8.2296, 3.06324]}
 {"cmd": "door_swing", "hinge": [2.4384, 6.27888, 3.06324], "strike": [2.4384, 5.57784, 3.06324], "toward": [1.524, 5.9436, 3.06324]}
 {"cmd": "begin_group", "name": "Closet shelf", "as": "sh1"}

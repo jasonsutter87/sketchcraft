@@ -49,7 +49,7 @@ await story('Option/Ctrl + Push/Pull keeps the starting face', async () => {
   const sides = s.faces.filter((f) => Math.abs(f.normal?.[2] ?? 0) < 0.1);
   check(near(zMax(s), 1.5) && sides.length === 8, `a tap of Option/Ctrl: the new piece sits on a ring round the old top (${sides.length} side faces, top ${zMax(s).toFixed(2)})`);
   await key('ControlOrMeta+z');
-  s = await scene();
+  s = await until((x) => near(zMax(x), 1) && x.faces.length === 6);
   check(near(zMax(s), 1) && s.faces.length === 6, `one undo takes it all back (${s.faces.length} faces, top ${zMax(s).toFixed(2)})`);
 });
 

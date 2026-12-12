@@ -1,0 +1,12 @@
+<main id="gate" class="gate" aria-labelledby="gate-title">
+<h1 id="gate-title">{{shellTitle}}</h1>
+<p>{{shellHint}}</p>
+<button type="button" id="pick" class="pick">{{shellPick}}</button>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<p class="drop">{{shellDrop}}</p>
+<p id="gate-status" role="alert" hidden data-loading="{{shellLoading}}" data-blocked="{{shellBlocked}}" data-format="{{shellFormat}}" data-load="{{shellLoad}}"></p>
+</main>
+<div id="source-bar" class="source-bar" hidden>
+<p id="source" data-url="{{shellSourceUrl}}" data-file="{{shellSourceFile}}" data-warehouse="{{shellSourceWarehouse}}"></p>
+<button type="button" id="another">{{shellAnother}}</button>
+</div>

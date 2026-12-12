@@ -103,6 +103,8 @@ function LayoutMini({ kind }: { kind: Layout }) {
 export function AppearanceDialog({
   current,
   onPick,
+  follow,
+  onFollow,
   onClose,
   onToast,
   layout,
@@ -112,6 +114,8 @@ export function AppearanceDialog({
 }: {
   current: Skin;
   onPick: (s: Skin, useBackdrop: boolean) => void;
+  follow: boolean;
+  onFollow: (on: boolean) => void;
   onClose: () => void;
   onToast: (t: string, bad?: boolean) => void;
   layout: Layout;
@@ -204,6 +208,13 @@ export function AppearanceDialog({
           <span className="muted">{editing ? t("appearance.editing").replace("{name}", () => String(skinText(editing, "name", t))) : t("appearance.sub")}</span>
         </div>
         {!editing && <div className="theme-h">{t("appearance.theme")} <span className="muted small">{t("appearance.theme.hint")}</span></div>}
+        {!editing && (
+          <label className="skin-follow">
+            <input type="checkbox" checked={follow} onChange={(e) => onFollow(e.target.checked)} />
+            <span>{t("appearance.follow")}</span>
+            <span className="muted small">{t("appearance.follow.hint")}</span>
+          </label>
+        )}
         {!editing && (
           <div className="skin-grid">
             {all.map((s) => (
@@ -354,7 +365,7 @@ export function WorkspaceDialog({ ws, onChange, onReset, onClose }: { ws: Worksp
   const on = new Set(ws.tools.flat());
   const base = WORKSPACES.find((w) => w.id === ws.id)!;
   // toggling keeps each tool in its family's group, in the standard order
-  const ORDER: Tool[][] = [["select"], ["room", "wall", "wallpull", "stairs", "roof", "column"], ["line", "freehand", "spline", "arc", "arccenter", "arc3", "pie", "rect", "rrect", "circle", "polygon"], ["push", "offset", "followme", "inset", "insertloop", "knife"], ["move", "rotate", "scale"], ["tape", "protractor", "axes", "dimension", "text", "paint", "vpaint", "tpaint", "erase"], ["smoove", "stamp", "drape", "flipedge"], ["orbit", "pan", "zoom", "zoomwindow", "position", "lookaround", "walk", "section"]];
+  const ORDER: Tool[][] = [["select"], ["room", "wall", "wallpull", "stairs", "roof", "column"], ["line", "freehand", "spline", "arc", "arccenter", "arc3", "pie", "rect", "rrect", "circle", "polygon", "torus"], ["push", "offset", "followme", "inset", "insertloop", "knife"], ["move", "rotate", "scale"], ["tape", "protractor", "axes", "dimension", "text", "paint", "vpaint", "tpaint", "erase"], ["smoove", "stamp", "drape", "flipedge"], ["orbit", "pan", "zoom", "zoomwindow", "position", "lookaround", "walk", "section"]];
   const toggle = (t: Tool) => {
     const next = new Set(on);
     if (next.has(t)) next.delete(t);

@@ -2,7 +2,7 @@ import { descendants } from "./grouptree";
 import { glideOn, watchGlide } from "./glide";
 import { translate, useLocale } from "./locale";
 import { TEXTURING_SET } from "./texturing-set";
-import { fixtureOf, wallSnap } from "./fixtures";
+import { fileLabel, fixtureOf, wallSnap } from "./fixtures";
 import { innermostPart, laidOutParts } from "./laidoutbar";
 // The 3D view. Draws the engine's scene with three.js and turns mouse and
 // keyboard input into engine commands. Z is up, units are meters.
@@ -45,9 +45,11 @@ import { pickDimension, pickedDimension, subscribeDimension } from "./dimsel";
 import { AXES, AXIS_COLORS, closestOnLine, infer, pruneRecent, rayFrom, setDrawingAxes, V, type Axis, type InferEnv, type Pick, type Snap } from "./inference";
 import { combine, EMPTY, selIds, selMode, toggle, type Sel } from "./selection";
 import { formatLength, parseLengths } from "./units";
+import { limitTube, parseTorusTyped, torusCommand } from "./torus";
 import { autoTagColor, ACCENT, WARN_RED, BACKGROUNDS, hasSky, skyDome, tintSky } from "./viewport/colors";
 import { hexNumber, loadSelectionStyle, onSelectionStyle } from "./selectionstyle";
 import { splitLocked } from "./viewport/lockedsel";
+import { PresenceLayer } from "./viewport/presence";
 import { closedPartOf, FACE_TOOLS } from "./viewport/closedpart";
 import { FrameWatch } from "./viewport/framewatch";
 import { FrameGovernor, LIVE_BASE_EXPOSURE, LIVE_PRESETS, effectiveQuality, exposureOf, liveFill, liveStyles, qualityOf, type LiveStats } from "./viewport/live";
@@ -76,6 +78,8 @@ import { areaText, dragLabel, fillRects, gridStep, centreCorners, groundCorners,
 
 /** The most copies one array may make (x / * / /): a typed slip (x2000) must not tie the model up for minutes */
 const MAX_ARRAY_COPIES = 360;
+/** Pieces in the outlines drawn while a ring is being sized. */
+const TORUS_PREVIEW_SEGMENTS = 48;
 /** The longest text a label in the view shows (more is in its tip) */
 const MAX_LABEL_CHARS = 160;
 /** How far (in screen pixels) Select's press must travel to be a drag box rather than a click */
@@ -119,6 +123,12 @@ interface MoveArgs<K extends Op["t"]> {
 
 /** Parallel to Edge and Edge Extension (#520): magenta, as in SketchUp */
 const PARALLEL_COLOR = 0xd23fd2;
+
+/** Build with friends: another builder's selection is a lighter tint than your own, with edges a little thinner. */
+const REMOTE_TINT = 0.3;
+const REMOTE_WIDTH = 4;
+/** How often (ms) this person's pointer place is worked out and sent on */
+const PRESENCE_POINTER_MS = 60;
 
 export default function Viewport(props: Props) {
   const { language } = useLocale();
@@ -195,6 +205,8 @@ export default function Viewport(props: Props) {
   /** SubD mode: the cage editor while a subdivision object is being shaped */
   const cageEd = useRef<CageEditor | null>(null);
   const lastPointer = useRef({ x: 0, y: 0 });
+  /** Build with friends: the other builders' pins and name tags (null until the view is up) */
+  const presence = useRef<PresenceLayer | null>(null);
   /** lights: the sky, where the sun sits around the model, and a sun-study angle */
   const rig = useRef<{ hemi: THREE.HemisphereLight | null; c: THREE.Vector3; r: number; sun: [number, number] | null }>({ hemi: null, c: new THREE.Vector3(), r: 20, sun: null });
   const [cageUi, setCageUi] = useState<CageUi | null>(null);
@@ -484,6 +496,10 @@ export default function Viewport(props: Props) {
     const { hemi, sun } = makeLights();
     rig.current.hemi = hemi;
     world.add(hemi, sun, sun.target);
+    if (labelLayer.current) {
+      presence.current = new PresenceLayer(labelLayer.current);
+      world.add(presence.current.group);
+    }
 
     const ground = new THREE.Group();
     const grid = groundGrid();
@@ -696,6 +712,13 @@ export default function Viewport(props: Props) {
       if (draw || refining) frames.drew(renderer, world, cam, extra);
       updateCoach();
       placeLabels();
+      if (presence.current) {
+        // a pin still gliding to its place is a picture that changes
+        if (presence.current.tick(nowMs, cam)) frames.invalidate();
+        const { x: px, y: py } = paneOffset();
+        const pr = viewRect();
+        presence.current.place(cam, { x: px, y: py, w: pr.width, h: pr.height });
+      }
       raf = requestAnimationFrame(loop);
     };
     loop();
@@ -712,6 +735,8 @@ export default function Viewport(props: Props) {
       liveRef.current.rig?.dispose();
       liveRef.current.rig = null;
       liveRef.current.sky.dispose();
+      presence.current?.dispose();
+      presence.current = null;
       renderer.dispose();
       el.removeChild(renderer.domElement);
     };
@@ -1630,6 +1655,13 @@ export default function Viewport(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.sel]);
 
+  // Build with friends: the others' pins move with each update; their selections are part of the overlay
+  useEffect(() => {
+    presence.current?.set(props.presence?.remotes ?? []);
+    drawOverlay();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.presence?.remotes]);
+
   // Room mode: the rooms' labels follow the model (a pulled wall changes an area), and the walls can be shown low
   useEffect(() => {
     if (!t.current || !scene) return;
@@ -2202,6 +2234,21 @@ export default function Viewport(props: Props) {
     return seg;
   }
 
+  /** A selection drawn into the overlay: its faces tinted, its edges drawn wide, and a box round each whole group or component. */
+  function addSelection(into: THREE.Group, part: Sel, color: number, tint: number, width: number) {
+    const partOwners = ownersOf(part);
+    if (partOwners.size) into.add(overlayMesh(trianglesOf(partOwners), tint, color));
+    const sl = selectionLines(part);
+    if (sl.length) into.add(width > 1 ? wideLines(sl, color, width) : lines(sl, color, false));
+    // a box around whole groups / components
+    for (const id of [...part.groups, ...part.instances]) {
+      const pos = trianglesOf(part.groups.includes(id) ? groupFaces(id) : new Set([id]));
+      if (!pos.length) continue;
+      const b = new THREE.Box3().setFromBufferAttribute(new THREE.Float32BufferAttribute(pos, 3));
+      into.add(new THREE.Box3Helper(b, new THREE.Color(color)));
+    }
+  }
+
   function drawOverlay() {
     const T = t.current;
     const s = live.current.scene;
@@ -2215,19 +2262,9 @@ export default function Viewport(props: Props) {
     const look = selLook.current;
     // what is on a locked tag is red (#558)
     const { free, locked } = splitLocked(sel, s);
-    for (const [part, color] of [[free, hexNumber(look.color)], [locked, WARN_RED]] as const) {
-      const partOwners = ownersOf(part);
-      if (partOwners.size) T.overlay.add(overlayMesh(trianglesOf(partOwners), look.tint, color));
-      const sl = selectionLines(part);
-      if (sl.length) T.overlay.add(look.width > 1 ? wideLines(sl, color, look.width) : lines(sl, color, false));
-      // a box around whole groups / components
-      for (const id of [...part.groups, ...part.instances]) {
-        const pos = trianglesOf(part.groups.includes(id) ? groupFaces(id) : new Set([id]));
-        if (!pos.length) continue;
-        const b = new THREE.Box3().setFromBufferAttribute(new THREE.Float32BufferAttribute(pos, 3));
-        T.overlay.add(new THREE.Box3Helper(b, new THREE.Color(color)));
-      }
-    }
+    for (const [part, color] of [[free, hexNumber(look.color)], [locked, WARN_RED]] as const) addSelection(T.overlay, part, color, look.tint, look.width);
+    // Build with friends: what each other builder has selected, in their colour
+    for (const r of live.current.presence?.remotes ?? []) if (r.cursor?.sel) addSelection(T.overlay, r.cursor.sel, hexNumber(r.color), REMOTE_TINT, REMOTE_WIDTH);
     // what a click would do, shown on what it would do it to
     const tool = live.current.tool;
     const h = st.current.hover;
@@ -2266,7 +2303,7 @@ export default function Viewport(props: Props) {
   function updateCoach() {
     const L = live.current;
     const op = st.current.op;
-    const stage = op?.t === "axes" ? (op.x ? 2 : 1) : op?.t === "arc" ? (op.b ? 2 : 1) : op?.t === "carc" ? (op.a ? 2 : 1) : op?.t === "arc3" ? (op.m ? 2 : 1) : op?.t === "rrect" ? (op.b ? 2 : 1) : op?.t === "rotate" ? (op.ref ? 2 : 1) : op?.t === "dim" ? (op.b ? 2 : 1) : op?.t === "spline" ? op.pts.length : undefined;
+    const stage = op?.t === "axes" ? (op.x ? 2 : 1) : op?.t === "arc" ? (op.b ? 2 : 1) : op?.t === "carc" ? (op.a ? 2 : 1) : op?.t === "arc3" ? (op.m ? 2 : 1) : op?.t === "rrect" ? (op.b ? 2 : 1) : op?.t === "rotate" ? (op.ref ? 2 : 1) : op?.t === "dim" ? (op.b ? 2 : 1) : op?.t === "torus" ? (op.minor == null ? 1 : 2) : op?.t === "spline" ? op.pts.length : undefined;
     const g =
       L.tool === "plugin" && L.pluginTool
         ? { title: L.pluginTool.name, step: L.pluginTool.hint || tl("vp.pluginClick"), keys: [["Esc", tl("vp.pluginLeave")]] as [string, string][] }
@@ -2997,6 +3034,15 @@ export default function Viewport(props: Props) {
       }
       return;
     }
+    // Ring / Torus: "48s" or "48, 16s" pieces around (and around the tube), "270°" a partial ring; lengths go on below
+    if (L.tool === "torus") {
+      const typed = parseTorusTyped(s, units);
+      if (typed.around != null || typed.sweep != null) {
+        L.onBuild({ ...(typed.around != null && { torusAround: typed.around }), ...(typed.tube != null && { torusTube: typed.tube }), ...(typed.sweep != null && { torusSweep: typed.sweep }) });
+        L.onToast(typed.sweep != null ? tl("vp.torusSweep").replace("{deg}", () => String(typed.sweep)) : tl("vp.torusPieces").replace("{n}", () => String(typed.around)).replace("{m}", () => String(typed.tube ?? L.build.torusTube)));
+        return;
+      }
+    }
     // "24s": sides for circles and polygons
     const sides = /^(\d+)\s*s$/i.exec(s);
     if (sides) {
@@ -3095,6 +3141,8 @@ export default function Viewport(props: Props) {
         if (!lens.length) return;
         op.r = Math.abs(lens[0]);
         return void (await commitCircle());
+      case "torus":
+        return void (await typeTorus(op, lens));
       case "carc":
         if (!op.a || !nums.length) return;
         // typed: the angle in degrees (a plain number, as Rotate takes it: a length would be read in the model's units)
@@ -3336,6 +3384,32 @@ export default function Viewport(props: Props) {
     st.current.op = null;
     clearPreview();
     await run({ cmd: "circle", center: arr(op.c), radius: r6(op.r), normal: arr(op.n), segments: op.seg });
+  }
+
+  /** Ring / Torus typed: the ring radius (then the tube radius, together or next); the tube radius, once the ring has one */
+  async function typeTorus(op: Extract<Op, { t: "torus" }>, lens: number[]) {
+    if (!lens.length) return;
+    if (op.minor == null) {
+      op.major = Math.abs(lens[0]);
+      if (op.major < MIN_LEN) return;
+      if (lens.length < 2) {
+        op.minor = 0;
+        return live.current.onToast(tl("vp.torusTubeNext"));
+      }
+      op.minor = Math.abs(lens[1]);
+    } else {
+      op.minor = Math.abs(lens[0]);
+    }
+    await commitTorus();
+  }
+
+  async function commitTorus() {
+    const op = st.current.op;
+    if (op?.t !== "torus" || op.minor == null || op.major < MIN_LEN || op.minor < MIN_LEN) return;
+    if (op.minor >= op.major) return live.current.onToast(tl("vp.torusTubeTooBig"), true);
+    st.current.op = null;
+    clearPreview();
+    await run(torusCommand({ c: arr(op.c), n: arr(op.n), major: r6(op.major), minor: r6(op.minor) }, live.current.build));
   }
 
   /** center Arc / Pie: the arc from the start, swung `ang` about the center */
@@ -4097,6 +4171,32 @@ export default function Viewport(props: Props) {
       L.onMeasure(tl("vp.m.radius"), fmt(op.r));
       return;
     };
+    const moveTorus = ({ e, L, E, op }: MoveArgs<"torus">) => {
+      const sn = infer(E, e, { anchor: op.c, plane: { origin: op.c, normal: op.n } });
+      const reach = sn.p.distanceTo(op.c);
+      const [u, v] = basis(op.n);
+      const ring = (r: number) =>
+        Array.from({ length: TORUS_PREVIEW_SEGMENTS }, (_, i) => {
+          const a = (i / TORUS_PREVIEW_SEGMENTS) * Math.PI * 2;
+          return op.c.clone().addScaledVector(u, Math.cos(a) * r).addScaledVector(v, Math.sin(a) * r);
+        });
+      if (op.minor == null) {
+        op.major = reach;
+        T.preview.add(polyline(ring(op.major), ACCENT, true));
+        L.onMeasure(tl("vp.m.radius"), fmt(op.major));
+        setLive([{ p: op.c.clone().add(sn.p).multiplyScalar(0.5), text: `R ${fmt(op.major)}` }]);
+      } else {
+        op.minor = limitTube(op.major, Math.abs(reach - op.major));
+        T.preview.add(polyline(ring(op.major), 0x8a8ea0, true, true));
+        T.preview.add(polyline(ring(op.major + op.minor), ACCENT, true));
+        T.preview.add(polyline(ring(Math.max(op.major - op.minor, 0)), ACCENT, true));
+        L.onMeasure(tl("vp.m.tube"), fmt(op.minor));
+        setLive([{ p: sn.p.clone(), text: `r ${fmt(op.minor)}` }]);
+      }
+      T.preview.add(polyline([op.c, sn.p], 0x8a8ea0));
+      showSnap(sn);
+      return;
+    };
     const moveArc = ({ e, L, E, op, lock }: MoveArgs<"arc">) => {
       if (!op.b) {
         const sn = infer(E, e, { anchor: op.a, lock });
@@ -4445,6 +4545,8 @@ export default function Viewport(props: Props) {
           return moveKnife({ e, L: L as Live, E, op, lock });
         case "circle":
           return moveCircle({ e, L: L as Live, E, op, lock });
+        case "torus":
+          return moveTorus({ e, L: L as Live, E, op, lock });
         case "arc":
           return moveArc({ e, L: L as Live, E, op, lock });
         case "push":
@@ -4474,7 +4576,7 @@ export default function Viewport(props: Props) {
       if (L.tool === "door" || L.tool === "window") return hoverOpening(e, L.tool);
 
       // nothing in progress: show what a click would hit
-      if (["axes", "line", "freehand", "spline", "arc", "arccenter", "arc3", "pie", "rect", "rrect", "circle", "polygon", "tape", "dimension", "text", "move", "rotate", "scale", "place", "wall", "stairs", "column", "protractor"].includes(L.tool)) {
+      if (["axes", "line", "freehand", "spline", "arc", "arccenter", "arc3", "pie", "rect", "rrect", "circle", "polygon", "torus", "tape", "dimension", "text", "move", "rotate", "scale", "place", "wall", "stairs", "column", "protractor"].includes(L.tool)) {
         const sn = infer(E, e, {});
         showSnap(sn);
         // placing a fixture near a wall: say it will sit against it
@@ -4652,6 +4754,19 @@ export default function Viewport(props: Props) {
       if (op?.t === "circle") return void (await commitCircle());
       const sn = infer(E, e, {});
       st.current.op = { t: "circle", c: sn.p, n: drawNormal(sn), r: 0, seg: L.tool === "polygon" ? st.current.segs.polygon : st.current.segs.circle };
+      return;
+    };
+    const downTorus = async ({ e, E, op }: DownArgs) => {
+      if (op?.t === "torus") {
+        if (op.minor == null) {
+          // the ring's radius is set: the tube's thickness is next
+          if (op.major >= MIN_LEN) op.minor = 0;
+          return;
+        }
+        return void (await commitTorus());
+      }
+      const sn = infer(E, e, {});
+      st.current.op = { t: "torus", c: sn.p, n: drawNormal(sn), major: 0, minor: null };
       return;
     };
     const downArc = async ({ e, E, op }: DownArgs) => {
@@ -5234,6 +5349,8 @@ export default function Viewport(props: Props) {
         case "circle":
         case "polygon":
           return downCircle({ e, L: L as Live, E, op, sel });
+        case "torus":
+          return downTorus({ e, L: L as Live, E, op, sel });
         case "arc":
           return downArc({ e, L: L as Live, E, op, sel });
         case "push":
@@ -5602,12 +5719,24 @@ export default function Viewport(props: Props) {
     const leave = () => {
       setHint(null);
       if (badge.current) badge.current.style.opacity = "0";
+      live.current.presence?.onCursor(null);
+    };
+    // Build with friends: where the pointer is in the model (what it is over, else the ground), sent on a few times a second
+    let sharedAt = 0;
+    const shareCursor = (e: PointerEvent) => {
+      const room = live.current.presence;
+      const now = performance.now();
+      if (!room || now - sharedAt < PRESENCE_POINTER_MS) return;
+      sharedAt = now;
+      const hit = pick(e)?.point ?? ray(e).intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), new THREE.Vector3());
+      room.onCursor(hit ? [hit.x, hit.y, hit.z] : null);
     };
     el.addEventListener("pointerdown", touchDown, true);
     el.addEventListener("pointermove", touchMove, true);
     el.addEventListener("pointerup", touchUp, true);
     el.addEventListener("pointercancel", touchUp, true);
     el.addEventListener("pointermove", move);
+    el.addEventListener("pointermove", shareCursor);
     el.addEventListener("pointerdown", down);
     el.addEventListener("pointerup", up);
     el.addEventListener("contextmenu", contextEvent);
@@ -5621,6 +5750,7 @@ export default function Viewport(props: Props) {
       el.removeEventListener("pointerup", touchUp, true);
       el.removeEventListener("pointercancel", touchUp, true);
       el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointermove", shareCursor);
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointerup", up);
       el.removeEventListener("contextmenu", contextEvent);
@@ -5696,7 +5826,7 @@ export default function Viewport(props: Props) {
           style={{ left: Math.min(box.x0, box.x1) + paneOffset().x, top: Math.min(box.y0, box.y1) + paneOffset().y, width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }}
         />
       )}
-      {placeAsset && tool === "place" && <div className="mode-pill">{tl("vp.placing").replace("{name}", () => String(fixtureOf(placeAsset) ? translate(language, `fixture.${placeAsset}`) : TEXTURING_SET.some((m) => m.key === placeAsset) ? translate(language, `texset.${placeAsset}`) : placeAsset.replace("_", " ")))}</div>}
+      {placeAsset && tool === "place" && <div className="mode-pill">{tl("vp.placing").replace("{name}", () => String(fixtureOf(placeAsset) ? translate(language, `fixture.${placeAsset}`) : TEXTURING_SET.some((m) => m.key === placeAsset) ? translate(language, `texset.${placeAsset}`) : placeAsset.startsWith("file:") ? fileLabel(placeAsset.slice(5)) : placeAsset.replace("_", " ")))}</div>}
     </div>
   );
 }

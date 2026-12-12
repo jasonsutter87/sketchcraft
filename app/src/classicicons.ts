@@ -41,6 +41,7 @@ const ART: Record<string, string> = {
   spline: `<path d="M3 17 C8 17 7 6 12 8.5 S17 19 21 6" ${line(GREEN, 2.4)}/>${dot(3, 17, ORANGE, 1.6)}${dot(9.4, 9.6, ORANGE, 1.6)}${dot(15, 14.5, ORANGE, 1.6)}${dot(21, 6, ORANGE, 1.6)}`,
   rect: `<rect x="3.5" y="6" width="17" height="12" rx="1" ${o(SAND)}/>${dot(3.5, 6, RED, 1.5)}${dot(20.5, 18, RED, 1.5)}`,
   circle: `<circle cx="12" cy="12" r="8.5" ${o(SKY)}/><circle cx="12" cy="12" r="1.6" fill="${BLUE}"/><path d="M12 12 L18.5 7.5" ${line(BLUE, 1.4)}/>`,
+  torus: `<ellipse cx="12" cy="12.5" rx="9" ry="6" ${o(SAND)}/><ellipse cx="12" cy="12.5" rx="3.8" ry="2" ${o(PAPER, 1.1)}/><path d="M6 11.2 C8 8.6 16 8.6 18 11.2" ${line(ORANGE, 1.3)}/>`,
   polygon: `<polygon points="12,3 19.8,7.5 19.8,16.5 12,21 4.2,16.5 4.2,7.5" ${o(LEAF)}/><circle cx="12" cy="12" r="1.5" fill="${GREEN}"/>`,
   push: cube(5.2, 8, 0.85, SAND, "#8ec0ee", "#5b9be0") + `<path d="M12 8 V4.2" ${line(RED, 2.2)}/>${arrowHead("8.6,4.6 12,1.2 15.4,4.6", RED)}`,
   offset: `<rect x="3" y="4" width="18" height="16" rx="2.5" ${o(SKY)}/><rect x="7.5" y="8" width="9" height="8" rx="1.2" fill="${PAPER}" stroke="${ORANGE}" stroke-width="1.6" stroke-dasharray="2.4 1.6"/>`,

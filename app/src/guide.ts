@@ -48,6 +48,9 @@ export function guide(tool: Tool, c: GuideCtx, language: Language = "en"): Guide
       return busy ? g("Circle", "Click to set the radius.", [["Type", "a radius, or 24s for 24 sides"], ESC]) : g("Circle", "Click the center, on the ground or on a face.", []);
     case "polygon":
       return busy ? g("Polygon", "Click to set its size.", [["Type", "a radius, or 8s for 8 sides"], ESC]) : g("Polygon", "Click the center.", []);
+    case "torus":
+      if (!busy) return g("Ring / Torus", "Click the center, on the ground or on a face.", [["Type", "48s for 48 pieces around, 270° for a partial ring"]]);
+      return c.stage === 2 ? g("Ring / Torus", "Click to set the tube's thickness.", [["Type", "the tube radius"], ESC]) : g("Ring / Torus", "Click to set the ring's radius.", [["Type", "ring radius, tube radius (0.5, 0.1)"], ESC]);
     case "arccenter":
     case "pie": {
       const name = tool === "pie" ? "Pie" : "Arc";

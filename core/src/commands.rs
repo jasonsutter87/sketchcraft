@@ -165,6 +165,9 @@ impl Command {
                 | Command::PluginLibrary
                 | Command::PluginLibraryInstall { .. }
                 | Command::PluginLibraryPicture { .. }
+                | Command::Warehouse
+                | Command::WarehouseGet { .. }
+                | Command::WarehousePicture { .. }
                 | Command::SaveText { .. }
                 | Command::Components
                 | Command::Pick { .. }
@@ -174,6 +177,7 @@ impl Command {
                 | Command::Redo
                 | Command::Render { .. }
                 | Command::Save { .. }
+                | Command::ModelText
                 | Command::ExportObj { .. }
                 | Command::ExportGlb { .. }
                 | Command::ExportWeb { .. }
@@ -211,6 +215,7 @@ impl Command {
                 | Command::FlipbookExport { .. }
                 | Command::ExportDwg { .. }
                 | Command::ExportDxf { .. }
+                | Command::ExportViewDxf { .. }
                 | Command::ExportPdf { .. }
                 | Command::Assets
                 | Command::WallInfo { .. }
@@ -1386,7 +1391,7 @@ impl Engine {
         match cmd {
             c @ (
                 Command::New { .. } | Command::Rect { .. } | Command::Polygon { .. } | Command::Polygons { .. } | Command::Line { .. } |
-                Command::Circle { .. } | Command::Arc { .. } | Command::Spline { .. } | Command::Bezier { .. } | Command::MakeFaces { .. } | Command::Flatten { .. } | Command::Offset { .. } | Command::FollowMe { .. } | Command::Loft(_) |
+                Command::Circle { .. } | Command::Torus { .. } | Command::Arc { .. } | Command::Spline { .. } | Command::Bezier { .. } | Command::MakeFaces { .. } | Command::Flatten { .. } | Command::Offset { .. } | Command::FollowMe { .. } | Command::Loft(_) |
                 Command::Pushpull { .. } | Command::Move { .. } | Command::Rotate { .. } | Command::Scale { .. } |
                 Command::Duplicate { .. } | Command::Array { .. } | Command::Delete { .. } | Command::Reverse { .. }
             ) => self.run_draw(c),
@@ -1451,9 +1456,9 @@ impl Engine {
                 Command::Finish { .. } | Command::Options { .. } | Command::Report { .. }
             ) => self.run_annotate(c),
             c @ (
-                Command::Save { .. } | Command::Open { .. } | Command::ExportGlb { .. } | Command::ExportWeb { .. } | Command::ExportFbx { .. } | Command::ExportStl { .. } | Command::Export3mf { .. } |
+                Command::Save { .. } | Command::ModelText | Command::Open { .. } | Command::ExportGlb { .. } | Command::ExportWeb { .. } | Command::ExportFbx { .. } | Command::ExportStl { .. } | Command::Export3mf { .. } |
                 Command::ImportDxf { .. } | Command::ImportDwg { .. } | Command::ExportDwg { .. } |
-                Command::ExportIfc { .. } | Command::ExportDae { .. } | Command::ExportDxf { .. } |
+                Command::ExportIfc { .. } | Command::ExportDae { .. } | Command::ExportDxf { .. } | Command::ExportViewDxf { .. } |
                 Command::ExportPdf { .. } | Command::ImportObj { .. } | Command::ImportSkp { .. } | Command::ImportSketchcraft { .. } |
                 Command::ImportCloud { .. } | Command::CloudData { .. } | Command::Cloud { .. } |
                 Command::ImportIfc { .. } | Command::ImportFbx { .. } | Command::ExportObj { .. }
@@ -1461,7 +1466,7 @@ impl Engine {
             c @ (
                 Command::Plugins { .. } | Command::PluginEnable { .. } | Command::PluginNetwork { .. } | Command::PluginFetch { .. } | Command::InstallPlugin { .. } |
                 Command::PluginSample { .. } | Command::RemovePlugin { .. } | Command::PluginLibrary | Command::PluginLibraryInstall { .. } |
-                Command::PluginLibraryPicture { .. } | Command::SaveText { .. } | Command::Library { .. } |
+                Command::PluginLibraryPicture { .. } | Command::Warehouse | Command::WarehouseGet { .. } | Command::WarehousePicture { .. } | Command::SaveText { .. } | Command::Library { .. } |
                 Command::InsertFile { .. } | Command::SaveToLibrary { .. } | Command::LibraryAdd { .. }
             ) => self.run_library(c),
             c @ (
@@ -1498,6 +1503,14 @@ fn place_cut(m: &mut Model, instance: Id, host: Option<Id>) -> Value {
         Ok(n) => json!({"faces": n}),
         Err(e) => json!({"error": e.to_string()}),
     }
+}
+
+/// A reply for a move or delete that left `left` holes of cutting components unfilled (see `Model::recut_after`).
+fn holes_left(mut reply: Value, left: usize) -> Value {
+    if left > 0 {
+        reply["holes_left"] = json!(left);
+    }
+    reply
 }
 
 fn round(x: f64) -> f64 {

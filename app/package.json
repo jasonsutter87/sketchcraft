@@ -2,12 +2,13 @@
   "name": "sketchcraft-app",
   "private": true,
   "license": "MIT",
-  "version": "0.3.18",
+  "version": "0.3.19",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:web": "node ../tools/web/build.mjs",
+    "build:viewer": "node ../tools/web/build-viewer.mjs",
     "tauri": "tauri",
     "check": "node checks/run.mjs",
     "test": "vitest run"

@@ -24,11 +24,18 @@ pub fn lineweight(mm: f64) -> i32 {
 /// The *Model_Space block record, which owns every entity.
 const MODEL: &str = "17";
 
+/// The layer everything is drawn on unless a dashed line has a layer of its own (`page_layers`).
+const BASE_LAYER: &str = "0";
+
 struct W {
     s: String,
     h: u32,
     page_h: f64,
     ltypes: BTreeMap<String, Vec<f64>>,
+    /// the layer dashed lines go on (None: they stay on the base layer, as a sheet's do)
+    dash_layer: Option<&'static str>,
+    /// whether a line has been written to `dash_layer`, so the layer table lists it
+    dash_used: bool,
 }
 
 fn flatten(segs: &[Seg]) -> Vec<(Vec<[f64; 2]>, bool)> {
@@ -88,7 +95,14 @@ impl W {
         self.g(5, h);
         self.g(330, MODEL);
         self.g(100, "AcDbEntity");
-        self.g(8, "0");
+        let dashed = pen.is_some_and(|p| !p.dash.is_empty());
+        match self.dash_layer.filter(|_| dashed) {
+            Some(layer) => {
+                self.dash_used = true;
+                self.g(8, layer);
+            }
+            None => self.g(8, BASE_LAYER),
+        }
         if let Some(p) = pen {
             if !p.dash.is_empty() {
                 let name = format!("SC_DASH_{}", p.dash.iter().map(|d| format!("{d:.2}")).collect::<Vec<_>>().join("_"));
@@ -105,7 +119,10 @@ impl W {
     }
 
     fn prims(&mut self, items: &[Prim]) {
-        for p in expanded(items).iter() {
+        // a CAD program wants one line per edge, not the pieces the hidden-line pass cut it into. Only here, in
+        // the writer: PDF and SVG keep each piece (they read its provenance). Page units are paper mm, so the
+        // tolerances hold at any sheet scale; `join_lines` also opens packed `Prim::Lines`.
+        for p in super::join::join_lines(items, super::join::JOIN_OFFSET_MM, super::join::JOIN_GAP_MM).iter() {
             match p {
                 Prim::Path(p) => {
                     let subs = flatten(&p.segs);
@@ -160,7 +177,7 @@ impl W {
                     self.g(7, "Standard");
                     self.g(100, "AcDbText");
                 }
-                // (opened by `expanded`)
+                // (`Lines` are opened by `join_lines`)
                 Prim::Image(_) | Prim::Lines(_) => {}
                 Prim::Group(g) => self.prims(&g.children),
                 Prim::Hatch(h) => {
@@ -344,7 +361,12 @@ pub fn dropped_opacity(p: &Page) -> usize {
 
 /// One page as a DXF (AC1015) file's text.
 pub fn page(p: &Page) -> String {
-    let mut body = W { s: String::new(), h: 0xFFF, page_h: p.h, ltypes: BTreeMap::new() };
+    page_layers(p, None)
+}
+
+/// `page`, with dashed lines (what a view draws for the parts hidden behind others) on a layer of their own.
+pub fn page_layers(p: &Page, dash_layer: Option<&'static str>) -> String {
+    let mut body = W { s: String::new(), h: 0xFFF, page_h: p.h, ltypes: BTreeMap::new(), dash_layer, dash_used: false };
     if let Some(bg) = p.bg {
         // the blueprint's paper: a solid rectangle behind everything
         let ring: Vec<[f64; 2]> = vec![[0.0, 0.0], [p.w, 0.0], [p.w, p.h], [0.0, p.h]];
@@ -353,7 +375,7 @@ pub fn page(p: &Page) -> String {
     body.prims(&p.items);
     let seed = body.h + 1;
     let (w, h) = (p.w, p.h);
-    let mut t = W { s: String::new(), h: 0xFF, page_h: p.h, ltypes: BTreeMap::new() };
+    let mut t = W { s: String::new(), h: 0xFF, page_h: p.h, ltypes: BTreeMap::new(), dash_layer: None, dash_used: false };
     t.g(0, "SECTION");
     t.g(2, "HEADER");
     t.g(9, "$ACADVER");
@@ -428,13 +450,23 @@ pub fn page(p: &Page) -> String {
         }
     }
     t.g(0, "ENDTAB");
-    t.table("LAYER", "1", 1);
+    let extra_layer = body.dash_layer.filter(|_| body.dash_used);
+    t.table("LAYER", "1", 1 + usize::from(extra_layer.is_some()));
     t.record("LAYER", "27", "1", "AcDbLayerTableRecord");
-    t.g(2, "0");
+    t.g(2, BASE_LAYER);
     t.g(70, 0);
     t.g(62, 7);
     t.g(6, "Continuous");
     t.g(370, -3);
+    if let Some(name) = extra_layer {
+        let hd = t.handle();
+        t.record("LAYER", &hd, "1", "AcDbLayerTableRecord");
+        t.g(2, name);
+        t.g(70, 0);
+        t.g(62, 8);
+        t.g(6, "Continuous");
+        t.g(370, -3);
+    }
     t.g(0, "ENDTAB");
     t.table("STYLE", "5", 1);
     t.record("STYLE", "29", "5", "AcDbTextStyleTableRecord");

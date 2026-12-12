@@ -1,0 +1,215 @@
+@use "variables" as *;
+@use "mixins" as *;
+
+// Build with friends (group/*, groupdialog.tsx, groupbar.tsx): the bar while in a room, the dialog, and the other
+// builders' name tags in the 3D view. A person's colour arrives as the custom property --peer (a checked "#RRGGBB").
+
+.group-bar {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  @include row(10px);
+  max-width: min(760px, 94vw);
+  padding: 6px 8px 6px 14px;
+  font-size: $font-m;
+  color: var(--text);
+  background: var(--glass);
+  border: 1px solid var(--line-strong);
+  border-radius: $radius-pill;
+  box-shadow: var(--shadow);
+
+  .btn {
+    flex-shrink: 0;
+  }
+}
+
+.group-state {
+  @include size(9px);
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: $group-state-wait;
+
+  &[data-state="live"] {
+    background: $group-state-ok;
+  }
+
+  &[data-state="host-left"],
+  &[data-state="closed"] {
+    background: $group-state-bad;
+  }
+}
+
+.group-bar-name {
+  font-weight: 600;
+  @include truncate;
+  max-width: 14ch;
+}
+
+.group-bar-code {
+  padding: 1px 8px;
+  border-radius: $radius-sm;
+  background: var(--bg);
+  font: 600 $font-m ui-monospace, monospace;
+  letter-spacing: 0.12em;
+  user-select: all;
+}
+
+.group-people {
+  @include row(4px);
+}
+
+.group-avatar {
+  @include grid-center-box($group-avatar);
+  border-radius: 50%;
+  background: var(--peer);
+  color: $white;
+  font-size: $font-s;
+  font-weight: 700;
+}
+
+.group-bar-note {
+  color: var(--muted);
+}
+
+.group-dialog {
+  .group-tabs {
+    @include row(6px);
+    margin: 10px 0 4px;
+
+    button {
+      padding: 4px 12px;
+      border-radius: $radius-pill;
+      color: var(--muted);
+
+      &.on {
+        background: var(--accent-soft, var(--bg));
+        color: var(--text);
+        font-weight: 600;
+      }
+    }
+  }
+
+  .group-code-input {
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+  }
+
+  .group-server-input {
+    width: 220px;
+  }
+
+  .group-fine {
+    margin: 6px 0 0;
+    font-size: $font-s;
+  }
+
+  .group-problem {
+    margin: 8px 0 0;
+    color: $group-state-bad;
+    font-size: $font-m;
+  }
+
+  .group-actions {
+    justify-content: flex-end;
+    margin-top: 14px;
+  }
+}
+
+.group-swatches {
+  @include row(5px);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 250px;
+}
+
+.group-swatch {
+  @include size($group-swatch);
+  border-radius: 50%;
+  background: var(--peer);
+  border: 2px solid transparent;
+
+  &.on {
+    border-color: var(--text);
+  }
+}
+
+.group-big {
+  margin: 14px 0 4px;
+  text-align: center;
+  font: 700 $group-code-size ui-monospace, monospace;
+  letter-spacing: 0.25em;
+  user-select: all;
+}
+
+// another builder's name beside their pin in the 3D view (viewport/presence.ts); it lets clicks through
+.peer-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 1px 7px;
+  border-radius: $radius-sm;
+  background: var(--peer);
+  color: $white;
+  font-size: $font-s;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+// the room's chat (groupchat.tsx): opens above the bar; each line's author is in their colour (--peer)
+.group-chat {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--glass);
+  border: 1px solid var(--line-strong);
+  border-radius: $radius-sm;
+  box-shadow: var(--shadow);
+}
+
+.group-chat-lines {
+  max-height: $group-chat-height;
+  overflow-y: auto;
+}
+
+.group-chat-line {
+  margin: 0 0 3px;
+  font-size: $font-m;
+  overflow-wrap: anywhere;
+}
+
+.group-chat-who {
+  font-weight: 700;
+  color: var(--peer);
+}
+
+.group-chat-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: $font-m;
+}
+
+.group-chat-form {
+  @include row(6px);
+
+  input {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.group-chat-badge {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: $radius-pill;
+  background: $group-state-bad;
+  color: $white;
+  font-size: $font-s;
+}
