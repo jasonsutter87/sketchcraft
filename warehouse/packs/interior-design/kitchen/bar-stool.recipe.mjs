@@ -1,4 +1,5 @@
 import { assemble } from "../../../kit/model.mjs";
+import { corners } from "../../../kit/shapes.mjs";
 import { BAR_STOOL_HEIGHT } from "../../../kit/dimensions.mjs";
 
 const SEAT = { radius: 0.19, thickness: 0.05 };
@@ -29,10 +30,9 @@ export const variants = {
 
 export const build = (input) => assemble(meta, input, (k, { height, back }) => {
   const legH = height - SEAT.thickness, span = 2 * LEG.reach;
-  const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
   return [
     k.cyl("Seat", { at: [0, 0, legH], r: SEAT.radius, h: SEAT.thickness, mat: "leather" }),
-    k.group("Legs", ...corners.map(([sx, sy], i) => k.box(`Leg ${i + 1}`, { at: [sx * LEG.reach, sy * LEG.reach, 0], size: [LEG.size, LEG.size, back && sy > 0 ? height + BACK.rise : legH], mat: "steel" }))),
+    k.group("Legs", ...corners(LEG.reach, LEG.reach).map(([x, y], i) => k.box(`Leg ${i + 1}`, { at: [x, y, 0], size: [LEG.size, LEG.size, back && y > 0 ? height + BACK.rise : legH], mat: "steel" }))),
     k.group("Footrest",
       ...[-1, 1].map((side) => k.box("Rail", { at: [0, side * LEG.reach, FOOTREST_HEIGHT], size: [span, RAIL, RAIL], mat: "steel" })),
       ...[-1, 1].map((side) => k.box("Rail", { at: [side * LEG.reach, 0, FOOTREST_HEIGHT], size: [RAIL, span, RAIL], mat: "steel" }))),

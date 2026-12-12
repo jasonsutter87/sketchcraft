@@ -1,5 +1,6 @@
 import { SHAPE_PARAM, assemble } from "../../../kit/model.mjs";
 import { UPHOLSTERY_PARAM } from "../../../kit/fixtures.mjs";
+import { corners } from "../../../kit/shapes.mjs";
 import { SEAT_HEIGHT } from "../../../kit/dimensions.mjs";
 
 const LEG = { radius: 0.025, height: 0.08, inset: 0.07 };
@@ -30,9 +31,7 @@ export const variants = {
 
 export const build = (input) => assemble(meta, input, (k, { width: W, depth, height, shape, upholstery }) => {
   const D = shape === "round" ? W : depth, seatH = height - LEG.height - CUSHION_RISE;
-  const legs = shape === "round"
-    ? [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy]) => [sx * (W / 2 - LEG.inset) * Math.SQRT1_2, sy * (W / 2 - LEG.inset) * Math.SQRT1_2])
-    : [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy]) => [sx * (W / 2 - LEG.inset), sy * (D / 2 - LEG.inset)]);
+  const legs = shape === "round" ? corners((W / 2 - LEG.inset) * Math.SQRT1_2, (W / 2 - LEG.inset) * Math.SQRT1_2) : corners(W / 2 - LEG.inset, D / 2 - LEG.inset);
   return [
     k.legs("Legs", { positions: legs, h: LEG.height, size: 2 * LEG.radius, round: true, mat: "walnut" }),
     shape === "round"

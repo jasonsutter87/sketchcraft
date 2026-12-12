@@ -1,4 +1,5 @@
 import { assemble } from "../../../kit/model.mjs";
+import { corners } from "../../../kit/shapes.mjs";
 import { PULL_BAR_REACH, pullBar } from "../../../kit/fixtures.mjs";
 
 const DEPTH = 0.6;
@@ -33,7 +34,7 @@ export const build = (input) => assemble(meta, input, (k, { width: W }) => {
   const outline = (y, z) => [-W / 2, y, z];
   const legX = W / 2 - LEG.inset, legY = DEPTH / 2 - LEG.inset;
   return [
-    k.group("Legs", ...[-1, 1].flatMap((sx) => [-1, 1].map((sy) => k.cyl("Leg", { at: [sx * legX, sy * legY, 0], r: LEG.radius, h: LEG.height, mat: "steel" })))),
+    k.group("Legs", ...corners(legX, legY).map(([x, y]) => k.cyl("Leg", { at: [x, y, 0], r: LEG.radius, h: LEG.height, mat: "steel" }))),
     k.group("Wheels", ...[-1, 1].map((side) => k.cyl("Wheel", { at: [side > 0 ? legX + LEG.radius : -(legX + LEG.radius) - WHEEL.width, legY - WHEEL.radius * 0.2, WHEEL.radius], r: WHEEL.radius, h: WHEEL.width, axis: "x", mat: "black" }))),
     k.box("Body", { at: [0, 0, BODY.z], size: [W, DEPTH, BODY.height], mat: "castIron" }),
     k.extrude("Lid", { points: [outline(front, bodyTop), outline(-front, bodyTop), outline(-front, bodyTop + HOOD.shoulder), outline(-front - HOOD.topInset, hoodTop), outline(front + HOOD.topInset, hoodTop), outline(front, bodyTop + HOOD.shoulder)], dist: W, toward: [1, 0, 0], mat: "black" }),

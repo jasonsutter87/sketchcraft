@@ -1,5 +1,5 @@
 // Small fixtures several packs share. Each takes the model's kit and returns commands.
-import { HANDLE_PROTRUSION } from "./shapes.mjs";
+import { HANDLE_PROTRUSION, corners } from "./shapes.mjs";
 import { COUNTER_HEIGHT, COUNTER_OVERHANG, COUNTER_THICKNESS, BASE_CABINET_DEPTH } from "./dimensions.mjs";
 
 /** height of a faucet above the surface it stands on */
@@ -68,7 +68,7 @@ export function sofa(k, { width, depth = 0.92, seats, mat = "fabric", legMat = "
   const legX = width / 2 - SOFA.legInset, legY = depth / 2 - SOFA.legInset;
   const cushionW = seatW - 2 * SOFA.gap;
   return [
-    k.group("Legs", ...[-1, 1].flatMap((sx) => [-1, 1].map((sy) => k.cyl("Leg", { at: [sx * legX, sy * legY, 0], r: SOFA.legRadius, h: legHeight, mat: legMat })))),
+    k.group("Legs", ...corners(legX, legY).map(([x, y]) => k.cyl("Leg", { at: [x, y, 0], r: SOFA.legRadius, h: legHeight, mat: legMat }))),
     k.box("Frame", { at: [0, 0, legHeight], size: [inner, depth, frameTop - legHeight], mat }),
     k.box("Back", { at: [0, backY + backDepth / 2, frameTop], size: [inner, backDepth, SOFA.backFrameTop - frameTop], mat }),
     k.group("Arms", ...[-1, 1].map((side) => k.cushion("Arm", { at: [side * (width / 2 - armWidth / 2), 0, legHeight], size: [armWidth, depth, armHeight - legHeight - CUSHION_RISE], mat, inset: 0.02, rise: CUSHION_RISE }))),
@@ -172,7 +172,7 @@ export const WOOD_PARAM = Object.freeze({ default: "oak", options: ["oak", "waln
 export function chest(k, { w, d, h, legHeight = 0, toe = 0, rows, wood = "oak", topMat = wood }) {
   const { top, leg } = CHEST, bodyH = h - legHeight - top.thickness, legX = w / 2 - leg.inset, legY = d / 2 - leg.inset;
   return [
-    ...(legHeight ? [k.legs("Legs", { positions: [-1, 1].flatMap((sx) => [-1, 1].map((sy) => [sx * legX, sy * legY])), h: legHeight, size: leg.size, mat: "castIron" })] : []),
+    ...(legHeight ? [k.legs("Legs", { positions: corners(legX, legY), h: legHeight, size: leg.size, mat: "castIron" })] : []),
     cabinet(k, { at: [0, 0, legHeight], w, d, h: bodyH, toe, rows, mat: wood, frontMat: wood }),
     k.box("Top", { at: [0, 0, legHeight + bodyH], size: [w + 2 * top.overhang, d, top.thickness], mat: topMat }),
   ];

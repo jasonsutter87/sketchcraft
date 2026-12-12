@@ -15,6 +15,8 @@ export const HANDLE_PROTRUSION = 0.02;
 export const PULL_THICKNESS = 0.012;
 /** a sign plate stands this far in front of its post's face */
 export const SIGN_GAP = 0.002;
+/** the four corners of a rectangle centred on the origin, half-sizes hx and hy: [[x, y]] */
+export const corners = (hx, hy) => [[-hx, -hy], [hx, -hy], [-hx, hy], [hx, hy]];
 const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 const round = (v) => Math.round(v * 1e4) / 1e4; // to 0.1 mm: keeps the command lists short and stable
 const r3 = (v) => v.map(round);
@@ -135,7 +137,7 @@ export function makeKit() {
     /** a table: a top of thickness `top` on four legs standing `inset` in from its edge; round makes a disc (width = diameter) */
     table(name, { at: [x, y, z], size: [w, d, h], top = 0.04, leg = 0.05, inset = 0.04, mat, legMat = mat, round: isRound = false, shelf }) {
       const legH = h - top, reach = (a) => a / 2 - inset - leg / 2, diag = ((w / 2 - inset) * Math.SQRT1_2) - leg / 2;
-      const positions = isRound ? [[-diag, -diag], [diag, -diag], [-diag, diag], [diag, diag]].map(([a, b]) => [x + a, y + b]) : [-1, 1].flatMap((sx) => [-1, 1].map((sy) => [x + sx * reach(w), y + sy * reach(d)]));
+      const positions = isRound ? corners(diag, diag).map(([a, b]) => [x + a, y + b]) : corners(reach(w), reach(d)).map(([a, b]) => [x + a, y + b]);
       const slab = (n, zz, t, m) => (isRound ? kit.cyl(n, { at: [x, y, zz], r: w / 2, h: t, mat: m }) : kit.box(n, { at: [x, y, zz], size: [w, d, t], mat: m }));
       return kit.group(name,
         slab("Top", z + legH, top, mat),

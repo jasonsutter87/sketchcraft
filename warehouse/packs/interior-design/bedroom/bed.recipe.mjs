@@ -1,5 +1,6 @@
 import { assemble } from "../../../kit/model.mjs";
 import { UPHOLSTERY_PARAM, WOOD_PARAM } from "../../../kit/fixtures.mjs";
+import { corners } from "../../../kit/shapes.mjs";
 import { MATTRESS } from "../../../kit/dimensions.mjs";
 
 const RAIL = 0.05; // side rails
@@ -46,10 +47,10 @@ export const build = (input) => assemble(meta, input, (k, { width: W, length: L,
   const mattressY0 = -frameL / 2 + FOOT_THICKNESS, mattressY1 = frameL / 2 - HEAD_THICKNESS, mattressTop = PLATFORM_TOP + MATTRESS_THICKNESS + CUSHION_RISE;
   const pillowW = Math.min(PILLOW.maxWidth, (W - PILLOW.gap * (pillows + 1)) / Math.max(pillows, 1));
   const pillowX = (i) => (i - (pillows - 1) / 2) * (pillowW + PILLOW.gap);
-  const duvetL = L * DUVET.share, corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+  const duvetL = L * DUVET.share;
   return [
     k.group("Frame",
-      k.legs("Feet", { positions: corners.map(([sx, sy]) => [sx * (frameW / 2 - RAIL), sy * (frameL / 2 - RAIL)]), h: FOOT_HEIGHT, size: 2 * RAIL * 0.9, mat: wood }),
+      k.legs("Feet", { positions: corners(frameW / 2 - RAIL, frameL / 2 - RAIL), h: FOOT_HEIGHT, size: 2 * RAIL * 0.9, mat: wood }),
       k.group("Rails", ...[-1, 1].map((side) => k.box("Rail", { at: [side * (W / 2 + RAIL / 2), (mattressY0 + mattressY1) / 2, FOOT_HEIGHT], size: [RAIL, mattressY1 - mattressY0, FRAME_TOP - FOOT_HEIGHT], mat: wood }))),
       k.box("Platform", { at: [0, (mattressY0 + mattressY1) / 2, FOOT_HEIGHT], size: [W, mattressY1 - mattressY0, PLATFORM_TOP - FOOT_HEIGHT], mat: wood }),
       k.box("Footboard", { at: [0, footY, FOOT_HEIGHT], size: [frameW, FOOT_THICKNESS, FOOTBOARD_TOP - FOOT_HEIGHT], mat: wood })),

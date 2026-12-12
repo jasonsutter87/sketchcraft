@@ -1,4 +1,5 @@
 import { assemble } from "../../../kit/model.mjs";
+import { corners } from "../../../kit/shapes.mjs";
 import { UPHOLSTERY_PARAM, WOOD_PARAM } from "../../../kit/fixtures.mjs";
 
 const LEG = { size: 0.05, inset: 0.04 };
@@ -30,9 +31,8 @@ export const variants = {
 
 export const build = (input) => assemble(meta, input, (k, { width: W, depth: D, height: H, wood, upholstery }) => {
   const legH = H - FRAME_THICKNESS - CUSHION_RISE - 0.08, seatZ = legH + FRAME_THICKNESS;
-  const positions = [-1, 1].flatMap((sx) => [-1, 1].map((sy) => [sx * (W / 2 - LEG.inset), sy * (D / 2 - LEG.inset)]));
-  return [
-    k.legs("Legs", { positions, h: legH, size: LEG.size, mat: wood }),
+    return [
+    k.legs("Legs", { positions: corners(W / 2 - LEG.inset, D / 2 - LEG.inset), h: legH, size: LEG.size, mat: wood }),
     k.box("Frame", { at: [0, 0, legH], size: [W - 0.02, D - 0.02, FRAME_THICKNESS], mat: wood }),
     k.cushion("Seat", { at: [0, 0, seatZ], size: [W, D, H - seatZ - CUSHION_RISE], mat: upholstery, rise: CUSHION_RISE }),
   ];
