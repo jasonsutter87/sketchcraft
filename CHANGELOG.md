@@ -100,6 +100,11 @@ What changed in each SketchCraft release, newest first. The format follows
   are at the end of the Tools menu. Desktop and the browser build are unchanged. Refs #508.
 
 ### Fixed
+- **The Tag picker and the View menu, now covered.** Both were fixed in 0.3.18 (the Tag value in the selection panel is the
+  picker, no Set button; View no longer repeats Settings, Themes and Language, which live in Window > Settings) and now have
+  tests: the menu model checks each of those has one home, and a browser story picks a tag for two groups at once, undoes
+  it in one step, makes a new tag by typing a name, and opens Settings from Window. Reported by a Discord tester on 0.3.17
+  (Refs #599, #602).
 - **Move takes the corner you point at, and Select's hover no longer looks like a selection.** Fixed in 0.3.18 and now covered
   by a browser story on a mouse-drawn box (off-grid corners): with nothing selected, Move picks up just the corner under
   the pointer, not the whole edge; Select's hover is a thin outline while a selected face is filled, and a shape drawn on
