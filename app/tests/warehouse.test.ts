@@ -22,7 +22,7 @@ const entries = (await loadRecipes()) as { modelId: string; recipe: Recipe }[];
 
 describe("warehouse recipes (no engine)", () => {
   it("finds every pack", () => {
-    expect(entries.length).toBeGreaterThanOrEqual(60);
+    expect(entries.length).toBeGreaterThanOrEqual(100);
   });
   for (const entry of entries) {
     it(`${entry.modelId}: exports are well formed and its commands fit the training table`, () => {

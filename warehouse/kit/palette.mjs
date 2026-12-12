@@ -33,5 +33,9 @@ export const PALETTE = Object.freeze({
   pine: { color: [0.82, 0.68, 0.45], roughness: 0.75 },
   cedar: { color: [0.62, 0.36, 0.22], roughness: 0.8 },
   ember: { color: [1, 0.45, 0.1], roughness: 0.4, emission: 0.8 },
+  birchPly: { color: [0.8, 0.66, 0.44], roughness: 0.65 },
+  hardboard: { color: [0.5, 0.36, 0.22], roughness: 0.85 },
+  glazeBlue: { color: [0.18, 0.38, 0.55], roughness: 0.2 },
+  display: { color: [0.06, 0.1, 0.16], roughness: 0.1, emission: 0.25 },
   mirror: { color: [0.82, 0.9, 0.95], roughness: 0.03, metalness: 0.9 },
 });

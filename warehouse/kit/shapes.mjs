@@ -98,13 +98,13 @@ export function makeKit() {
       return part(name, body, { mat, rot, after });
     },
     /** a cone or tapered post: radius r1 at the base, r2 at the top (the top face is scaled in) */
-    frustum(name, { at, r1, r2, h, mat }) {
+    frustum(name, { at, r1, r2, h, mat, rot }) {
       const f = uid("f"), up = uid("t");
       return part(name, [
         { cmd: "circle", center: r3(at), radius: round(r1), normal: AXES.z, segments: SEGMENTS, as: f },
         { cmd: "pushpull", face: ref(f), distance: round(h), as: up },
         { cmd: "scale", ids: [ref(up)], center: r3([at[0], at[1], at[2] + h]), factor: round(r2 / r1) },
-      ], { mat });
+      ], { mat, rot });
     },
     /** a flat outline pushed out: points = corners [x,y,z] on one plane, dist along `toward` (default the plane's normal) */
     extrude(name, { points, dist, toward, mat, rot }) {
@@ -127,12 +127,12 @@ export function makeKit() {
     /** a board seen end-on, slanted: a strip from [u, z] to [u, z] in the plane across `across` ("x": the side view, u = y;
      *  "y": the front view, u = x), t thick across its run and `width` wide along the other axis, centred on `c`.
      *  `grounded` lifts it just enough that its lowest corner rests on z = 0 (a slanted leg's foot is cut square to its run). */
-    beam(name, { across = "x", c = 0, width, from: [u0, z0], to: [u1, z1], t, mat, grounded = false }) {
+    beam(name, { across = "x", c = 0, width, from: [u0, z0], to: [u1, z1], t, mat, rot, grounded = false }) {
       const run = Math.hypot(u1 - u0, z1 - z0), du = (-(z1 - z0) / run) * (t / 2), dz = ((u1 - u0) / run) * (t / 2);
       const lift = grounded ? -Math.min(z0 + dz, z0 - dz, z1 + dz, z1 - dz) : 0;
       const side = [[u0 + du, z0 + dz + lift], [u1 + du, z1 + dz + lift], [u1 - du, z1 - dz + lift], [u0 - du, z0 - dz + lift]];
       const at = ([u, z]) => (across === "x" ? [c - width / 2, u, z] : [u, c - width / 2, z]);
-      return kit.extrude(name, { points: side.map(at), dist: width, toward: AXES[across], mat });
+      return kit.extrude(name, { points: side.map(at), dist: width, toward: AXES[across], mat, rot });
     },
     /** a table: a top of thickness `top` on four legs standing `inset` in from its edge; round makes a disc (width = diameter) */
     table(name, { at: [x, y, z], size: [w, d, h], top = 0.04, leg = 0.05, inset = 0.04, mat, legMat = mat, round: isRound = false, shelf }) {
