@@ -91,6 +91,9 @@ export function lamp(k, { at: [x, y, z], height, footRadius, footHeight = 0.03, 
 
 export const FENCE = { post: 0.09, rail: { depth: 0.04, height: 0.07, fromEnds: [0.2, 0.2] }, board: { thickness: 0.02, privacyWidth: 0.14, picketWidth: 0.085, picketPitch: 0.115 }, braceThickness: 0.02 };
 const RAIL_Y = 0.01; // the rails sit just behind the boards, inside the post's thickness
+/** the planes (y) a fence panel's boards face the front on, and its rails end at the back */
+export const FENCE_FRONT_Y = RAIL_Y - FENCE.rail.depth / 2 - FENCE.board.thickness;
+export const FENCE_BACK_Y = RAIL_Y + FENCE.rail.depth / 2;
 /** the depth of a fence panel (y) with or without its posts: the boards in front of the rails, or the post */
 export const fenceDepth = (posts) => (posts ? FENCE.post : FENCE.rail.depth + FENCE.board.thickness);
 
@@ -174,3 +177,6 @@ export function chest(k, { w, d, h, legHeight = 0, toe = 0, rows, wood = "oak", 
     k.box("Top", { at: [0, 0, legHeight + bodyH], size: [w + 2 * top.overhang, d, top.thickness], mat: topMat }),
   ];
 }
+
+/** the finishes outdoor timber offers: palette names */
+export const OUTDOOR_WOOD_PARAM = Object.freeze({ default: "cedar", options: ["cedar", "pine", "paintedWhite"] });

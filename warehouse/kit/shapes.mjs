@@ -123,10 +123,12 @@ export function makeKit() {
     slats: (name, { at: [x, y, z], size, count, pitch: [dx, dy, dz], mat }) => kit.group(name,
       ...Array.from({ length: count }, (_, i) => kit.box(`Board ${i + 1}`, { at: [x + i * dx, y + i * dy, z + i * dz], size, mat }))),
     /** a board seen end-on, slanted: a strip from [u, z] to [u, z] in the plane across `across` ("x": the side view, u = y;
-     *  "y": the front view, u = x), t thick across its run and `width` wide along the other axis, centred on `c` */
-    beam(name, { across = "x", c = 0, width, from: [u0, z0], to: [u1, z1], t, mat }) {
+     *  "y": the front view, u = x), t thick across its run and `width` wide along the other axis, centred on `c`.
+     *  `grounded` lifts it just enough that its lowest corner rests on z = 0 (a slanted leg's foot is cut square to its run). */
+    beam(name, { across = "x", c = 0, width, from: [u0, z0], to: [u1, z1], t, mat, grounded = false }) {
       const run = Math.hypot(u1 - u0, z1 - z0), du = (-(z1 - z0) / run) * (t / 2), dz = ((u1 - u0) / run) * (t / 2);
-      const side = [[u0 + du, z0 + dz], [u1 + du, z1 + dz], [u1 - du, z1 - dz], [u0 - du, z0 - dz]];
+      const lift = grounded ? -Math.min(z0 + dz, z0 - dz, z1 + dz, z1 - dz) : 0;
+      const side = [[u0 + du, z0 + dz + lift], [u1 + du, z1 + dz + lift], [u1 - du, z1 - dz + lift], [u0 - du, z0 - dz + lift]];
       const at = ([u, z]) => (across === "x" ? [c - width / 2, u, z] : [u, c - width / 2, z]);
       return kit.extrude(name, { points: side.map(at), dist: width, toward: AXES[across], mat });
     },
