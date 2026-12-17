@@ -240,6 +240,8 @@ export interface Scene {
   seams?: Float32Array;
   /** vertex colours: an rgb tint per vertex (3 numbers each, like `positions`); empty when nothing is painted */
   vcolors?: Float32Array;
+  /** how solid each triangle looks, 0 to 1 (see seethrough.ts); empty when everything is */
+  solid?: Float32Array;
   /** per triangle: index into `textures`, or -1 */
   triTex: Int32Array;
   /** material names of the images in use */

@@ -500,6 +500,18 @@ impl Default for Material {
 }
 
 impl Material {
+    /// How solid it looks in the model view, 0 (not there) to 1. Glass nobody gave an opacity is clear too. (A picture is drawn
+    /// with its own `opacity`, not this.)
+    pub fn solidity(&self) -> f32 {
+        if self.texture.is_some() {
+            1.0
+        } else if self.glass == Some(true) && self.opacity >= 1.0 {
+            GLASS_SOLIDITY
+        } else {
+            self.opacity.clamp(0.05, 1.0)
+        }
+    }
+
     /// Roughness and metalness as renders use them (asked for, else from the name).
     pub fn pbr(&self, name: &str) -> (f32, f32) {
         let n = name.to_ascii_lowercase();
@@ -509,6 +521,9 @@ impl Material {
         (rough, metal)
     }
 }
+
+/// Glass as the model view shows it (the app's `GLASS_SOLIDITY`, seethrough.ts).
+pub const GLASS_SOLIDITY: f32 = 0.35;
 
 fn one() -> f32 {
     1.0
@@ -2991,6 +3006,37 @@ impl Model {
         );
         self.materials.entry(name.clone()).or_insert(Material { color, texture: None, opacity: 1.0, ..Default::default() });
         name
+    }
+
+    /// Make faces see-through (`to` 0.05 to 1: solid): each wears its own material at that opacity, named "Oak (50%)" or
+    /// "Oak (Gloss, 50%)", so nothing else painted with it changes. Returns the names.
+    pub(crate) fn set_opacity(&mut self, faces: &[Id], to: f32) -> BTreeSet<String> {
+        let to = to.clamp(0.05, 1.0);
+        let mut made = BTreeSet::new();
+        for fid in faces {
+            let base = self.faces.get(fid).and_then(|f| f.material.clone());
+            let full = base.as_deref().unwrap_or("Default");
+            // what is in the brackets already: a finish's name, and an earlier opacity
+            let (root, inside) = full.strip_suffix(')').and_then(|n| n.rsplit_once(" (")).unwrap_or((full, ""));
+            let mut words: Vec<String> = inside.split(", ").filter(|w| !w.is_empty() && !w.strip_suffix('%').is_some_and(|n| n.parse::<u32>().is_ok())).map(String::from).collect();
+            if to < 1.0 {
+                words.push(format!("{}%", (to * 100.0).round()));
+            }
+            let name = if words.is_empty() { root.to_string() } else { format!("{root} ({})", words.join(", ")) };
+            if base.is_none() && to >= 1.0 {
+                continue;
+            }
+            if !self.materials.contains_key(&name) {
+                let mut mat = base.as_deref().and_then(|b| self.materials.get(b)).cloned().unwrap_or_else(|| Material { color: crate::scene::DEFAULT_COLOR, ..Default::default() });
+                mat.opacity = to;
+                self.materials.insert(name.clone(), mat);
+            }
+            if let Some(f) = self.faces.get_mut(fid) {
+                f.material = Some(name.clone());
+            }
+            made.insert(name);
+        }
+        made
     }
 
     /// Paint faces (or whole groups) with an existing material by name.
