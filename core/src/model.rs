@@ -500,12 +500,11 @@ impl Default for Material {
 }
 
 impl Material {
-    /// How solid it looks in the model view, 0 (not there) to 1. Glass nobody gave an opacity is clear too. (A picture is drawn
-    /// with its own `opacity`, not this.)
-    pub fn solidity(&self) -> f32 {
-        if self.texture.is_some() {
-            1.0
-        } else if self.glass == Some(true) && self.opacity >= 1.0 {
+    /// How solid it looks in the model view, 0.05 to 1. Glass nobody gave an opacity is clear too: asked for, or a plain
+    /// colour called so (the panes of the app's own windows).
+    pub fn solidity(&self, name: &str) -> f32 {
+        let named = || name.split(|c: char| !c.is_alphanumeric()).any(|w| w.eq_ignore_ascii_case("glass"));
+        if self.texture.is_none() && self.opacity >= 1.0 && self.glass.unwrap_or_else(named) {
             GLASS_SOLIDITY
         } else {
             self.opacity.clamp(0.05, 1.0)
@@ -522,7 +521,7 @@ impl Material {
     }
 }
 
-/// Glass as the model view shows it (the app's `GLASS_SOLIDITY`, seethrough.ts).
+/// How solid glass looks in the model view when nobody said.
 pub const GLASS_SOLIDITY: f32 = 0.35;
 
 fn one() -> f32 {
@@ -3019,18 +3018,22 @@ impl Model {
             // what is in the brackets already: a finish's name, and an earlier opacity
             let (root, inside) = full.strip_suffix(')').and_then(|n| n.rsplit_once(" (")).unwrap_or((full, ""));
             let mut words: Vec<String> = inside.split(", ").filter(|w| !w.is_empty() && !w.strip_suffix('%').is_some_and(|n| n.parse::<u32>().is_ok())).map(String::from).collect();
-            if to < 1.0 {
-                words.push(format!("{}%", (to * 100.0).round()));
-            }
-            let name = if words.is_empty() { root.to_string() } else { format!("{root} ({})", words.join(", ")) };
+            let named = |words: &[String]| if words.is_empty() { root.to_string() } else { format!("{root} ({})", words.join(", ")) };
             if base.is_none() && to >= 1.0 {
                 continue;
             }
-            if !self.materials.contains_key(&name) {
-                let mut mat = base.as_deref().and_then(|b| self.materials.get(b)).cloned().unwrap_or_else(|| Material { color: crate::scene::DEFAULT_COLOR, ..Default::default() });
-                mat.opacity = to;
-                self.materials.insert(name.clone(), mat);
+            let mut mat = base.as_deref().and_then(|b| self.materials.get(b)).cloned().unwrap_or_else(|| Material { color: crate::scene::DEFAULT_COLOR, ..Default::default() });
+            mat.opacity = to;
+            // solid glass has to say so: without it, it would be clear again
+            let still_clear = to >= 1.0 && (mat.solidity(&named(&words)) < 1.0 || self.materials.get(&named(&words)).is_some_and(|m| m.solidity(&named(&words)) < 1.0));
+            if still_clear {
+                mat.glass = Some(false);
             }
+            if to < 1.0 || still_clear {
+                words.push(format!("{}%", (to * 100.0).round()));
+            }
+            let name = named(&words);
+            self.materials.entry(name.clone()).or_insert(mat);
             if let Some(f) = self.faces.get_mut(fid) {
                 f.material = Some(name.clone());
             }

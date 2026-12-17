@@ -1,14 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { clearMesh, clearTriangles, GLASS_SOLIDITY, solidityOf } from "../src/viewport/seethrough";
+import { clearMesh, clearTriangles } from "../src/viewport/seethrough";
 
 describe("see-through materials", () => {
-  it("says how solid a material looks", () => {
-    expect(solidityOf(undefined)).toBe(1);
-    expect(solidityOf({ opacity: 0.4 })).toBe(0.4);
-    expect(solidityOf({ opacity: 1, glass: true })).toBe(GLASS_SOLIDITY);
-    expect(solidityOf({ opacity: 0.8, glass: true })).toBe(0.8);
-    expect(solidityOf({ opacity: 1, glass: true, texture: {} })).toBe(1);
-  });
   it("takes only the see-through triangles", () => {
     expect(clearTriangles([], 2, () => false)).toBeNull(); // an empty list: all solid
     expect(clearTriangles([1, 1], 2, () => false)).toBeNull();

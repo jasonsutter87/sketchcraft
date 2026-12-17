@@ -364,7 +364,7 @@ fn faces_chunk(root: &Model, faces: &[crate::components::WFace], figs: &Figures)
         let map = tex.as_ref().map(|(_, t)| crate::texmap::FaceMap::of(t, f));
         let color = f.color.unwrap_or(DEFAULT_COLOR);
         let (rough, metal) = f.material.as_ref().and_then(|n| root.find_material(n).map(|m| m.pbr(n))).unwrap_or((0.7, 0.0));
-        let solid = f.material.as_ref().and_then(|n| root.find_material(n)).map_or(1.0, |m| m.solidity());
+        let solid = f.material.as_ref().and_then(|n| root.find_material(n)).map_or(1.0, |m| m.solidity(f.material.as_deref().unwrap_or("")));
         a.any_clear |= solid < 1.0;
         // painted faces show paint on both sides; bare backs are blue
         let back = f.color.map(|c| [c[0] * 0.85, c[1] * 0.85, c[2] * 0.85]).unwrap_or(BACK_COLOR);
@@ -839,6 +839,7 @@ fn rest_of_scene(root: &Model, ctx: Option<u32>, m: &Model, t: glam::DMat4, text
             "color": m.color,
             "texture": m.texture.as_ref().map(|t| json!({"data": t.data, "width": t.width, "height": t.height, "project": t.project})),
             "opacity": m.opacity,
+            "solidity": m.solidity(name),
             "roughness": m.roughness,
             "metalness": m.metalness,
             "glass": m.glass,

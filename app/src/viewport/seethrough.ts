@@ -3,16 +3,6 @@
 import * as THREE from "three";
 import { smoothNormals } from "./edges";
 
-/** How solid glass looks when nobody gave it an opacity (core/src/model.rs). */
-export const GLASS_SOLIDITY = 0.35;
-interface Look {
-  texture?: unknown;
-  opacity?: number;
-  glass?: boolean | null;
-}
-/** How solid a material looks, 0 to 1 (a picture's own opacity counts here too: this is for the slider). */
-export const solidityOf = (m: Look | undefined): number => (!m ? 1 : m.glass && !m.texture && (m.opacity ?? 1) >= 1 ? GLASS_SOLIDITY : m.opacity ?? 1);
-
 /** Which triangles are see-through: null when none is. `drawn` says which to leave alone. */
 export function clearTriangles(solid: ArrayLike<number> | undefined, count: number, drawn: (tri: number) => boolean): Uint8Array | null {
   if (!solid || solid.length !== count) return null;

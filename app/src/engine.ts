@@ -141,6 +141,8 @@ export interface MaterialInfo {
   texture: { data: string; width: number; height: number; project: Vec3 | null } | null;
   /** see-through in the view (reference images): 1 solid */
   opacity?: number;
+  /** how solid it looks in the view, 0 to 1 (glass is clear without an opacity of its own) */
+  solidity?: number;
   roughness?: number | null;
   metalness?: number | null;
   glass?: boolean | null;
