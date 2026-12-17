@@ -131,7 +131,12 @@ fn model(v: &Value) -> Option<Value> {
         return None;
     }
     let tags: Vec<String> = v["tags"].as_array().map(|a| a.iter().filter_map(|x| text(x, 30)).take(MAX_TAGS).collect()).unwrap_or_default();
-    Some(json!({"id": id, "name": text(&v["name"], 80)?, "description": text(&v["description"], 400).unwrap_or_default(), "tags": tags, "variants": variants}))
+    let mut m = json!({"id": id, "name": text(&v["name"], 80)?, "description": text(&v["description"], 400).unwrap_or_default(), "tags": tags, "variants": variants});
+    // who made it, for a model someone shared (#298)
+    if let Some(by) = text(&v["by"], 80) {
+        m["by"] = json!(by);
+    }
+    Some(m)
 }
 
 /// The `name`d, `id`ed entry of a category or pack, if whole (a plain id, not seen before in `seen`).
@@ -370,6 +375,16 @@ mod tests {
         let cats = parse(&index(vec![m])).unwrap();
         assert_eq!(cats[0]["packs"][0]["models"][0]["name"], "Cone!");
         assert_eq!(cats[0]["packs"][0]["models"][0]["description"].as_str().unwrap().len(), 400);
+    }
+
+    #[test]
+    fn a_shared_model_keeps_its_builders_name_cleaned() {
+        let mut m = cone();
+        m["by"] = json!("Jason\u{202e} Sutter");
+        let cats = parse(&index(vec![m, cone()])).unwrap();
+        let models = &cats[0]["packs"][0]["models"];
+        assert_eq!(models[0]["by"], "Jason Sutter");
+        assert!(models[1].get("by").is_none(), "a recipe's model has no builder's name");
     }
 
     #[test]

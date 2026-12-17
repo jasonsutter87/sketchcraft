@@ -16,6 +16,8 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { WAREHOUSE, loadRecipes, slug, variantStem } from "./lib/catalog.mjs";
+import { CATEGORY, PACK, loadCommunity } from "./lib/community.mjs";
+import { openText } from "./lib/engine.mjs";
 import { extentOf } from "./lib/verify.mjs";
 import { lintRecipe } from "./lib/lint.mjs";
 import { buildVariant } from "./lib/variant.mjs";
@@ -77,6 +79,26 @@ for (const entry of await loadRecipes()) {
   pack.push({ id: modelId, name: meta.name, description: meta.description, tags: meta.tags, params: meta.params, steps: toEntry(stepsFile), variants: variantEntries });
   if (!categories.has(meta.category)) categories.set(meta.category, new Map());
   categories.get(meta.category).set(meta.pack, pack);
+}
+
+// models people shared (#298), listed with the builder's name: their own file, as merged, never rebuilt
+for (const sub of loadCommunity()) {
+  if (only && !only.includes(sub.id)) continue;
+  if (sub.problems) { failures++; console.error(`FAIL community/${sub.id}: ${sub.problems.join("; ")}`); continue; }
+  const b = await openText(sub.text, { thumbnail: thumbnails, view: !checkOnly });
+  if (!b.run.ok || !b.info?.bounds) { failures++; console.error(`FAIL community/${sub.id}: ${b.run.error ?? "no model"}`); continue; }
+  const size = extentOf(b.info.bounds).map(round);
+  console.log(`ok   community/${sub.id}: ${size.join(" x ")} m, ${b.info.faces} faces, by ${JSON.stringify(sub.by)}`);
+  if (checkOnly) continue;
+  const dir = `${slug(CATEGORY)}/${slug(PACK)}`;
+  // the file exactly as it was shared (its fingerprint is the one the person agreed to)
+  const model = fileEntry(dir, `${sub.id}.sketchcraft`, sub.text);
+  const thumbnail = b.thumbnail ? fileEntry(dir, `${sub.id}.png`, b.thumbnail) : null;
+  const view = fileEntry(dir, `${sub.id}.view.json`, b.view);
+  const pack = categories.get(CATEGORY)?.get(PACK) ?? [];
+  pack.push({ id: sub.id, name: sub.title, description: sub.description, by: sub.by, tags: ["community"], variants: [{ variant: "default", size, faces: b.info.faces, model: toEntry(model), ...(thumbnail ? { thumbnail: toEntry(thumbnail) } : {}), view: toEntry(view) }] });
+  if (!categories.has(CATEGORY)) categories.set(CATEGORY, new Map());
+  categories.get(CATEGORY).set(PACK, pack);
 }
 
 if (failures) { console.error(`${failures} problem(s); nothing indexed`); process.exit(1); }
