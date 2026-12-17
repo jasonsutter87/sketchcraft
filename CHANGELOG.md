@@ -41,6 +41,11 @@ The RenderCraft version: RenderCraft in one click, Scripts, Share a model, and S
   puts it on the clipboard for a GitHub issue. It is kept in a small, fixed amount of memory, nothing is sent, and file
   paths are taken out. The code again closes it.
 
+- **See-through materials and glass.** Pick faces or groups and drag **See-through** (in Paint and textures): 0% is solid, 95%
+  is nearly gone. Only what is picked changes. The Glass finish and the glass in SketchCraft's own windows are clear now in
+  every colour style, new windows open right through so the room shows behind them, and materials that were see-through in
+  a SketchUp file look it here. Rendering shows them as tinted glass. (Refs #797)
+
 ### Fixed
 - **Making a component keeps everything in the group.** Loose lines, and components placed inside the group, were deleted
   when the group became a component. The same happened to lines drawn by a script. They go into the component now.
@@ -52,6 +57,17 @@ The RenderCraft version: RenderCraft in one click, Scripts, Share a model, and S
   moment for them.
 - **A huge FBX or OBJ file is refused sooner.** A file over the size limits was read and built whole before it was refused,
   which could take a lot of memory. It stops at the limit now. Everything that could be opened still can.
+
+### Security
+- **Hardening for 0.3.22.**
+  - LayOut files: a document is read within limits on its size, its text, its pictures, what it repeats and the time it
+    takes, and the model that was open is kept as a backup first. Large drawings open faster too.
+  - Scripts: one that came with an object never runs before you press Run, whatever it calls itself; Stop ends a Ruby
+    script at once, and a script that floods the window with messages is stopped.
+  - Share a model: every name that will be public is listed before you agree, hidden lines stay behind, and a file that
+    says one thing twice is refused.
+  - Master debugger: the bug report leaves out more kinds of file names and paths.
+  - RenderCraft: an older version than the one SketchCraft needs is never installed.
 
 ## [0.3.21] - 2026-12-15
 

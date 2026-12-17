@@ -500,6 +500,17 @@ impl Default for Material {
 }
 
 impl Material {
+    /// How solid it looks in the model view, 0.05 to 1. Glass nobody gave an opacity is clear too: asked for, or a plain
+    /// colour called so (the panes of the app's own windows).
+    pub fn solidity(&self, name: &str) -> f32 {
+        let named = || name.split(|c: char| !c.is_alphanumeric()).any(|w| w.eq_ignore_ascii_case("glass"));
+        if self.texture.is_none() && self.opacity >= 1.0 && self.glass.unwrap_or_else(named) {
+            GLASS_SOLIDITY
+        } else {
+            self.opacity.clamp(0.05, 1.0)
+        }
+    }
+
     /// Roughness and metalness as renders use them (asked for, else from the name).
     pub fn pbr(&self, name: &str) -> (f32, f32) {
         let n = name.to_ascii_lowercase();
@@ -509,6 +520,9 @@ impl Material {
         (rough, metal)
     }
 }
+
+/// How solid glass looks in the model view when nobody said.
+pub const GLASS_SOLIDITY: f32 = 0.35;
 
 fn one() -> f32 {
     1.0
@@ -767,8 +781,8 @@ struct FaceCells {
     to: Option<Id>,
     cell: f64,
     cells: HashMap<[i64; 3], Vec<Id>>,
-    /// faces too big to list in every cell they touch: always candidates
-    big: Vec<Id>,
+    /// faces too big to list in every cell they touch, with their boxes: always candidates
+    big: Vec<(Id, DVec3, DVec3)>,
 }
 
 impl Default for FaceCells {
@@ -809,7 +823,7 @@ impl FaceCells {
                 let (a, b) = self.range(lo, hi);
                 let count = (0..3).map(|i| (b[i] - a[i]).saturating_add(1)).fold(1i64, |x, y| x.saturating_mul(y));
                 if count > Self::MAX_CELLS {
-                    self.big.push(id);
+                    self.big.push((id, lo, hi));
                     continue;
                 }
                 for x in a[0]..=b[0] {
@@ -898,11 +912,19 @@ impl Lookup {
 
     /// The faces whose boxes touch the box `lo`..`hi`, in id order (None when this Lookup doesn't index faces).
     pub(crate) fn faces_near(&mut self, m: &Model, lo: DVec3, hi: DVec3) -> Option<Vec<Id>> {
+        self.faces_around(m, lo, hi, f64::INFINITY)
+    }
+
+    /// `faces_near`, where a face that is further off than `within` may be left out. In a drawing of paper size every
+    /// face is "big" next to the cells, and each new one would be compared with them all.
+    fn faces_around(&mut self, m: &Model, lo: DVec3, hi: DVec3, within: f64) -> Option<Vec<Id>> {
         let cells = self.faces.as_mut()?;
         cells.take_in(m);
         let (a, b) = cells.range(lo, hi);
         let count = (0..3).map(|i| (b[i] - a[i]).saturating_add(1)).fold(1i64, |x, y| x.saturating_mul(y));
-        let mut out: Vec<Id> = cells.big.clone();
+        let pad = DVec3::splat(within);
+        let (from, to) = (lo - pad, hi + pad);
+        let mut out: Vec<Id> = cells.big.iter().filter(|(_, l, h)| l.cmple(to).all() && h.cmpge(from).all()).map(|(id, ..)| *id).collect();
         if count > FaceCells::MAX_CELLS {
             // a big new face: too many cells to visit one by one, so go through the cells that hold anything and keep
             // those inside its box (the same faces as below; a whole-model list made every big face check them all,
@@ -1291,7 +1313,7 @@ impl Model {
         // the faces worth comparing with: those near this one when the caller keeps a face index, else all
         let (lo, hi) = pts.iter().fold((pts[0], pts[0]), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
         let exact = look.as_deref().is_some_and(|l| l.exact);
-        let near: Option<Vec<Id>> = look.as_deref_mut().and_then(|l| l.faces_near(self, lo, hi));
+        let near: Option<Vec<Id>> = look.as_deref_mut().and_then(|l| l.faces_around(self, lo, hi, 1e-3));
         let candidates = || -> Box<dyn Iterator<Item = (&Id, &Face)> + '_> {
             match &near {
                 Some(ids) => Box::new(ids.iter().filter_map(|id| self.faces.get_key_value(id))),
@@ -2983,6 +3005,41 @@ impl Model {
         );
         self.materials.entry(name.clone()).or_insert(Material { color, texture: None, opacity: 1.0, ..Default::default() });
         name
+    }
+
+    /// Make faces see-through (`to` 0.05 to 1: solid): each wears its own material at that opacity, named "Oak (50%)" or
+    /// "Oak (Gloss, 50%)", so nothing else painted with it changes. Returns the names.
+    pub(crate) fn set_opacity(&mut self, faces: &[Id], to: f32) -> BTreeSet<String> {
+        let to = to.clamp(0.05, 1.0);
+        let mut made = BTreeSet::new();
+        for fid in faces {
+            let base = self.faces.get(fid).and_then(|f| f.material.clone());
+            let full = base.as_deref().unwrap_or("Default");
+            // what is in the brackets already: a finish's name, and an earlier opacity
+            let (root, inside) = full.strip_suffix(')').and_then(|n| n.rsplit_once(" (")).unwrap_or((full, ""));
+            let mut words: Vec<String> = inside.split(", ").filter(|w| !w.is_empty() && !w.strip_suffix('%').is_some_and(|n| n.parse::<u32>().is_ok())).map(String::from).collect();
+            let named = |words: &[String]| if words.is_empty() { root.to_string() } else { format!("{root} ({})", words.join(", ")) };
+            if base.is_none() && to >= 1.0 {
+                continue;
+            }
+            let mut mat = base.as_deref().and_then(|b| self.materials.get(b)).cloned().unwrap_or_else(|| Material { color: crate::scene::DEFAULT_COLOR, ..Default::default() });
+            mat.opacity = to;
+            // solid glass has to say so: without it, it would be clear again
+            let still_clear = to >= 1.0 && (mat.solidity(&named(&words)) < 1.0 || self.materials.get(&named(&words)).is_some_and(|m| m.solidity(&named(&words)) < 1.0));
+            if still_clear {
+                mat.glass = Some(false);
+            }
+            if to < 1.0 || still_clear {
+                words.push(format!("{}%", (to * 100.0).round()));
+            }
+            let name = named(&words);
+            self.materials.entry(name.clone()).or_insert(mat);
+            if let Some(f) = self.faces.get_mut(fid) {
+                f.material = Some(name.clone());
+            }
+            made.insert(name);
+        }
+        made
     }
 
     /// Paint faces (or whole groups) with an existing material by name.
