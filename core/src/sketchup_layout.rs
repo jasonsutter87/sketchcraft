@@ -8,7 +8,7 @@
 //! also becomes a sheet in the Layout workspace showing the page at its own
 //! size.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Cursor, Read};
 
 use anyhow::{bail, Context, Result};
@@ -56,6 +56,8 @@ pub struct LayoutResult {
     pub images: usize,
     pub fills: usize,
     pub skipped: usize,
+    /// what `skipped` holds that this reader has no support for, by LayOut's own element name
+    pub unsupported: BTreeMap<String, usize>,
     pub units: String,
     pub focus: [DVec3; 2],
 }
@@ -291,8 +293,8 @@ struct PageDef {
 }
 
 #[derive(Clone, Debug, Default)]
-struct LayerContent {
-    entities: HashMap<String, XmlNode>,
+struct LayerContent<'a> {
+    entities: HashMap<String, &'a XmlNode>,
     instances: HashMap<String, Vec<String>>,
 }
 
@@ -305,17 +307,17 @@ struct AutoTextDef {
 }
 
 #[derive(Clone, Debug)]
-struct DocumentInfo {
+struct DocumentInfo<'a> {
     width: f64,
     height: f64,
     layers: Vec<LayerDef>,
     pages: Vec<PageDef>,
     auto_text: Vec<AutoTextDef>,
     entity_budget: usize,
-    shared: LayerContent,
+    shared: LayerContent<'a>,
 }
 
-fn layer_content(root: &XmlNode, entity_budget: &mut usize) -> Result<LayerContent> {
+fn layer_content<'a>(root: &'a XmlNode, entity_budget: &mut usize) -> Result<LayerContent<'a>> {
     let Some(manager) = root.first_descendant("layerEntityManager") else {
         return Ok(LayerContent::default());
     };
@@ -329,7 +331,7 @@ fn layer_content(root: &XmlNode, entity_budget: &mut usize) -> Result<LayerConte
                     bail!("that LayOut file has too many entities");
                 }
                 *entity_budget += 1;
-                out.entities.insert(id.to_string(), node.clone());
+                out.entities.insert(id.to_string(), node);
             }
         }
     }
@@ -364,7 +366,7 @@ fn layer_content(root: &XmlNode, entity_budget: &mut usize) -> Result<LayerConte
     Ok(out)
 }
 
-fn parse_document(root: &XmlNode) -> Result<DocumentInfo> {
+fn parse_document(root: &XmlNode) -> Result<DocumentInfo<'_>> {
     let page_info = root
         .first_descendant("pageInfo")
         .context("this LayOut file has no page information")?;
@@ -487,7 +489,7 @@ fn parse_references(root: &XmlNode) -> References {
 /// The values LayOut would put in its automatic text fields. Only the kinds
 /// that can be resolved without the original SketchUp model are included.
 fn auto_text_values(
-    document: &DocumentInfo,
+    document: &DocumentInfo<'_>,
     page_index: usize,
     file_name: &str,
 ) -> HashMap<String, String> {
@@ -861,6 +863,12 @@ struct Importer<'a> {
     bounds: Bounds,
     images: &'a mut HashMap<String, LayoutImage>,
     auto_text: &'a HashMap<String, String>,
+    /// finds points, edges and faces by place, kept for the whole import (a new one each time reads the whole model)
+    look: &'a mut Lookup,
+    /// package picture -> its material: a picture placed many times is kept once
+    pictures: &'a mut HashMap<String, String>,
+    /// what the pages hold that this reader can't bring in, by element name
+    unsupported: &'a mut BTreeMap<String, usize>,
     /// the sheet of the page being read: its text goes on the page as editable paper text
     sheet: Option<Id>,
     /// the page's text items, in reading order
@@ -886,11 +894,16 @@ impl Importer<'_> {
         }
         self.bounds.add(a);
         self.bounds.add(b);
-        let va = self.model.vertex(a);
-        let vb = self.model.vertex(b);
-        let mut look = Lookup::default();
-        let existing = self.model.find_edge_with(va, vb, &mut look);
-        let id = existing.unwrap_or_else(|| self.model.edge(va, vb));
+        let group = self.model.active_group;
+        let (Ok(va), Ok(vb)) = (self.model.vertex_with(a, group, self.look), self.model.vertex_with(b, group, self.look)) else {
+            self.stats.skipped += 1;
+            return;
+        };
+        if va == vb {
+            return;
+        }
+        let existing = self.model.find_edge_with(va, vb, self.look);
+        let id = existing.unwrap_or_else(|| self.model.edge_with(va, vb, self.look));
         if let Some(draft) = draft {
             if let Some(edge) = self.model.edges.get_mut(&id) {
                 edge.draft = Some(Box::new(draft));
@@ -970,8 +983,21 @@ impl Importer<'_> {
         }
     }
 
-    /// A filled LayOut path has no visible outline unless it is stroked too.
-    fn soften_new_face_edges(&mut self, face: Id, existing: &HashSet<Id>) {
+    /// A face through the import's Lookup, which starts again once a face beside the new one was cut.
+    fn add_polygon(&mut self, points: &[DVec3]) -> Option<Id> {
+        let face = self.model.add_polygon_with(points, self.look).ok();
+        if self.look.stale {
+            *self.look = Lookup::with_faces();
+        }
+        if face.is_none() {
+            self.stats.skipped += 1;
+        }
+        face
+    }
+
+    /// A filled LayOut path has no visible outline unless it is stroked too. `before` is the model's newest id from
+    /// before the face was made: a later edge is the face's own.
+    fn soften_new_face_edges(&mut self, face: Id, before: Id) {
         let Some(loops) = self
             .model
             .faces
@@ -980,11 +1006,10 @@ impl Importer<'_> {
         else {
             return;
         };
-        let mut look = Lookup::default();
         for loop_points in loops {
             for pair in loop_points.windows(2) {
-                if let Some(id) = self.model.find_edge_with(pair[0], pair[1], &mut look) {
-                    if !existing.contains(&id) {
+                if let Some(id) = self.model.find_edge_with(pair[0], pair[1], self.look) {
+                    if id > before {
                         if let Some(edge) = self.model.edges.get_mut(&id) {
                             edge.soft = true;
                         }
@@ -992,8 +1017,8 @@ impl Importer<'_> {
                 }
             }
             if let (Some(&first), Some(&last)) = (loop_points.first(), loop_points.last()) {
-                if let Some(id) = self.model.find_edge_with(last, first, &mut look) {
-                    if !existing.contains(&id) {
+                if let Some(id) = self.model.find_edge_with(last, first, self.look) {
+                    if id > before {
                         if let Some(edge) = self.model.edges.get_mut(&id) {
                             edge.soft = true;
                         }
@@ -1193,10 +1218,7 @@ impl Importer<'_> {
         if alpha <= 0.0 {
             return;
         }
-        let material = self.model.color_material(rgb);
-        if let Some(entry) = self.model.materials.get_mut(&material) {
-            entry.opacity = alpha;
-        }
+        let material = fill_material(self.model, rgb, alpha);
 
         let mut fill_contours = Vec::new();
         for mut contour in contours {
@@ -1237,11 +1259,8 @@ impl Importer<'_> {
             if area < 0.0 {
                 points.reverse();
             }
-            let existing: HashSet<Id> = self.model.edges.keys().copied().collect();
-            let Ok(face) = self.model.add_polygon(&points) else {
-                self.stats.skipped += 1;
-                continue;
-            };
+            let before = self.model.next_id;
+            let Some(face) = self.add_polygon(&points) else { continue };
             let mut hole_rings = Vec::new();
             for hole_index in region.holes {
                 let hole = &fill_contours[hole_index].points;
@@ -1261,15 +1280,18 @@ impl Importer<'_> {
                 if hole_points.len() < 3 {
                     continue;
                 }
-                let ring: Vec<Id> = hole_points
+                let group = self.model.active_group;
+                let ring: Result<Vec<Id>> = hole_points
                     .iter()
-                    .map(|point| self.model.vertex(*point))
+                    .map(|point| self.model.vertex_with(*point, group, self.look))
                     .collect();
-                for pair in ring.windows(2) {
-                    self.model.edge(pair[0], pair[1]);
-                }
-                if let (Some(&first), Some(&last)) = (ring.first(), ring.last()) {
-                    self.model.edge(last, first);
+                let Ok(ring) = ring else {
+                    self.stats.skipped += 1;
+                    continue;
+                };
+                for i in 0..ring.len() {
+                    self.model
+                        .edge_with(ring[i], ring[(i + 1) % ring.len()], self.look);
                 }
                 hole_rings.push(ring);
             }
@@ -1278,7 +1300,7 @@ impl Importer<'_> {
                 face.holes.extend(hole_rings);
             }
             if !style.stroke {
-                self.soften_new_face_edges(face, &existing);
+                self.soften_new_face_edges(face, before);
             }
             for p in &points {
                 self.bounds.add(*p);
@@ -1501,10 +1523,10 @@ impl Importer<'_> {
             self.stats.skipped += 1;
             return;
         };
-        let Some(image) = self.images.get(&target).cloned() else {
+        if !self.images.contains_key(&target) {
             self.stats.skipped += 1;
             return;
-        };
+        }
         let Some(rect) = node.first_descendant("rectangleBase") else {
             self.stats.skipped += 1;
             return;
@@ -1530,7 +1552,8 @@ impl Importer<'_> {
             return;
         }
         let mut points: Vec<DVec3> = corners.iter().map(|p| self.point(p.0, p.1)).collect();
-        let mut uv = [[0.0f32, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        // the corners run from the top left; v runs up the picture
+        let mut uv = [[0.0f32, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
         let area = (0..4)
             .map(|i| {
                 let a = points[i];
@@ -1546,17 +1569,9 @@ impl Importer<'_> {
             self.stats.skipped += 1;
             return;
         }
-        let existing: HashSet<Id> = self.model.edges.keys().copied().collect();
-        let Ok(face) = self.model.add_polygon(&points) else {
-            self.stats.skipped += 1;
-            return;
-        };
-        self.soften_new_face_edges(face, &existing);
-        let data = format!(
-            "data:{};base64,{}",
-            image.mime,
-            base64::engine::general_purpose::STANDARD.encode(&image.bytes)
-        );
+        let before = self.model.next_id;
+        let Some(face) = self.add_polygon(&points) else { return };
+        self.soften_new_face_edges(face, before);
         let physical_w = (corners[1].0 - corners[0].0)
             .hypot(corners[1].1 - corners[0].1)
             .abs()
@@ -1567,25 +1582,38 @@ impl Importer<'_> {
             .abs()
             .max(1e-6)
             * INCH;
-        let material = format!(
-            "LayOut image {} {}",
-            reference.trim_start_matches("id"),
-            self.model.new_id()
-        );
-        self.model.materials.insert(
-            material.clone(),
-            Material {
-                color: [1.0, 1.0, 1.0],
-                texture: Some(Texture {
-                    data,
-                    width: physical_w,
-                    height: physical_h,
-                    project: None,
-                    origin: None,
-                }),
-                ..Default::default()
-            },
-        );
+        let material = match self.pictures.get(&target) {
+            Some(name) => name.clone(),
+            None => {
+                let image = &self.images[&target];
+                let data = format!(
+                    "data:{};base64,{}",
+                    image.mime,
+                    base64::engine::general_purpose::STANDARD.encode(&image.bytes)
+                );
+                let name = format!(
+                    "LayOut image {} {}",
+                    reference.trim_start_matches("id"),
+                    self.model.new_id()
+                );
+                self.model.materials.insert(
+                    name.clone(),
+                    Material {
+                        color: [1.0, 1.0, 1.0],
+                        texture: Some(Texture {
+                            data,
+                            width: physical_w,
+                            height: physical_h,
+                            project: None,
+                            origin: None,
+                        }),
+                        ..Default::default()
+                    },
+                );
+                self.pictures.insert(target.clone(), name.clone());
+                name
+            }
+        };
         if let Some(face) = self.model.faces.get_mut(&face) {
             face.material = Some(material);
             face.uv = Some(FaceUv {
@@ -1637,9 +1665,37 @@ impl Importer<'_> {
                 }
                 self.model.active_group = parent;
             }
-            _ => self.stats.skipped += 1,
+            other => {
+                self.stats.skipped += 1;
+                // the name is the file's own text: kept short and plain, and only so many of them
+                let name: String = other.chars().filter(char::is_ascii_alphanumeric).take(40).collect();
+                if self.unsupported.len() < 20 || self.unsupported.contains_key(&name) {
+                    *self.unsupported.entry(name).or_default() += 1;
+                }
+            }
         }
     }
+}
+
+/// The material of a fill: its colour, and its opacity as a material of its own. A material the model already has is
+/// used only when it looks exactly like that; it is never changed (other faces wear it).
+fn fill_material(model: &mut Model, rgb: [f32; 3], alpha: f32) -> String {
+    let hex = argb_hex(rgb.iter().fold(0, |v, c| (v << 8) | (c * 255.0).round() as u32));
+    let base = if alpha < 1.0 { format!("{hex} {}%", (alpha * 100.0).round()) } else { hex };
+    let wanted = Material { color: rgb, opacity: alpha, ..Default::default() };
+    let same = |m: &Material| {
+        m.texture.is_none()
+            && (m.opacity - alpha).abs() < 1e-3
+            && m.color.iter().zip(rgb).all(|(a, b)| (a - b).abs() < 2e-3)
+    };
+    let mut name = base.clone();
+    let mut n = 2;
+    while model.materials.get(&name).is_some_and(|m| !same(m)) {
+        name = format!("{base} ({n})");
+        n += 1;
+    }
+    model.materials.entry(name.clone()).or_insert(wanted);
+    name
 }
 
 fn image_mime(bytes: &[u8]) -> Option<&'static str> {
@@ -1751,137 +1807,126 @@ fn plain_rtf(raw: &str) -> String {
     #[derive(Clone, Copy)]
     struct Group {
         skip: bool,
+        /// how many characters after a `\u` stand in for it in readers without Unicode (`\uc`)
+        fallback: usize,
     }
-    let mut groups = vec![Group { skip: false }];
+    const TOP: Group = Group { skip: false, fallback: 1 };
+    let mut groups = vec![TOP];
+    // groups nested past the limit: their closing braces must not close an outer one
+    let mut deeper = 0usize;
     let mut out = String::new();
     let mut chars = raw.chars().peekable();
-    let mut skip_chars = 0usize;
+    // fallback characters still to leave out, and the first half of a character written as two `\u`
+    let mut stand_ins = 0usize;
+    let mut high: Option<u32> = None;
     while let Some(c) = chars.next() {
+        let Group { skip, fallback } = groups.last().copied().unwrap_or(TOP);
         match c {
             '{' => {
-                let skip = groups.last().is_some_and(|g| g.skip);
-                groups.push(Group { skip });
-                if groups.len() > 128 {
-                    groups.pop();
+                stand_ins = 0;
+                if groups.len() < 128 {
+                    groups.push(Group { skip, fallback });
+                } else {
+                    deeper += 1;
                 }
             }
             '}' => {
-                if groups.len() > 1 {
+                stand_ins = 0;
+                if deeper > 0 {
+                    deeper -= 1;
+                } else if groups.len() > 1 {
                     groups.pop();
                 }
             }
+            // a line break in the file itself is not text
+            '\r' | '\n' => {}
             '\\' => {
                 let Some(next) = chars.next() else { break };
-                match next {
-                    '\\' | '{' | '}' => {
-                        if !groups.last().is_some_and(|g| g.skip) {
-                            out.push(next);
-                        }
+                if next.is_ascii_alphabetic() {
+                    let mut word = String::from(next);
+                    while let Some(c) = chars.next_if(|c| c.is_ascii_alphabetic()) {
+                        word.push(c);
                     }
-                    '\'' => {
-                        let mut hex = String::new();
-                        for _ in 0..2 {
-                            if let Some(c) = chars.next() {
-                                hex.push(c);
+                    let mut digits = String::new();
+                    if chars.next_if_eq(&'-').is_some() {
+                        digits.push('-');
+                    }
+                    while let Some(c) = chars.next_if(|c| c.is_ascii_digit()) {
+                        digits.push(c);
+                    }
+                    let parameter: Option<i64> = digits.parse().ok();
+                    chars.next_if_eq(&' ');
+                    if word != "u" {
+                        stand_ins = 0;
+                    }
+                    match word.as_str() {
+                        "par" | "line" if !skip => out.push('\n'),
+                        "tab" if !skip => out.push('\t'),
+                        "uc" => {
+                            if let Some(g) = groups.last_mut() {
+                                g.fallback = parameter.unwrap_or(1).clamp(0, 64) as usize;
                             }
                         }
-                        if let Ok(v) = u8::from_str_radix(&hex, 16) {
-                            let c = cp1252(v);
-                            if !groups.last().is_some_and(|g| g.skip) {
+                        "u" => {
+                            // a signed 16-bit number: characters past 32767 are written negative
+                            let unit = (parameter.unwrap_or(0) & 0xffff) as u32;
+                            stand_ins = fallback;
+                            let code = match (high.take(), unit) {
+                                (_, 0xd800..=0xdbff) => {
+                                    high = Some(unit);
+                                    None
+                                }
+                                (Some(h), 0xdc00..=0xdfff) => {
+                                    Some(0x10000 + ((h - 0xd800) << 10) + (unit - 0xdc00))
+                                }
+                                _ => Some(unit),
+                            };
+                            if let Some(c) = code.and_then(char::from_u32).filter(|_| !skip) {
                                 out.push(c);
                             }
                         }
+                        "fonttbl" | "colortbl" | "stylesheet" | "info" | "pict" | "listtable"
+                        | "rsidtbl" | "generator" => {
+                            if let Some(g) = groups.last_mut() {
+                                g.skip = true;
+                            }
+                        }
+                        _ => {}
+                    }
+                    continue;
+                }
+                let text = match next {
+                    '\'' => {
+                        let hex: String = chars.by_ref().take(2).collect();
+                        u8::from_str_radix(&hex, 16).ok().map(cp1252)
                     }
                     '*' => {
                         if let Some(g) = groups.last_mut() {
                             g.skip = true;
                         }
+                        None
                     }
-                    '\n' | '\r' => {}
-                    _ if next.is_ascii_alphabetic() => {
-                        let mut word = String::from(next);
-                        while let Some(c) = chars.peek().copied() {
-                            if c.is_ascii_alphabetic() {
-                                word.push(c);
-                                chars.next();
-                            } else {
-                                break;
-                            }
-                        }
-                        let mut parameter: Option<i64> = None;
-                        if chars.peek().is_some_and(|c| *c == '-') {
-                            chars.next();
-                            let mut digits = String::new();
-                            while let Some(c) = chars.peek().copied() {
-                                if c.is_ascii_digit() {
-                                    digits.push(c);
-                                    chars.next();
-                                } else {
-                                    break;
-                                }
-                            }
-                            parameter = digits.parse().ok();
-                        } else if chars.peek().is_some_and(|c| c.is_ascii_digit()) {
-                            let mut digits = String::new();
-                            while let Some(c) = chars.peek().copied() {
-                                if c.is_ascii_digit() {
-                                    digits.push(c);
-                                    chars.next();
-                                } else {
-                                    break;
-                                }
-                            }
-                            parameter = digits.parse().ok();
-                        }
-                        if chars.peek().is_some_and(|c| c.is_whitespace()) {
-                            chars.next();
-                        }
-                        match word.as_str() {
-                            "par" | "line" => {
-                                if !groups.last().is_some_and(|g| g.skip) {
-                                    out.push('\n');
-                                }
-                            }
-                            "tab" => {
-                                if !groups.last().is_some_and(|g| g.skip) {
-                                    out.push('\t');
-                                }
-                            }
-                            "u" => {
-                                let code = parameter.unwrap_or(0);
-                                if !groups.last().is_some_and(|g| g.skip) {
-                                    if let Some(c) = char::from_u32(code.unsigned_abs() as u32) {
-                                        out.push(c);
-                                    }
-                                }
-                                skip_chars = 1;
-                            }
-                            "fonttbl" | "colortbl" | "stylesheet" | "info" | "pict"
-                            | "listtable" | "rsidtbl" | "generator" => {
-                                if let Some(g) = groups.last_mut() {
-                                    g.skip = true;
-                                }
-                            }
-                            _ => {}
-                        }
+                    // an escaped line break is a paragraph (how macOS writes them)
+                    '\r' => {
+                        chars.next_if_eq(&'\n');
+                        Some('\n')
                     }
-                    _ => {
-                        if !groups.last().is_some_and(|g| g.skip) {
-                            out.push(next);
-                        }
-                    }
+                    '~' => Some('\u{a0}'),
+                    '_' => Some('-'),
+                    // an optional hyphen
+                    '-' => None,
+                    other => Some(other),
+                };
+                let Some(c) = text else { continue };
+                if stand_ins > 0 {
+                    stand_ins -= 1;
+                } else if !skip {
+                    out.push(c);
                 }
             }
-            '\r' | '\n' => {
-                if !groups.last().is_some_and(|g| g.skip) {
-                    out.push('\n');
-                }
-            }
-            _c if skip_chars > 0 => {
-                skip_chars -= 1;
-            }
+            _ if stand_ins > 0 => stand_ins -= 1,
             c => {
-                if !groups.last().is_some_and(|g| g.skip) {
+                if !skip {
                     out.push(c);
                 }
             }
@@ -2012,6 +2057,11 @@ pub fn import(
     let outer = model.begin_group(name.to_string());
     let mut bounds = Bounds::default();
     let mut page_names = Vec::new();
+    let mut look = Lookup::with_faces();
+    let mut pictures = HashMap::new();
+    let mut unsupported = BTreeMap::new();
+    // after the sheets the model already has
+    let first_order = model.sheets.values().map(|s| s.order).max().map_or(0, |o| o.saturating_add(1));
     let mut layers_used = 0usize;
     let gap = 0.05;
     for (layout_index, ((document_index, page_def), page_root)) in
@@ -2031,7 +2081,7 @@ pub fn import(
             &page_def.name,
             document.width,
             document.height,
-            layout_index as i32,
+            first_order.saturating_add(layout_index as i32),
         )?;
         let mut page_texts: Vec<crate::drafting::Text> = Vec::new();
         let auto_text = auto_text_values(&document, *document_index, name);
@@ -2078,6 +2128,9 @@ pub fn import(
                     bounds: std::mem::take(&mut bounds),
                     images: &mut image_bytes,
                     auto_text: &auto_text,
+                    look: &mut look,
+                    pictures: &mut pictures,
+                    unsupported: &mut unsupported,
                     sheet: Some(sheet_id),
                     texts: std::mem::take(&mut page_texts),
                 };
@@ -2111,6 +2164,10 @@ pub fn import(
     }
     model.active_group = previous_group;
     if stats.edges == 0 && stats.faces == 0 && stats.labels == 0 {
+        if !unsupported.is_empty() {
+            let what: Vec<String> = unsupported.iter().map(|(k, n)| format!("{n} {k}")).collect();
+            bail!("that LayOut file has nothing SketchCraft can bring in yet: its pages hold only {}. SketchUp model views in LayOut are not read; open the .skp itself instead", what.join(", "));
+        }
         bail!("that LayOut file has no editable page content");
     }
     let focus = bounds.span().unwrap_or([at, at]);
@@ -2126,6 +2183,7 @@ pub fn import(
         images: stats.images,
         fills: stats.fills,
         skipped: stats.skipped,
+        unsupported,
         units: "mm".into(),
         focus,
     })
@@ -2171,7 +2229,8 @@ fn new_page_sheet(
             title_block: None,
             fields: std::collections::BTreeMap::new(),
             issued: Vec::new(),
-            extra: crate::drafting::Extra::new(),
+            // the page brings its own border and title block
+            extra: [(crate::drafting::PLAIN_SHEET.to_string(), serde_json::Value::Bool(true))].into_iter().collect(),
         },
     );
     Ok(sheet_id)
@@ -2222,7 +2281,8 @@ fn add_page_viewport(
                 label: String::new(),
                 made_by: String::new(),
                 home: None,
-                extra: crate::drafting::Extra::new(),
+                // the page's fills and pictures are drawn too, not only its lines
+                extra: [(crate::drafting::PAGE_ART.to_string(), serde_json::Value::Bool(true))].into_iter().collect(),
             }),
         )),
     );

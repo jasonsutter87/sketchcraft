@@ -450,7 +450,9 @@ pub(super) fn view(cv: &mut Cv, m: &Model, bm: &Model, v: &ViewportSpec, pens: &
     let rect = [v.x, v.y, v.w, v.h];
     let hv = View { m, proj: proj.clone(), rect, clip: sec.or_else(|| clip_of(v)), beyond: v.beyond, pens, inject_panic: false, cover: true };
     let lines = hv.lines()?;
+    let art = if v.page_art && !pens.blueprint { page_art(m, &proj, rect) } else { Vec::new() };
     cv.clipped(v.x * PT, y(v.y + v.h), v.w * PT, v.h * PT, |cv| {
+        cv.out.extend(art);
         cv.out.extend(lines);
         // a section: what the plane cuts through, filled solid over the picture
         if let Some((origin, look)) = sec {
@@ -493,6 +495,82 @@ pub(super) fn view(cv: &mut Cv, m: &Model, bm: &Model, v: &ViewportSpec, pens: &
         }
     });
     Ok((label, Some(d)))
+}
+
+/// Pixels per paper millimetre a page's picture is drawn at, and the most along a side.
+const ART_PX_PER_MM: f64 = 12.0;
+const ART_MAX_PX: f64 = 4000.0;
+
+/// The fills and pictures of a flat page (`drafting::PAGE_ART`), in the order they were made: a later one covers an
+/// earlier one, as on the page they came from. Flat colour, no light or shadow.
+fn page_art(m: &Model, proj: &Proj, rect: [f64; 4]) -> Vec<Prim> {
+    let mut faces = m.world_faces();
+    faces.sort_by_key(|f| f.face);
+    let mut decoded: std::collections::HashMap<String, Option<std::sync::Arc<image::RgbImage>>> = Default::default();
+    let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let mut out = Vec::new();
+    for f in &faces {
+        crate::deadline::poll();
+        let rings: Vec<Vec<[f64; 2]>> = std::iter::once(&f.outer).chain(&f.holes).map(|r| r.iter().map(|p| proj.xy(*p)).collect()).collect();
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for p in rings.iter().flatten() {
+            for a in 0..2 {
+                lo[a] = lo[a].min(p[a]);
+                hi[a] = hi[a].max(p[a]);
+            }
+        }
+        if rings[0].len() < 3 || hi[0] <= rect[0] || hi[1] <= rect[1] || lo[0] >= rect[0] + rect[2] || lo[1] >= rect[1] + rect[3] {
+            continue;
+        }
+        let Some(mat) = f.material.as_ref().and_then(|n| m.materials.get(n)) else { continue };
+        let picture = crate::texmap::of_face(m, f).and_then(|(name, t)| {
+            decoded.entry(name.to_string()).or_insert_with(|| crate::texmap::decode_capped(&t.data).ok().map(std::sync::Arc::new)).clone()
+        });
+        let corners = f.uv.as_ref().map(|(o, _)| o).filter(|o| o.len() == rings[0].len());
+        let prim = match (picture, corners) {
+            (Some(img), Some(uv)) => Prim::Image(ImagePrim { rgb: placed_picture(&img, &rings[0], uv, lo, hi), rect: [lo[0], lo[1], hi[0] - lo[0], hi[1] - lo[1]] }),
+            _ => {
+                let mut segs = Vec::new();
+                for r in rings.iter().filter(|r| r.len() >= 3) {
+                    segs.extend(r.iter().enumerate().map(|(i, p)| if i == 0 { Seg::M(*p) } else { Seg::L(*p) }));
+                    segs.push(Seg::Z);
+                }
+                Prim::Path(PathPrim { segs, pen: None, fill: Some(Fill { rgb: mat.color.map(byte), even_odd: true }), prov: None })
+            }
+        };
+        out.push(if mat.opacity < 1.0 { Prim::Group(Group { clip: None, alt: None, opacity: mat.opacity.max(0.0) as f64, children: std::sync::Arc::new(vec![prim]) }) } else { prim });
+    }
+    out
+}
+
+/// A picture as it lies on the page, filling the box `lo`..`hi` around `ring`. One that stands straight is used as it
+/// is (made smaller when it has more pixels than the page can show); a turned one is drawn into its box, with white
+/// where the box reaches past it.
+fn placed_picture(img: &std::sync::Arc<image::RgbImage>, ring: &[[f64; 2]], uv: &[[f32; 2]], lo: [f64; 2], hi: [f64; 2]) -> std::sync::Arc<image::RgbImage> {
+    let size = [hi[0] - lo[0], hi[1] - lo[1]];
+    let most = [0, 1].map(|a| (size[a] * ART_PX_PER_MM).ceil().clamp(1.0, ART_MAX_PX) as u32);
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
+    let straight = ring.len() == 4
+        && ring.iter().zip(uv).all(|(p, t)| near((p[0] - lo[0]) / size[0], t[0] as f64) && near((hi[1] - p[1]) / size[1], t[1] as f64));
+    if straight {
+        if img.width() <= most[0] && img.height() <= most[1] {
+            return img.clone();
+        }
+        return std::sync::Arc::new(image::imageops::thumbnail(&**img, img.width().min(most[0]), img.height().min(most[1])));
+    }
+    // the picture's corners fix a flat map from the page to the picture
+    let (a, b, c) = (ring[0], ring[1], ring[2]);
+    let (e1, e2) = ([b[0] - a[0], b[1] - a[1]], [c[0] - a[0], c[1] - a[1]]);
+    let det = e1[0] * e2[1] - e1[1] * e2[0];
+    std::sync::Arc::new(image::RgbImage::from_fn(most[0], most[1], |x, y| {
+        let q = [lo[0] + (x as f64 + 0.5) / most[0] as f64 * size[0] - a[0], lo[1] + (y as f64 + 0.5) / most[1] as f64 * size[1] - a[1]];
+        let (s, t) = ((q[0] * e2[1] - q[1] * e2[0]) / det, (e1[0] * q[1] - e1[1] * q[0]) / det);
+        let at = [0, 1].map(|i| uv[0][i] as f64 + s * (uv[1][i] - uv[0][i]) as f64 + t * (uv[2][i] - uv[0][i]) as f64);
+        if !at.iter().all(|v| (0.0..=1.0).contains(v)) {
+            return image::Rgb([255; 3]);
+        }
+        image::Rgb(crate::texmap::sample(img, at.map(|v| v.min(1.0 - 1e-9))).map(|c| (c * 255.0).round() as u8))
+    }))
 }
 
 /// Paper millimeters per model meter for a view written on its own: the file is in model millimeters.
