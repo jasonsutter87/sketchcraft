@@ -15,9 +15,9 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
 
-/// SketchCraft's app on GitHub (an "OAuth app" with device flow on). It is public, not a secret. Empty: there is none
-/// yet, and the app doesn't offer to submit.
-pub const CLIENT_ID: &str = "";
+/// SketchCraft's app on GitHub (an "OAuth app" with device flow on). It is public, not a secret. Empty: the app doesn't
+/// offer to submit.
+pub const CLIENT_ID: &str = "Ov23liDaQ49jICNynGvY";
 const OWNER: &str = "jasonsutter87";
 const REPO: &str = "sketchcraft";
 /// Where pull requests go.

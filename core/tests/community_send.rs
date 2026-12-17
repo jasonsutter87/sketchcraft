@@ -209,3 +209,16 @@ fn a_key_taken_back_on_github_signs_out() {
     assert_eq!(hub.send(&submission()), Err(SIGNED_OUT.into()));
     assert_eq!(hub.login(), None);
 }
+
+/// The real GitHub, over the network: `SKETCHCRAFT_TRY_GITHUB=1` asks for a code and looks once whether it was typed.
+#[test]
+fn github_knows_the_app() {
+    if std::env::var_os("SKETCHCRAFT_TRY_GITHUB").is_none() {
+        return;
+    }
+    let hub = Hub::default();
+    let c = hub.begin().unwrap();
+    assert!(c.code.len() == 9 && c.every >= 5, "{c:?}");
+    std::thread::sleep(Duration::from_secs(c.every + 1));
+    assert_eq!(hub.check(), Ok(SignIn::Waiting(0)));
+}

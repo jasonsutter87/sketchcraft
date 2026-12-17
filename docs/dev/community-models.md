@@ -23,9 +23,10 @@ Limits: 20,000 faces, 4 MB, 1 mm to 200 m.
 
 ## How it is sent
 
-Desktop only (a browser page can't reach GitHub's sign-in, and phones have no curl). The menu item is hidden until
-`CLIENT_ID` in `community_send.rs` is filled in. It names SketchCraft's OAuth app on GitHub, with **Enable Device Flow** on;
-it is public, and no client secret is made or needed.
+Desktop only (a browser page can't reach GitHub's sign-in, and phones have no curl). `CLIENT_ID` in `community_send.rs`
+names SketchCraft's OAuth app on GitHub (owned by jasonsutter87, **Enable Device Flow** on). It is public, and no client
+secret is made or needed. Without one the menu item is hidden. `SKETCHCRAFT_TRY_GITHUB=1 cargo test -p sketchcraft-core
+--test community_send` checks that the real GitHub still knows it.
 
 1. **Sign in.** The person types a short code on github.com/login/device. GitHub gives a key with `public_repo`, which can
    write to all their public repositories: GitHub has nothing narrower that can open a pull request from a fork. So the key
