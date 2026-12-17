@@ -30,14 +30,6 @@ export async function runCommands(commands, { thumbnail = false, view = false } 
   return inSession((session) => session.run(commands), { thumbnail, view });
 }
 
-/** The same for a model's saved text (a shared model, #298): opened as the model, then looked at as a recipe's is. */
-export async function openText(text, { thumbnail = false, view = false } = {}) {
-  return inSession(async (session) => {
-    const r = await session.e.exec({ cmd: "open", data: text }, "ui");
-    return r.ok === true ? { ok: true, replies: [r] } : { ok: false, error: r.error ?? "it didn't open" };
-  }, { thumbnail, view });
-}
-
 async function inSession(make, { thumbnail, view }) {
   if (!process.env.MINIMODEL_WASM) throw new Error("set MINIMODEL_WASM to the path of sketchcraft_web.wasm (see warehouse/README.md)");
   const session = await new WasmSession().init();

@@ -54,9 +54,12 @@ Doors and windows are wall-ready units: centred on x = 0 and y = 0 (the wall's t
 Models people share with **File › Share a model** (#298) arrive as pull requests that add one folder,
 `community/<id>/` with `model.sketchcraft` and `submission.json` (title, description, the builder's name, CC0 consent and
 the file's SHA-256). The pull request's check (`tools/community/check-pr.mjs`) opens the file and draws it, and a person
-looks before merging. The build then reads each folder again (`lib/community.mjs`: plain names, no links or other files,
-the file matching its fingerprint, CC0) and lists the file exactly as shared under **Community › Shared by builders**,
-with `by` on the model so the app shows who made it. They are never rebuilt or changed.
+looks before merging. They are not part of this build: on every merge into develop, `.github/workflows/community-feed.yml`
+runs `tools/community/feed.mjs`, which reads each folder again (`lib/community.mjs`: plain names, no links or other files,
+the file matching its fingerprint, CC0), draws it and publishes a small index of its own (**Community › Shared by
+builders**, with `by` on each model) to the repository's `community-feed` branch. The app (core/src/warehouse.rs) and the
+website's Warehouse page read that feed live, so a merged model shows within minutes, without a site build. Shared files
+are never rebuilt or changed.
 
 ## What a recipe is
 
