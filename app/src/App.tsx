@@ -40,7 +40,7 @@ import { ScratchpadPanel } from "./scratchpad/panel";
 import { ScriptsDock, ScriptValues } from "./scripts/dock";
 import { clampHeight } from "./scripts/list";
 import { useScriptRunner } from "./scripts/runner";
-import { setDockOpen, useScripts } from "./scripts/store";
+import { scriptsState, setDockOpen, useScripts } from "./scripts/store";
 import { clampWidth, pad, padNeedsSaving, padSaved, setPadOpen, usePadUi, writePadToModel } from "./scratchpad/store";
 import { enterRoom, leaveRoom, useRoom } from "./group/store";
 import type { RemoteView } from "./viewport/presence";
@@ -363,7 +363,7 @@ function ModelingApp() {
   /** Window > Display settings: Style, Paint and the Document counts, which were the right panel's (#412) */
   const [showDisplay, setShowDisplay] = useState(false);
   /** the right panel's tab in Model and Animate */
-  const [cbTab, setCbTab] = useState<PanelTab>("channels");
+  const [cbTab, setCbTab] = useState<PanelTab>(() => (scriptsState().open ? "script" : "channels"));
   const [showLearn, setShowLearn] = useState(false);
   /** the welcome screen: at launch (unless turned off), and from Help › Welcome… */
   const [showWelcome, setShowWelcome] = useState(() => welcomeAtStart());

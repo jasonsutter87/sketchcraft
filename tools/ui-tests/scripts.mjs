@@ -167,6 +167,7 @@ try {
   await page.reload();
   await ready();
   check(await until(() => $('scripts-dock').isVisible(), 10_000), 'it is open after a reload');
+  check(await until(() => $('script-values').isVisible(), 5000), 'with the values showing');
   check((await page.locator('.sd-item').count()) === names, 'with every script', `${names}`);
   await $('scripts-close').click();
   check((await until(async () => !(await $('scripts-dock').count()) && Math.abs((await view()) - full) < 3, 5000)), 'closing it gives the model its room back', `${await view()} of ${full}`);
