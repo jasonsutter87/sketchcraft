@@ -1,0 +1,56 @@
+{
+ "version": 1,
+ "license": "CC0-1.0",
+ "categories": [
+  {
+   "id": "community",
+   "name": "Community",
+   "packs": [
+    {
+     "id": "shared-by-builders",
+     "name": "Shared by builders",
+     "models": [
+      {
+       "id": "table-die-7dd14a55",
+       "name": "Table die",
+       "description": "A standard 16 mm table die with rounded edges and 21 sunken black pips, laid out so opposite sides add to 7. A single solid group, ready to drop into a game table or a board-game scene.",
+       "by": "Jason Sutter",
+       "tags": [
+        "community"
+       ],
+       "variants": [
+        {
+         "variant": "default",
+         "size": [
+          0.016,
+          0.016,
+          0.016
+         ],
+         "faces": 891,
+         "model": {
+          "file": "table-die-7dd14a55.sketchcraft",
+          "path": "community/shared-by-builders/table-die-7dd14a55.sketchcraft",
+          "bytes": 283895,
+          "sha256": "7dd14a5537426fb512aa7b3ecde7cf1218b5762942973d42fb47e669d20285fe"
+         },
+         "thumbnail": {
+          "file": "table-die-7dd14a55.png",
+          "path": "community/shared-by-builders/table-die-7dd14a55.png",
+          "bytes": 103501,
+          "sha256": "212b15d1637e44c1fea14b347faa89b2c69f7d421c8b28920a838245d209949c"
+         },
+         "view": {
+          "file": "table-die-7dd14a55.view.json",
+          "path": "community/shared-by-builders/table-die-7dd14a55.view.json",
+          "bytes": 342098,
+          "sha256": "494d3651af4f2c3175919fd1b1a746196b09031e49747b55a07e01edec12a0c3"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
