@@ -2371,7 +2371,33 @@ impl Model {
         // the overlap's corners are the faces' own corners: a boolean on decimal sizes puts them a hair off, and a
         // region a hair short of a corner leaves a sliver of wall along it
         let snap_to: Vec<DVec3> = std::iter::once(&t).chain(hits.iter().filter_map(|(id, _)| self.faces.get(id))).flat_map(|f| f.loops().flatten().map(|v| self.p(*v)).collect::<Vec<_>>()).collect();
-        let snap = |p: DVec3| snap_to.iter().copied().filter(|q| q.distance(p) < WELD).min_by(|a, b| a.distance(p).total_cmp(&b.distance(p))).unwrap_or(p);
+        // snap each result corner to the nearest original corner within WELD. Bucket the corners into WELD-sized cells
+        // so this is a 27-cell look, not a scan of every corner for every corner (which was O(corners^2))
+        let scell = |p: DVec3| ((p.x / WELD).floor() as i64, (p.y / WELD).floor() as i64, (p.z / WELD).floor() as i64);
+        let mut sgrid: HashMap<(i64, i64, i64), Vec<DVec3>> = HashMap::new();
+        for &q in &snap_to {
+            sgrid.entry(scell(q)).or_default().push(q);
+        }
+        let snap = |p: DVec3| {
+            let c = scell(p);
+            let (mut best, mut bd) = (p, WELD);
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for dz in -1..=1 {
+                        if let Some(v) = sgrid.get(&(c.0 + dx, c.1 + dy, c.2 + dz)) {
+                            for &q in v {
+                                let d = q.distance(p);
+                                if d < bd {
+                                    bd = d;
+                                    best = q;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            best
+        };
         let to3 = |mp: &MultiPolygon<f64>| -> Vec<(Vec<DVec3>, Vec<Vec<DVec3>>)> {
             let back = |ls: &LineString<f64>| -> Vec<DVec3> {
                 let mut pts: Vec<DVec3> = ls.coords().map(|c| snap(u * c.x + v * c.y + n * depth)).collect();
