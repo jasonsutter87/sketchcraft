@@ -522,7 +522,7 @@ impl Material {
 }
 
 /// The most crossings between outlines that are cut apart under a time limit (about a second's work).
-const MAX_CROSSINGS: usize = 4_000;
+pub(crate) const MAX_CROSSINGS: usize = 4_000;
 /// The same for the person's own command, which has no time limit: far past anything drawn by hand, well short of
 /// what takes a boolean gigabytes (outlines from a file or a plugin can cross each other a million times).
 const MAX_CROSSINGS_UNTIMED: usize = 50_000;
@@ -1512,18 +1512,28 @@ impl Model {
     /// them up, which can't be interrupted, could outlast it.
     fn check_crossings<'a>(&self, lines: impl IntoIterator<Item = &'a geo::LineString<f64>>) -> Result<()> {
         let most = if self.effective_deadline().is_none() { MAX_CROSSINGS_UNTIMED } else { MAX_CROSSINGS };
+        if crosses_too_often(lines, most, &mut |i| if i % 256 == 0 { self.check_deadline() } else { Ok(()) })? {
+            bail!("these outlines cross each other too many times to cut them apart in time: use simpler ones");
+        }
+        Ok(())
+    }
+}
+
+/// Do the outlines in `lines` cross each other (or themselves) more than `most` times, or touch far more often than they
+/// have sides? Then cutting them up with a boolean, which can't be interrupted, could take minutes. `tick` is called with
+/// each side's number (to keep a time limit). Outlines of fewer than 200 sides in all are never too much.
+pub(crate) fn crosses_too_often<'a>(lines: impl IntoIterator<Item = &'a geo::LineString<f64>>, most: usize, tick: &mut dyn FnMut(usize) -> Result<()>) -> Result<bool> {
+    {
         // [least x, most x, least y, most y] and the ends, by least x
         let mut segs: Vec<([f64; 4], geo::Line<f64>)> = lines.into_iter().flat_map(|l| l.lines()).map(|l| ([l.start.x.min(l.end.x), l.start.x.max(l.end.x), l.start.y.min(l.end.y), l.start.y.max(l.end.y)], l)).collect();
         if segs.len() < 200 {
-            return Ok(());
+            return Ok(false);
         }
         segs.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
         let turn = |l: &geo::Line<f64>, p: geo::Coord<f64>| (l.end.x - l.start.x) * (p.y - l.start.y) - (l.end.y - l.start.y) * (p.x - l.start.x);
         let (mut crossings, mut touches) = (0, 0);
         for (i, (a, la)) in segs.iter().enumerate() {
-            if i % 256 == 0 {
-                self.check_deadline()?;
-            }
+            tick(i)?;
             for (b, lb) in segs[i + 1..].iter().take_while(|(b, _)| b[0] <= a[1]) {
                 if b[2] > a[3] || a[2] > b[3] {
                     continue;
@@ -1537,14 +1547,16 @@ impl Model {
                         touches += 1;
                     }
                     if crossings > most || touches > segs.len().max(most) * 4 {
-                        bail!("these outlines cross each other too many times to cut them apart in time: use simpler ones");
+                        return Ok(true);
                     }
                 }
             }
         }
-        Ok(())
+        Ok(false)
     }
+}
 
+impl Model {
     /// The new loop `lp` crosses faces of the group `coplanar` (same plane, not one inside the other: those are
     /// holes and cuts, above): every face is split along the other's outline, as SketchUp's sticky geometry does, so
     /// no two faces overlap. Each crossed face loses the overlap, which becomes a face of its own, and the part of

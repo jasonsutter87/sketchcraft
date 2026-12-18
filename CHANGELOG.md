@@ -68,6 +68,9 @@ The RenderCraft version: RenderCraft in one click, Scripts, Share a model, and S
   - See-through: a model with many look-alike material names no longer makes the slider slow.
   - Drawing over faces that overlap each other (which a file can hold) is refused when they cross too often to cut apart, instead
     of using up the computer's memory.
+  - Section cuts: parts of one tag that cross each other very often no longer freeze the app when a cut priority is set;
+    they are drawn unmerged instead.
+  - Community feed: a stray or broken submission is left out and the last good feed stays up.
   - Scripts: one that came with an object never runs before you press Run, whatever it calls itself; Stop ends a Ruby
     script at once, and a script that floods the window with messages is stopped.
   - Share a model: every name that will be public is listed before you agree, lines nobody can see stay behind, and a file that
