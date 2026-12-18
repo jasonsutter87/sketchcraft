@@ -93,6 +93,11 @@ describe("what it leaves out", () => {
       ["copy /Users/pat/Smith House.skp to /Users/pat/ClientJones/notes", "copy ‹file.skp› to ‹file›"],
       ["/Users/pat/a.ts then /Users/pat/Secret Client/b", "‹file.ts› then ‹file›"],
       ["token gho_abcdefghijklmnop1234", "token ‹key›"], // made up for this test: mycelium:allow-key
+      ["server said: Authorization: Bearer abc123.def456-XYZ", "server said: Authorization: Bearer ‹key›"],
+      ["bad token eyJhbGciOi.eyJzdWIiOiJ.Qssw5c-x7p", "bad token ‹jwt›"],
+      ["key sk-ABCDEFGHIJKLMNOP01 rejected", "key ‹key› rejected"],
+      ["user AKIAIOSFODNN7EXAMPLE blocked", "user ‹key› blocked"],
+      ["GET https://api.example.com/v1?api_key=SEKRET123&page=2 failed", "GET https://api.example.com/v1?api_key=‹key›&page=2 failed"],
     ])
       expect(clean(raw)).toBe(want);
     expect(clean("    at run (http://127.0.0.1:8098/@fs/Users/pat/app/src/x.ts:3:4)")).not.toContain("pat");
