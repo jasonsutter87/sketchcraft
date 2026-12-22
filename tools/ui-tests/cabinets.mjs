@@ -43,6 +43,14 @@ const until = async (fn, ms = 20000) => {
   }
   return false;
 };
+// parts() asks the engine, which answers before the window has the new scene. A click needs the boards in the view:
+// wait until it holds as many triangles as the engine's scene, and has had a frame to draw them.
+const shown = async () => {
+  const want = (await pageScene(p)).triFace.length;
+  const ok = await until(() => p.evaluate((n) => window.__sketchcraftRender.current.tris === n, want));
+  await p.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  return ok;
+};
 const parts = async () => (await X({ cmd: 'parts' })).parts ?? [];
 const shot = async (name) => process.env.SHOT_DIR && (fs.mkdirSync(process.env.SHOT_DIR, { recursive: true }), p.screenshot({ path: path.join(process.env.SHOT_DIR, name) }));
 const reload = async () => {
@@ -121,9 +129,11 @@ try {
   await p.keyboard.press('ControlOrMeta+z');
   await until(async () => (await parts()).length === 0);
   check((await parts()).length === 0, 'Undo once: no boards left');
+  check(await shown(), 'and the view is empty too');
   await p.keyboard.press('ControlOrMeta+Shift+z');
   await until(async () => (await parts()).length === 84);
   check((await parts()).length === 84, 'and Redo brings all 84 back');
+  check(await shown(), 'in the view too');
 
   console.log('\n## edit a cabinet');
   // the first base cabinet: click its door
