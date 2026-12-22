@@ -3473,6 +3473,8 @@ export default function Viewport(props: Props) {
     fitSoon: () => void (st.current.fitNext = true),
     /** the box round what `sel` picks (world metres), or null when it has no geometry: the Model panel's Transform */
     selectionBox: (sel: Sel) => {
+      // asked while the first scene is being drawn: this window doesn't have it yet
+      if (!live.current.scene) return null;
       const pos = trianglesOf(ownersOf(sel));
       // picked edges count by their ends (a line, a ring of edges: no faces of their own)
       if (sel.edges.length) {
