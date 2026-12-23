@@ -87,6 +87,31 @@ function rodFaces(p, q, r, sides = 6) {
   return outward(faces);
 }
 
+/** Sutherland-Hodgman: a polygon cut to the rectangle [p0, p1] x [j0, j1] */
+function clipRect(poly, p0, p1, j0, j1) {
+  const edges = [[(q) => q[0] >= p0, (a, b) => [p0, a[1] + ((b[1] - a[1]) * (p0 - a[0])) / (b[0] - a[0])]],
+    [(q) => q[0] <= p1, (a, b) => [p1, a[1] + ((b[1] - a[1]) * (p1 - a[0])) / (b[0] - a[0])]],
+    [(q) => q[1] >= j0, (a, b) => [a[0] + ((b[0] - a[0]) * (j0 - a[1])) / (b[1] - a[1]), j0]],
+    [(q) => q[1] <= j1, (a, b) => [a[0] + ((b[0] - a[0]) * (j1 - a[1])) / (b[1] - a[1]), j1]]];
+  let out = poly;
+  for (const [inside, cut] of edges) {
+    const input = out;
+    out = [];
+    for (let i = 0; i < input.length; i++) {
+      const [cur, prev] = [input[i], input[(i + input.length - 1) % input.length]];
+      if (inside(cur)) {
+        if (!inside(prev)) out.push(cut(prev, cur));
+        out.push(cur);
+      } else if (inside(prev)) out.push(cut(prev, cur));
+    }
+    if (!out.length) return [];
+  }
+  return out;
+}
+
+/** the area of a polygon of [x, y] points */
+const polyArea = (p) => Math.abs(p.reduce((t, a, i) => t + a[0] * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * a[1], 0)) / 2;
+
 const bboxMin = (faces) => faces.reduce((m, f) => f.reduce((n, p) => [Math.min(n[0], p[0]), Math.min(n[1], p[1]), Math.min(n[2], p[2])], m), [Infinity, Infinity, Infinity]);
 
 /** a point in the model's frame from the thing's own: turned `angle` degrees about blue, then moved to `at` */
@@ -98,8 +123,10 @@ const framer = (at, angle) => {
 };
 
 /**
- * The builder. A part is { cat, name, mat, key, faces } (faces in the thing's own frame). Parts with the same `key` three
- * or more times become one component placed that many times; the rest are groups. Everything is gathered by `cat` and
+ * The builder. A part is { cat, name, mat, key, faces, t } (faces in the part's own frame; `t` is { at, rot }, where the
+ * part's frame sits in the thing's: moved to `at`, turned `rot` degrees about blue; left out, the same frame). Parts with
+ * the same `key` three or more times become one component placed that many times (so the same key must mean the same
+ * faces); the rest are groups. Everything is gathered by `cat` and
  * wrapped in a group per category inside one group with the thing's name.
  */
 function toolkit(ctx, materials, frame) {
@@ -130,9 +157,21 @@ function toolkit(ctx, materials, frame) {
   const keep = (cat, ids) => cats.set(cat, [...(cats.get(cat) || []), ...ids]);
   const paints = new Map(); // material -> ids
 
+  /** a part's own frame to the model's */
+  const worldOf = (p) => {
+    if (!p.t) return frame;
+    const own = framer(p.t.at, p.t.rot || 0);
+    const f = (q) => frame(own(q));
+    f.angle = frame.angle + (p.t.rot || 0);
+    return f;
+  };
+
   async function emit(parts) {
     const byKey = new Map();
-    for (const p of parts) byKey.set(p.key, [...(byKey.get(p.key) || []), p]);
+    parts.forEach((p, i) => {
+      const key = p.key || `unique ${i}`;
+      byKey.set(key, [...(byKey.get(key) || []), p]);
+    });
     for (const list of byKey.values()) {
       const first = list[0];
       const mat = material(first.mat);
@@ -144,14 +183,18 @@ function toolkit(ctx, materials, frame) {
         fire({ cmd: "end_group" });
         fire({ cmd: "paint", ids: [g.group], material: mat });
         const c = await run({ cmd: "make_component", ids: [g.group], name: first.name });
-        const spots = list.map((p) => ({ at: frame(bboxMin(p.faces)), rotate: frame.angle }));
+        const spots = list.map((p) => {
+          const w = worldOf(p);
+          return { at: w(bboxMin(p.faces)), rotate: w.angle };
+        });
         const placed = await run({ cmd: "place_many", component: c.component, spots });
         fire({ cmd: "delete", ids: [c.instance] });
         list.forEach((p, i) => keep(p.cat, [placed.instances[i]]));
       } else {
         for (const p of list) {
           const g = await run({ cmd: "begin_group", name: p.name });
-          fire({ cmd: "polygons", exact: true, items: p.faces.map((f) => f.map(frame)) });
+          const w = worldOf(p);
+          fire({ cmd: "polygons", exact: true, items: p.faces.map((f) => f.map(w)) });
           fire({ cmd: "end_group" });
           paints.set(mat, [...(paints.get(mat) || []), g.group]);
           keep(p.cat, [g.group]);
@@ -271,30 +314,6 @@ function rectOf(points) {
   const poly = pts.reduce((t, p, i) => t + (p[0] * pts[(i + 1) % pts.length][1] - pts[(i + 1) % pts.length][0] * p[1]), 0) / 2;
   return { x0: x0 * c - y0 * s, y0: x0 * s + y0 * c, angle: ((phi / RAD) % 360 + 360) % 360, length: L, width: W, fill: Math.abs(poly) / (L * W) };
 }
-
-/** Sutherland-Hodgman: a polygon cut to the rectangle [p0, p1] x [j0, j1] */
-function clipRect(poly, p0, p1, j0, j1) {
-  const edges = [[(q) => q[0] >= p0, (a, b) => [p0, a[1] + ((b[1] - a[1]) * (p0 - a[0])) / (b[0] - a[0])]],
-    [(q) => q[0] <= p1, (a, b) => [p1, a[1] + ((b[1] - a[1]) * (p1 - a[0])) / (b[0] - a[0])]],
-    [(q) => q[1] >= j0, (a, b) => [a[0] + ((b[0] - a[0]) * (j0 - a[1])) / (b[1] - a[1]), j0]],
-    [(q) => q[1] <= j1, (a, b) => [a[0] + ((b[0] - a[0]) * (j1 - a[1])) / (b[1] - a[1]), j1]]];
-  let out = poly;
-  for (const [inside, cut] of edges) {
-    const input = out;
-    out = [];
-    for (let i = 0; i < input.length; i++) {
-      const [cur, prev] = [input[i], input[(i + input.length - 1) % input.length]];
-      if (inside(cur)) {
-        if (!inside(prev)) out.push(cut(prev, cur));
-        out.push(cur);
-      } else if (inside(prev)) out.push(cut(prev, cur));
-    }
-    if (!out.length) return [];
-  }
-  return out;
-}
-
-const polyArea = (p) => Math.abs(p.reduce((t, a, i) => t + a[0] * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * a[1], 0)) / 2;
 
 /**
  * Plan a deck in its own frame: x along its length from 0, y across from 0, z up from the ground. Returns the parts

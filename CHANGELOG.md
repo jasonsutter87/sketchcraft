@@ -11,6 +11,9 @@ What changed in each SketchCraft release, newest first. The format follows
   direction, an optional picture-frame border), joists, a beam, posts and footings, stairs and a railing with balusters or
   cable, at the height above the ground you choose. Every part is named for what it is and its lumber size, so Quantities and
   Cut list count them. The framing is a drawing aid: check your local building code.
+- **Fences and gates, a plugin you can download.** Pick edges for the path (or type a length) and choose picket, privacy,
+  horizontal slat, post and rail, wrought iron or mesh. Posts stand at corners and equal spacing, the fence follows sloping ground
+  (raked or stepped), and a single or double gate goes where you say, with heavier posts, a braced frame, hinges and a latch.
 - **Drop a SketchUp file on the window.** A `.skp` dragged in from your files is imported into the model you have open.
   On a Mac, SketchCraft is also listed under **Open With** for `.skp` files; SketchUp stays the default if you have it.
   Thanks to Fenrir.
