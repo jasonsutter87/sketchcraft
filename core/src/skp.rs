@@ -1077,6 +1077,94 @@ fn section_from_plane(plane: [f64; 4], at: DVec3) -> (DVec3, DVec3) {
     (at + origin * INCH, n)
 }
 
+/// The same plane once its component is placed by `t` (metres). The normal goes by the inverse transpose, so a stretched,
+/// skewed or mirrored placement keeps the plane and the side it cuts. None when the placement flattens it.
+fn placed_section(plane: [f64; 4], t: DMat4) -> Option<(DVec3, DVec3)> {
+    let (origin, normal) = section_from_plane(plane, DVec3::ZERO);
+    let n = (glam::DMat3::from_mat4(t).inverse().transpose() * normal).normalize_or_zero();
+    let origin = t.transform_point3(origin);
+    (n.length() > 0.5 && n.is_finite() && origin.is_finite()).then_some((origin, n))
+}
+
+/// The most section planes an import brings in from inside groups and components (one in a component placed a thousand
+/// times is a thousand planes), and the most placements it looks through for them.
+const MAX_NESTED_SECTIONS: usize = 200;
+const MAX_SECTION_VISITS: usize = 200_000;
+
+/// The section planes inside the file's groups and components, one for each place SketchUp shows them (#831). Planes that
+/// coincide, with each other or with one of the model's own, are one: SketchCraft's cut the whole model, so a second would
+/// do nothing (the house of #803 has each of its ten twice, in the model and in a group).
+struct NestedSections<'f> {
+    file: &'f SkpFile,
+    /// the definitions with a section plane somewhere inside, each with the placements in it that hold one: nothing else
+    /// needs a look
+    holding: HashMap<u32, Vec<&'f (u32, DMat4)>>,
+    /// the model's own planes (the first `MAX_NESTED_SECTIONS`): a point and the normal
+    own: Vec<(DVec3, DVec3)>,
+    /// (what it was in, a point on it, its normal)
+    found: Vec<(String, DVec3, DVec3)>,
+    left_out: usize,
+    visits: usize,
+    /// the definitions being walked, outermost first: a loop in a damaged file ends there
+    path: Vec<u32>,
+}
+
+impl<'f> NestedSections<'f> {
+    fn new(file: &'f SkpFile) -> Self {
+        let mut placed_in: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (key, (_, e)) in &file.definitions {
+            for child in e.instances.iter().map(|(c, _)| *c).collect::<HashSet<u32>>() {
+                placed_in.entry(child).or_default().push(*key);
+            }
+        }
+        let mut next: Vec<u32> = file.definitions.iter().filter(|(_, (_, e))| !e.sections.is_empty()).map(|(k, _)| *k).collect();
+        let mut holding: HashSet<u32> = next.iter().copied().collect();
+        while let Some(k) = next.pop() {
+            for &p in placed_in.get(&k).into_iter().flatten() {
+                if holding.insert(p) {
+                    next.push(p);
+                }
+            }
+        }
+        let kids = |k: &u32| file.definitions.get(k).map_or(Vec::new(), |(_, e)| e.instances.iter().filter(|(c, _)| holding.contains(c)).collect());
+        let holding = holding.iter().map(|k| (*k, kids(k))).collect();
+        NestedSections { file, holding, own: Vec::new(), found: Vec::new(), left_out: 0, visits: 0, path: Vec::new() }
+    }
+
+    /// The planes in one placement of `key` at `t` (metres), and in the placements inside it.
+    fn walk(&mut self, key: u32, t: DMat4) {
+        if !self.holding.contains_key(&key) || self.visits >= MAX_SECTION_VISITS || self.path.len() >= MAX_NESTING || self.path.contains(&key) {
+            return;
+        }
+        crate::deadline::poll();
+        self.visits += 1;
+        let file = self.file;
+        let Some((label, ents)) = file.definitions.get(&key) else { return };
+        for (origin, normal) in ents.sections.iter().filter_map(|p| placed_section(*p, t)) {
+            if self.own.iter().map(|(o, n)| (o, n)).chain(self.found.iter().map(|(_, o, n)| (o, n))).any(|(o, n)| n.dot(normal) > 1.0 - 1e-9 && (origin - *o).dot(normal).abs() < 1e-6) {
+                continue;
+            }
+            if self.found.len() >= MAX_NESTED_SECTIONS {
+                self.left_out += 1;
+                continue;
+            }
+            let within = if label.is_empty() || label.starts_with("Group#") { "Group".to_string() } else { label.chars().take(60).collect() };
+            self.found.push((within, origin, normal));
+        }
+        self.path.push(key);
+        let s = DMat4::from_scale(DVec3::splat(INCH));
+        let kids = self.holding.remove(&key).unwrap_or_default();
+        for (child, ct) in &kids {
+            if self.visits >= MAX_SECTION_VISITS {
+                break;
+            }
+            self.walk(*child, t * s * *ct * s.inverse());
+        }
+        self.holding.insert(key, kids);
+        self.path.pop();
+    }
+}
+
 fn resolve(r: &Reader, items: &[Slot]) -> Entities {
     let mut out = Entities::default();
     let point = |s: Slot| -> Option<DVec3> {
@@ -2051,6 +2139,7 @@ fn import_parsed(m: &mut Model, file: SkpFile, at: DVec3, name: &str) -> Result<
     let mut root_faces = 0;
     let mut attach_budget = ATTACH_WORK;
     let mut imported_sections: Vec<Id> = Vec::new();
+    let mut nested = NestedSections::new(&file);
     for root in &file.roots {
         let before = b.faces;
         b.fill_into(m, root, gid, base, None);
@@ -2059,8 +2148,8 @@ fn import_parsed(m: &mut Model, file: SkpFile, at: DVec3, name: &str) -> Result<
         root_faces += n;
         summary.faces += n;
         let to_world = |p: DVec3| at + p * INCH;
-        // section planes: bring them across as real, named section planes (#803) — they were being dropped. Nested
-        // section planes (inside a component) aren't placed yet, and which scene is cut by which is part of #811.
+        // section planes: bring them across as real, named section planes (#803) — they were being dropped. Those inside
+        // groups and components follow, once everything is placed (#831).
         for &plane in &root.sections {
             let (origin, normal) = section_from_plane(plane, at);
             if normal.length() > 1e-9 && origin.is_finite() {
@@ -2068,6 +2157,9 @@ fn import_parsed(m: &mut Model, file: SkpFile, at: DVec3, name: &str) -> Result<
                 let name = format!("Section {}", m.sections.len() + 1);
                 m.sections.push(crate::model::SectionPlane { id, name, origin: origin.to_array(), normal: normal.normalize().to_array() });
                 imported_sections.push(id);
+                if nested.own.len() < MAX_NESTED_SECTIONS {
+                    nested.own.push((origin, normal.normalize()));
+                }
                 summary.sections += 1;
             }
         }
@@ -2139,11 +2231,12 @@ fn import_parsed(m: &mut Model, file: SkpFile, at: DVec3, name: &str) -> Result<
         for (i, (child, t)) in root.instances.iter().enumerate() {
             let own = root.instance_materials.get(i).copied().filter(|k| file.materials.contains_key(k));
             b.place(m, *child, base * s * *t * s_inv, gid, own, root.instance_layers.get(i).copied().unwrap_or(0), root.instance_hidden.get(i).copied().unwrap_or(false), root.instance_ids.get(i).copied().unwrap_or(0), 0);
+            nested.walk(*child, base * s * *t * s_inv);
         }
     }
     placed += b.placed;
     m.active_group = None;
-    // when the file has a single section plane, cut with it, as SketchUp would; with several, leave the choice to the
+    // when the model itself has a single section plane, cut with it, as SketchUp would; with several, leave the choice to the
     // person (which scene cuts with which is #811), so the model doesn't come in cut by an arbitrary one.
     if let [only] = imported_sections[..] {
         m.active_sections = vec![only];
@@ -2155,9 +2248,19 @@ fn import_parsed(m: &mut Model, file: SkpFile, at: DVec3, name: &str) -> Result<
         let before = b.placed;
         for &key in file.definitions.keys().filter(|k| !used.contains(k)) {
             b.place(m, key, base, gid, None, 0, false, 0, 0);
+            nested.walk(key, base);
         }
         placed += b.placed - before;
     }
+    // Section planes inside groups and components. In SketchUp one of these cuts only what it is in; SketchCraft's cut the
+    // whole model, so they come in switched off, for the person to turn on.
+    for (within, origin, normal) in nested.found {
+        let id = m.new_id();
+        let name = format!("Section {} ({within})", m.sections.len() + 1);
+        m.sections.push(crate::model::SectionPlane { id, name, origin: origin.to_array(), normal: normal.to_array() });
+        summary.sections += 1;
+    }
+    summary.sections_left_out = nested.left_out;
     summary.faces += b.faces;
     summary.parts_left_out = b.left_out;
     // screen texts: SketchUp pins them to its window, SketchCraft has no such place, so they stand above the model's
@@ -2490,8 +2593,10 @@ pub struct ImportSummary {
     pub openings_cut: usize,
     /// the view the file was saved with, placed like the model (metres): eye, target, field of view (degrees)
     pub camera: Option<([f64; 3], [f64; 3], f64)>,
-    /// section planes brought across (one is made active, so a saved cut comes in cut)
+    /// section planes brought across (the model's own, when it has just one, is made active, so a saved cut comes in cut)
     pub sections: usize,
+    /// section planes inside components left out past the most one import makes (`MAX_NESTED_SECTIONS`)
+    pub sections_left_out: usize,
     /// the file's scenes that came across as saved views
     pub scenes: usize,
     /// of those, the ones whose tag visibility was left out (the file's scenes share a size budget for it; #580)
@@ -2567,6 +2672,9 @@ fn build_report(file: &SkpFile, s: &ImportSummary, dims_skipped: usize, texts: u
     }
     if s.parts_left_out > 0 {
         skip("placed parts", Some(s.parts_left_out), "the file places more parts than one import brings in; the first ones came across", Vec::new());
+    }
+    if s.sections_left_out > 0 {
+        skip("section planes", Some(s.sections_left_out), "components placed many times hold more section planes than one import brings in; the first ones came across", Vec::new());
     }
     if s.hidden_dimensions > 0 {
         skip("dimensions on hidden tags", Some(s.hidden_dimensions), "SketchUp hides their tags; SketchCraft's dimensions can't be tagged, so they are left out rather than shown", Vec::new());
@@ -2801,6 +2909,117 @@ mod tests {
         assert!((origin - DVec3::new(1.0, 2.0, 3.0)).length() < 1e-9, "{origin:?}");
     }
 
+    /// A file whose model places `placements`, with these definitions: (key, name, section planes, placements).
+    fn sections_file(roots: Entities, defs: Vec<(u32, &str, Vec<[f64; 4]>, Vec<(u32, DMat4)>)>) -> SkpFile {
+        let mut f = SkpFile { roots: vec![roots], ..Default::default() };
+        for (key, name, sections, instances) in defs {
+            f.definitions.insert(key, (name.into(), Entities { sections, instances, ..Default::default() }));
+        }
+        f
+    }
+    fn inches(x: f64, y: f64, z: f64) -> DMat4 {
+        DMat4::from_translation(DVec3::new(x, y, z))
+    }
+    /// how far (signed, metres) `p` is from the plane
+    fn off(s: &crate::model::SectionPlane, p: DVec3) -> f64 {
+        (p - DVec3::from(s.origin)).dot(DVec3::from(s.normal))
+    }
+
+    /// A section plane inside a component inside a group lands where SketchUp shows it, once for each placement, and is
+    /// switched off (#831).
+    #[test]
+    fn section_planes_inside_components_are_placed_with_them() {
+        // z = 10 in the cabinet, 5 up in the group, which stands 100 along x and is placed again 40 higher
+        let f = sections_file(
+            Entities { instances: vec![(2, inches(100.0, 0.0, 0.0)), (2, inches(0.0, 0.0, 40.0))], ..Default::default() },
+            vec![(1, "Cabinet", vec![[0.0, 0.0, 1.0, -10.0]], vec![]), (2, "Group#1", vec![], vec![(1, inches(0.0, 0.0, 5.0))])],
+        );
+        let mut m = Model::default();
+        let at = DVec3::new(1.0, 2.0, 3.0);
+        let s = import_parsed(&mut m, f, at, "x").unwrap();
+        assert_eq!((s.sections, s.sections_left_out, m.sections.len()), (2, 0, 2));
+        assert!(m.active_sections.is_empty(), "a component's own cut must not cut the whole model");
+        assert_eq!(m.sections[0].name, "Section 1 (Cabinet)");
+        for (sec, z) in m.sections.iter().zip([15.0, 55.0]) {
+            assert!(off(sec, at + DVec3::Z * z * INCH).abs() < 1e-9, "{sec:?}");
+            assert!((DVec3::from(sec.normal) - DVec3::Z).length() < 1e-9, "{sec:?}");
+        }
+    }
+
+    /// Turned, stretched and mirrored placements: points on the plane stay on it, and points in front stay in front.
+    #[test]
+    fn a_nested_section_plane_follows_a_turned_stretched_or_mirrored_placement() {
+        let plane = [1.0, 2.0, 0.5, -30.0];
+        let (origin, n) = section_from_plane(plane, DVec3::ZERO);
+        let n = n.normalize();
+        for t in [
+            DMat4::from_rotation_z(0.7) * DMat4::from_rotation_x(1.1),
+            DMat4::from_scale(DVec3::new(3.0, 0.5, 1.0)),
+            inches(9.0, 8.0, 7.0) * DMat4::from_scale(DVec3::new(-1.0, 1.0, 1.0)),
+        ] {
+            let f = sections_file(Entities { instances: vec![(1, t)], ..Default::default() }, vec![(1, "Part", vec![plane], vec![])]);
+            let mut m = Model::default();
+            import_parsed(&mut m, f, DVec3::ZERO, "x").unwrap();
+            // `t` is in inches: the same map on metres
+            let to = |p: DVec3| t.transform_point3(p / INCH) * INCH;
+            let side = n.any_orthonormal_vector();
+            assert!(off(&m.sections[0], to(origin)).abs() < 1e-9 && off(&m.sections[0], to(origin + side)).abs() < 1e-9, "on the plane");
+            assert!(off(&m.sections[0], to(origin + n)) > 0.0, "the same side");
+        }
+        // a placement squashed flat has no plane to give
+        assert!(placed_section(plane, DMat4::from_scale(DVec3::new(1.0, 1.0, 0.0))).is_none());
+    }
+
+    /// The model's own single plane still cuts on opening when a component has one too.
+    #[test]
+    fn the_models_own_section_plane_stays_the_active_one() {
+        let f = sections_file(
+            Entities { sections: vec![[0.0, 0.0, 1.0, -60.0]], instances: vec![(1, DMat4::IDENTITY)], ..Default::default() },
+            vec![(1, "Part", vec![[1.0, 0.0, 0.0, 0.0]], vec![])],
+        );
+        let mut m = Model::default();
+        assert_eq!(import_parsed(&mut m, f, DVec3::ZERO, "x").unwrap().sections, 2);
+        assert_eq!(m.active_sections, vec![m.sections[0].id]);
+        assert_eq!(m.sections[0].name, "Section 1");
+    }
+
+    /// A component's plane that lies on the model's own is not a second one; the same plane facing the other way is.
+    #[test]
+    fn a_nested_section_plane_on_the_models_own_is_not_doubled() {
+        let f = sections_file(
+            Entities { sections: vec![[0.0, 0.0, 1.0, -60.0]], instances: vec![(1, inches(0.0, 0.0, 50.0))], ..Default::default() },
+            vec![(1, "Part", vec![[0.0, 0.0, 2.0, -20.0], [0.0, 0.0, -1.0, 10.0]], vec![])],
+        );
+        let mut m = Model::default();
+        assert_eq!(import_parsed(&mut m, f, DVec3::new(0.0, 0.0, 7.0), "x").unwrap().sections, 2);
+        assert_eq!(m.sections[1].normal, [0.0, 0.0, -1.0]);
+        assert_eq!(m.active_sections, vec![m.sections[0].id]);
+    }
+
+    /// Planes that coincide come in once, the rest stop at a limit the report tells of, and a loop or a file that fans out
+    /// ends.
+    #[test]
+    fn nested_section_planes_are_bounded() {
+        let part = || (1, "Part", vec![[0.0, 0.0, 1.0, 0.0]], vec![]);
+        // a floor of 500 at one height: one plane
+        let row = Entities { instances: (0..500).map(|i| (1, inches(i as f64, 0.0, 0.0))).collect(), ..Default::default() };
+        assert_eq!(import_parsed(&mut Model::default(), sections_file(row, vec![part()]), DVec3::ZERO, "x").unwrap().sections, 1);
+        // a stack of 500
+        let stack = Entities { instances: (0..500).map(|i| (1, inches(0.0, 0.0, i as f64))).collect(), ..Default::default() };
+        let s = import_parsed(&mut Model::default(), sections_file(stack, vec![part()]), DVec3::ZERO, "x").unwrap();
+        assert_eq!((s.sections, s.sections_left_out), (MAX_NESTED_SECTIONS, 500 - MAX_NESTED_SECTIONS));
+        assert!(s.report.skipped.iter().any(|k| k.what == "section planes" && k.count == Some(300)));
+        // a component that holds itself, and twelve levels of ten each (a million million placements)
+        let mut defs = vec![(1, "Loop", vec![[0.0, 0.0, 1.0, 0.0]], vec![(1, inches(0.0, 0.0, 1.0))])];
+        defs.extend((2..14).map(|k| (k, "Fan", vec![], (0..10).map(|i| (k - 1, inches(0.0, 0.0, i as f64))).collect())));
+        let f = sections_file(Entities { instances: vec![(13, DMat4::IDENTITY)], ..Default::default() }, defs);
+        let t = std::time::Instant::now();
+        let mut n = NestedSections::new(&f);
+        n.walk(13, DMat4::IDENTITY);
+        assert!(n.found.len() <= MAX_NESTED_SECTIONS && n.visits <= MAX_SECTION_VISITS);
+        assert!(t.elapsed().as_secs() < 5, "{:?}", t.elapsed());
+    }
+
     /// The whole import, against the house model from #803, when its path is in SKP_ASHLING. Confirms section planes
     /// come across and one is made active (they were being dropped). Off in CI; a local check with the real file.
     #[test]
@@ -2810,7 +3029,8 @@ mod tests {
         let mut m = Model::default();
         let summary = import(&mut m, &data, DVec3::ZERO, "Ashling").expect("import");
         // the file has ten named section planes; they must all come across (they were being dropped)
-        assert!(summary.sections >= 10, "expected the section planes, got {}", summary.sections);
+        // (each is in the file twice, the second in a group: once here, #831)
+        assert_eq!(summary.sections, 10);
         assert_eq!(m.sections.len(), summary.sections);
         // with several, none is forced active (that's the person's/scene's choice, #811)
         assert!(m.active_sections.is_empty(), "several sections shouldn't auto-activate");

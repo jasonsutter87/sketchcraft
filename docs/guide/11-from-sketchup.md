@@ -63,7 +63,10 @@ files saved by SketchUp Make 2017. You get the geometry, groups, components, col
   that could not be read, text labels, dimensions that could not be placed, SketchUp tags. Close it with Esc or
   **Close**, and tick **Only show this when something was left out** to see it less. Scenes, styles and extension data
   in a `.skp` file are not imported.
-- **Guide lines** and **section planes** are read so the file opens, but they are not placed in the model.
+- **Section planes** come in as named section planes. If the model itself has just one, it opens cut by it. In SketchUp a
+  plane inside a group or component cuts only that part; here a section plane cuts the whole model, so those come in
+  switched off, named after what they were in. Turn one on in the **Scenes** panel.
+- **Guide lines** are read so the file opens, but they are not placed in the model.
 - Save your project as `.sketchcraft`. To try an experimental [SketchUp 2026 copy](05-files.md#saving-a-sketchup-copy),
   choose **File › Export › SketchUp (.skp)**. Keep the original. Scenes keep cameras and visibility.
   Scene styles, photos, cuts, annotations and extension data are omitted.

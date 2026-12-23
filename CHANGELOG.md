@@ -6,6 +6,12 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **SketchUp section planes inside groups and components come across.** They used to be left out on import. Each now
+  comes in where SketchUp shows it, named after the part it was in. They come in switched off, because in SketchUp they
+  cut only that part and here a section plane cuts the whole model. One that matches a plane the model already has is
+  not added twice. (Refs #831)
+
 ## [0.3.24] - 2026-12-21
 
 The parity version: send a model back to SketchUp or out to Google Earth, open STL, 3MF and glTF files,
