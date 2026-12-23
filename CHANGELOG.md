@@ -6,6 +6,11 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Drop a SketchUp file on the window.** A `.skp` dragged in from your files is imported into the model you have open.
+  On a Mac, SketchCraft is also listed under **Open With** for `.skp` files; SketchUp stays the default if you have it.
+  Thanks to Fenrir.
+
 ### Fixed
 - **Textures from newer SketchUp files come in at the right size.** Floor tiles, wood and photos in files from SketchUp
   2021 and later could show up many times too small, repeated over and over. They now use the size saved in the file,
