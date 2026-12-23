@@ -121,7 +121,11 @@ await story('a Preview render comes out clean', async () => {
     const groups = p.locator('.render-settings > .seg');
     check(await groups.first().evaluate((group) => group.lastElementChild.getBoundingClientRect().right >= group.getBoundingClientRect().right - 5), 'quality group ends at Final');
     check(await groups.last().evaluate((group) => group.clientHeight < 50), 'sun choices fit on one line');
-    check(await p.locator('.render-settings > .field input[type=range]').first().evaluate((slider) => slider.getBoundingClientRect().left - slider.previousElementSibling.getBoundingClientRect().right < 24), 'sun slider stays beside its label');
+    check(await p.locator('.render-settings > .field input[type=range]').first().evaluate((slider) => {
+      const r = slider.getBoundingClientRect();
+      const label = slider.previousElementSibling.getBoundingClientRect();
+      return r.left >= label.right && Math.abs((r.top + r.bottom) / 2 - (label.top + label.bottom) / 2) < 6;
+    }), 'sun slider stays on the same row as its label');
   };
   await p.setViewportSize({ width: 1804, height: 1078 });
   await checkLayout();

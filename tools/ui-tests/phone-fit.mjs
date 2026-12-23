@@ -131,7 +131,8 @@ for (const [name, size] of Object.entries(SIZES)) {
     });
     check(!!x && x.w >= 44 && x.h >= 44, `${tag}: ${item} has a close button of at least 44 px`, x ? `${Math.round(x.w)}x${Math.round(x.h)}` : 'none');
     check(!!x && x.right >= size.width - 24 && x.top <= 24, `${tag}: ${item}'s close button is at its top right`, x ? `right ${Math.round(x.right)}, top ${Math.round(x.top)}` : '');
-    await p.locator('.sheet .sheet-x-btn').first().click().catch(() => {});
+    // with a finger: a mouse left there would rest over the menu's list when it opens next, and open what is under it
+    await p.locator('.sheet .sheet-x-btn').first().tap().catch(() => {});
     await wait(200);
     check((await p.locator('.sheet-backdrop').count()) === 0, `${tag}: the close button closes ${item}`);
     if (await p.locator('.sheet-backdrop').count()) {
