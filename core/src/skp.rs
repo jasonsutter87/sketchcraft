@@ -895,7 +895,7 @@ pub struct SkpLine {
     pub layer: u32,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct SkpFace {
     pub outer: Vec<DVec3>,
     pub holes: Vec<Vec<DVec3>>,
@@ -1099,6 +1099,21 @@ fn shown_name(name: &str, most: usize) -> String {
     let name: String = name.chars().take(most * 4).filter(|c| !unseen(c)).take(most).collect();
     let name = name.trim();
     if name.chars().all(|c| c.is_whitespace() || matches!(c, '\u{200c}' | '\u{200d}')) { String::new() } else { name.to_string() }
+}
+
+/// The longest component, tag or material name an import keeps, in characters.
+const MAX_NAME: usize = 200;
+
+/// Cut the names that are copied onto every placement, group and face, or listed in the report, to `MAX_NAME`, before any copy is made: a component
+/// with a name of 65,000 characters placed 40,000 times would be gigabytes, from a file of a few MB.
+fn cap_names(file: &mut SkpFile) {
+    let names = file.definitions.values_mut().map(|(n, _)| n).chain(file.layers.values_mut().map(|(n, _)| n)).chain(file.materials.values_mut().map(|(n, _)| n)).chain(&mut file.tags).chain([&mut file.version]);
+    for n in names {
+        if let Some((end, _)) = n.char_indices().nth(MAX_NAME) {
+            n.truncate(end);
+            n.shrink_to_fit();
+        }
+    }
 }
 
 /// Whether a plane's point is somewhere a model can hold (past `MAX_COORD` the engine would refuse the whole import).
@@ -2160,7 +2175,8 @@ pub fn import(m: &mut Model, d: &[u8], at: DVec3, name: &str) -> Result<ImportSu
 }
 
 /// What `import` does once the file is read.
-fn import_parsed(m: &mut Model, file: SkpFile, at: DVec3, name: &str) -> Result<ImportSummary> {
+fn import_parsed(m: &mut Model, mut file: SkpFile, at: DVec3, name: &str) -> Result<ImportSummary> {
+    cap_names(&mut file);
     let mut summary = ImportSummary { version: file.version.clone(), ..Default::default() };
     let mut dims_skipped = 0usize;
     let mut texts = 0usize;
@@ -2707,7 +2723,11 @@ fn build_report(file: &SkpFile, s: &ImportSummary, dims_skipped: usize, texts: u
         textures: file.textures.len(),
         skipped: Vec::new(),
     };
-    let mut skip = |what: &str, count: Option<usize>, why: &str, items: Vec<String>| r.skipped.push(ReportSkip { what: what.into(), count, why: why.into(), items });
+    let mut skip = |what: &str, count: Option<usize>, why: &str, items: Vec<String>| {
+        // whatever the file's words are, the report stays one a person (or an agent) can read
+        let items = items.iter().take(MAX_LISTED_LABELS).map(|i| i.chars().take(MAX_LISTED_CHARS).collect()).collect();
+        r.skipped.push(ReportSkip { what: what.into(), count, why: why.into(), items })
+    };
     // pictures that could not be read: each kept its material's color
     let mut lost: Vec<String> = file.textured.iter().filter(|k| !file.textures.contains_key(k)).filter_map(|k| file.materials.get(k).map(|m| m.0.clone())).collect();
     lost.sort();
@@ -2762,6 +2782,8 @@ pub const ATTACH_TOL: f64 = 0.001 * INCH;
 const ATTACH_WORK: usize = 50_000_000;
 /// Skipped labels listed by their words in the summary.
 const MAX_LISTED_LABELS: usize = 50;
+/// The most characters of each thing listed in the report.
+const MAX_LISTED_CHARS: usize = 2_000;
 
 /// About how many vertices and edges `Model::anchor_near` looks at: the model's own and each placed definition's.
 fn geometry_size(m: &Model) -> usize {
@@ -3110,6 +3132,31 @@ mod tests {
         let mut m = Model::default();
         let s = import_parsed(&mut m, sections_file(Entities { sections: (0..5_000).map(|i| far(-(i as f64))).collect(), ..Default::default() }, vec![]), DVec3::ZERO, "x").unwrap();
         assert_eq!((m.sections.len(), s.sections_left_out), (MAX_OWN_SECTIONS, 5_000 - MAX_OWN_SECTIONS));
+    }
+
+    /// Names are copied onto every placement, group and face, so a long one is cut before that (0.3.25 security round 3).
+    #[test]
+    fn long_names_are_cut_before_they_are_copied() {
+        let long = |c: &str| c.repeat(60_000);
+        let mut f = sections_file(Entities { instances: (0..2_000).map(|i| (1, inches(i as f64, 0.0, 0.0))).collect(), instance_layers: vec![7; 2_000], ..Default::default() }, vec![]);
+        let square = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]].map(|[x, y]| DVec3::new(x, y, 0.0)).to_vec();
+        let face = SkpFace { outer: square, material: 3, normal: DVec3::Z, ..Default::default() };
+        f.definitions.insert(1, (long("é"), Entities { faces: vec![face], ..Default::default() }));
+        f.layers.insert(7, (long("t"), false));
+        f.materials.insert(3, (long("m"), [1.0, 0.0, 0.0]));
+        let mut m = Model::default();
+        import_parsed(&mut m, f, DVec3::ZERO, "x").unwrap();
+        assert_eq!(m.instances.len(), 2_000);
+        assert!(m.instances.values().all(|i| i.name.chars().count() == MAX_NAME && i.tag.as_ref().is_some_and(|t| t.len() == MAX_NAME)));
+        // a material's key is its name after "skp:"
+        assert!(m.tags.keys().chain(m.materials.keys()).all(|k| k.trim_start_matches("skp:").len() <= MAX_NAME));
+        assert!(m.size_estimate() < 5_000_000, "{}", m.size_estimate());
+        // tags the reader couldn't number are listed in the report, and so is the file's version
+        let f = SkpFile { tags: (0..60).map(|i| format!("{i}{}", long("t"))).collect(), version: long("v"), roots: vec![Entities::default()], ..Default::default() };
+        let s = import_parsed(&mut Model::default(), f, DVec3::ZERO, "x").unwrap();
+        let tags = s.report.skipped.iter().find(|k| k.what == "tags").unwrap();
+        assert_eq!((tags.count, tags.items.len()), (Some(60), MAX_LISTED_LABELS));
+        assert!(tags.items.iter().all(|t| t.len() == MAX_NAME) && s.version.len() == MAX_NAME);
     }
 
     #[test]

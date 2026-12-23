@@ -39,6 +39,16 @@ models stop slowing themselves down.
   turns that plane on here too, and a scene saved uncut turns it off. Section planes also keep their SketchUp names.
   (Refs #830)
 
+### Security
+- **SketchUp files made to cause trouble are stopped early.** A small file could hold an import for many seconds or take
+  gigabytes of memory, through thousands of section planes or names millions of characters long. Both are limited now.
+  One import brings in up to 200 of the model's own section planes and 200 from inside groups and components, and the
+  import report says how many were left out.
+- **Names from a SketchUp file can't hide anything.** Section and scene names lose invisible characters that could hide or
+  reorder text. A section plane that is damaged or impossibly far away is left out, instead of the whole file being
+  refused.
+- **Library pictures can't be mixed up.** Two files with similar names no longer share a preview picture.
+
 ## [0.3.24] - 2026-12-21
 
 The parity version: send a model back to SketchUp or out to Google Earth, open STL, 3MF and glTF files,
