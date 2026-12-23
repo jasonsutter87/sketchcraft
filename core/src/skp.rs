@@ -988,8 +988,8 @@ fn add_scenes(m: &mut Model, file: &SkpFile, placements: &HashMap<u32, Id>, cuts
             break;
         }
         let Some(c) = sc.camera else { continue };
-        let mut name: String = sc.name.chars().take(200).collect();
-        if name.trim().is_empty() {
+        let mut name = shown_name(&sc.name, 200);
+        if name.is_empty() {
             name = format!("Scene {}", n + 1);
         }
         let base = name.clone();
@@ -1091,11 +1091,12 @@ fn section_from_plane(plane: [f64; 4], at: DVec3) -> (DVec3, DVec3) {
     (at + origin * INCH, n)
 }
 
-/// A name from the file as it may be shown: at most 60 characters, without control characters or the invisible ones that
-/// reorder or hide text (the joiners stay: Persian, Hindi and emoji are written with them). Empty when nothing is left to see.
-fn shown_name(name: &str) -> String {
-    let unseen = |c: &char| c.is_control() || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
-    let name: String = name.chars().filter(|c| !unseen(c)).take(60).collect();
+/// A name from the file as it may be shown: at most `most` characters, without control characters or the invisible ones
+/// that reorder or hide text (the joiners stay: Persian, Hindi and emoji are written with them). Empty when nothing is left
+/// to see. Only the start is read: a name of millions of unseen characters, shared by hundreds of planes, took seconds.
+fn shown_name(name: &str, most: usize) -> String {
+    let unseen = |c: &char| c.is_control() || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{180e}' | '\u{3164}' | '\u{e0000}'..='\u{e007f}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+    let name: String = name.chars().take(most * 4).filter(|c| !unseen(c)).take(most).collect();
     let name = name.trim();
     if name.chars().all(|c| c.is_whitespace() || matches!(c, '\u{200c}' | '\u{200d}')) { String::new() } else { name.to_string() }
 }
@@ -1107,7 +1108,7 @@ fn in_reach(p: DVec3) -> bool {
 
 /// What an imported section plane is called: its name in the file, or "Section n". `within`: the part it was in.
 fn section_name(m: &Model, named: Option<&String>, within: Option<&str>) -> String {
-    let name = named.map(|n| shown_name(n)).unwrap_or_default();
+    let name = named.map(|n| shown_name(n, 60)).unwrap_or_default();
     let name = if name.is_empty() { format!("Section {}", m.sections.len() + 1) } else { name };
     match within {
         Some(w) => format!("{name} ({w})"),
@@ -1194,7 +1195,7 @@ impl<'f> NestedSections<'f> {
             if self.own.iter().map(|(o, n)| (o, n)).chain(self.found.iter().map(|(_, o, n, _)| (o, n))).any(|(o, n)| n.dot(normal) > 1.0 - 1e-9 && (origin - *o).dot(normal).abs() < 1e-6) {
                 continue;
             }
-            let within = if label.starts_with("Group#") { String::new() } else { shown_name(label) };
+            let within = if label.starts_with("Group#") { String::new() } else { shown_name(label, 60) };
             let within = if within.is_empty() { "Group".to_string() } else { within };
             self.found.push((within, origin, normal, ents.section_names.get(i)));
         }
@@ -2205,18 +2206,20 @@ fn import_parsed(m: &mut Model, file: SkpFile, at: DVec3, name: &str) -> Result<
                 nested.left_out += root.sections.len() - i;
                 break;
             }
-            if normal.length() <= 1e-9 || !normal.is_finite() || !in_reach(origin) {
+            // a normal too long to measure comes out as nothing
+            let normal = normal.normalize_or_zero();
+            if normal.length() < 0.5 || !in_reach(origin) {
                 nested.left_out += 1;
             } else {
                 let id = m.new_id();
                 let name = section_name(m, root.section_names.get(i), None);
-                let (o, n) = (origin.to_array(), normal.normalize().to_array());
+                let (o, n) = (origin.to_array(), normal.to_array());
                 m.sections.push(crate::model::SectionPlane { id, name, origin: o, normal: n });
                 if let Some(&sid) = root.section_ids.get(i).filter(|s| **s != 0) {
                     cuts.insert(sid, [o[0], o[1], o[2], n[0], n[1], n[2]]);
                 }
                 imported_sections.push(id);
-                nested.own.push((origin, normal.normalize()));
+                nested.own.push((origin, normal));
                 summary.sections += 1;
             }
         }
@@ -3100,8 +3103,9 @@ mod tests {
         }
         let far = |d: f64| [0.0, 0.0, 1.0, d];
         let mut m = Model::default();
-        let s = import_parsed(&mut m, sections_file(Entities { sections: vec![far(1e300), far(-5.0)], ..Default::default() }, vec![]), DVec3::ZERO, "x").unwrap();
-        assert_eq!((m.sections.len(), s.sections_left_out), (1, 1));
+        let s = import_parsed(&mut m, sections_file(Entities { sections: vec![far(1e300), [1e200, 0.0, 0.0, 0.0], [0.0; 4], far(-5.0)], ..Default::default() }, vec![]), DVec3::ZERO, "x").unwrap();
+        assert_eq!((m.sections.len(), s.sections_left_out), (1, 3));
+        assert_eq!(m.sections[0].normal, [0.0, 0.0, 1.0]);
         assert!(m.check_sane().is_ok());
         let mut m = Model::default();
         let s = import_parsed(&mut m, sections_file(Entities { sections: (0..5_000).map(|i| far(-(i as f64))).collect(), ..Default::default() }, vec![]), DVec3::ZERO, "x").unwrap();
@@ -3111,11 +3115,17 @@ mod tests {
     #[test]
     fn section_names_from_a_file_are_fit_to_show() {
         let m = Model::default();
-        let named = |n: &str| section_name(&m, Some(&n.to_string()), None);
+        let named = |n: &str| shown_name(n, 60);
         assert_eq!(named(" Garage\u{0}\n\u{202e}cut\u{200b} "), "Garagecut");
-        assert_eq!(named("\u{202e}\u{200d}\t"), "Section 1");
+        assert_eq!(named("\u{202e}\u{200d}\t"), "");
+        assert_eq!(section_name(&m, Some(&"\u{3164}".to_string()), None), "Section 1");
         assert_eq!(named("نمای\u{200c}شرقی"), "نمای\u{200c}شرقی");
         assert_eq!(named(&"x".repeat(500)).len(), 60);
+        // a name of 20 million unseen characters, for as many planes as come in
+        let long = "\n".repeat(20_000_000);
+        let t = std::time::Instant::now();
+        assert!((0..400).all(|_| named(&long).is_empty()));
+        assert!(t.elapsed().as_secs() < 5, "{:?}", t.elapsed());
     }
 
     /// The whole import, against the house model from #803, when its path is in SKP_ASHLING. Confirms section planes
