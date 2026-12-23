@@ -1467,7 +1467,6 @@ export default {
   "gizmo.view": "{name} 뷰",
   "gizmo.aria": "축 기즈모: 드래그하여 궤도 회전, 축을 클릭하면 그 축 방향으로 보기",
   "gizmo.hint": "드래그하여 궤도 회전 · 축을 클릭하면 그 축 방향으로 보기",
-  "plugins.banner.builtin": "내장 플러그인에서 제공.",
   "plugins.banner.window": "이 창은 SketchCraft가 아닌 플러그인 “{name}”에서 제공합니다.",
   "plugins.banner.form": "이 양식은 SketchCraft가 아닌 플러그인 “{name}”에서 제공합니다.",
   "plugins.banner.windowRuby": "이 창은 SketchCraft가 아닌 SketchUp Ruby 플러그인 “{name}”에서 제공합니다.",

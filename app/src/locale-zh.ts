@@ -1467,7 +1467,6 @@ export default {
   "gizmo.view": "{name}视图",
   "gizmo.aria": "坐标轴小部件：拖动以环绕，点击某个轴即可沿该轴观察",
   "gizmo.hint": "拖动以环绕 · 点击某个轴即可沿该轴观察",
-  "plugins.banner.builtin": "来自内置插件。",
   "plugins.banner.window": "此窗口来自插件“{name}”，而不是 SketchCraft。",
   "plugins.banner.form": "此表单来自插件“{name}”，而不是 SketchCraft。",
   "plugins.banner.windowRuby": "此窗口来自 SketchUp Ruby 插件“{name}”，而不是 SketchCraft。",

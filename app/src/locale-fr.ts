@@ -1467,7 +1467,6 @@ export default {
   "gizmo.view": "Vue {name}",
   "gizmo.aria": "Indicateur d'axes : faites glisser pour orbiter, cliquez sur un axe pour regarder le long de celui-ci",
   "gizmo.hint": "Faites glisser pour orbiter · cliquez sur un axe pour regarder le long de celui-ci",
-  "plugins.banner.builtin": "Provient d'une extension intégrée.",
   "plugins.banner.window": "Cette fenêtre provient de l'extension « {name} », pas de SketchCraft.",
   "plugins.banner.form": "Ce formulaire provient de l'extension « {name} », pas de SketchCraft.",
   "plugins.banner.windowRuby": "Cette fenêtre provient de l'extension SketchUp Ruby « {name} », pas de SketchCraft.",

@@ -98,15 +98,15 @@ export async function loadPlugins(): Promise<PluginList> {
 // and cut down before React sees it (a wrong shape can't blank the app).
 
 /**
- * Always shown above anything a plugin puts on screen, in the app's own words
+ * Shown above anything a downloaded plugin puts on screen (SketchCraft's own say "Built-in plugin" in their heading), in the app's own words
  * (the plugin can't change it), so a window can't pass for SketchCraft's.
  */
 export function PluginBanner({ plugin, form }: { plugin: Plugin; form?: boolean }) {
   const { t } = useLocale();
   return (
     <p className="plugin-banner small" role="note">
-      {plugin.builtin ? t("plugins.banner.builtin") : t(`plugins.banner.${form ? "form" : "window"}${plugin.ruby ? "Ruby" : ""}`).replace("{name}", () => String(cleanLabel(plugin.name, 60)))}
-      {form && !plugin.builtin ? ` ${t("plugins.banner.password")}` : ""}
+      {t(`plugins.banner.${form ? "form" : "window"}${plugin.ruby ? "Ruby" : ""}`).replace("{name}", () => String(cleanLabel(plugin.name, 60)))}
+      {form ? ` ${t("plugins.banner.password")}` : ""}
     </p>
   );
 }
@@ -159,7 +159,7 @@ export function PluginResultDialog({ result, plugin, onClose, onToast, onCutPlan
         <b>{result.title ?? plugin.name}</b>
         <span className="muted">{plugin.builtin ? tr("plugins.builtinLabel") : `${tr("plugins.pluginLabel").replace("{name}", () => String(plugin.name))}${plugin.version ? ` ${plugin.version}` : ""}`}</span>
       </div>
-      <PluginBanner plugin={plugin} />
+      {!plugin.builtin && <PluginBanner plugin={plugin} />}
       {result.text && <p className="plugin-text">{result.text}</p>}
       {t && (
         <div className="plugin-table">

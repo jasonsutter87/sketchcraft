@@ -1467,7 +1467,6 @@ export default {
   "gizmo.view": "Vista {name}",
   "gizmo.aria": "Indicador de ejes: arrastra para orbitar, haz clic en un eje para mirar a lo largo de él",
   "gizmo.hint": "Arrastra para orbitar · haz clic en un eje para mirar a lo largo de él",
-  "plugins.banner.builtin": "De una extensión integrada.",
   "plugins.banner.window": "Esta ventana viene de la extensión “{name}”, no de SketchCraft.",
   "plugins.banner.form": "Este formulario viene de la extensión “{name}”, no de SketchCraft.",
   "plugins.banner.windowRuby": "Esta ventana viene de la extensión SketchUp Ruby “{name}”, no de SketchCraft.",

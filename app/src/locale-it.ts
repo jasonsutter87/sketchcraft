@@ -1467,7 +1467,6 @@ export default {
   "gizmo.view": "Vista {name}",
   "gizmo.aria": "Indicatore degli assi: trascina per orbitare, fai clic su un asse per guardare lungo di esso",
   "gizmo.hint": "Trascina per orbitare · fai clic su un asse per guardare lungo di esso",
-  "plugins.banner.builtin": "Da un'estensione integrata.",
   "plugins.banner.window": "Questa finestra proviene dall'estensione “{name}”, non da SketchCraft.",
   "plugins.banner.form": "Questo modulo proviene dall'estensione “{name}”, non da SketchCraft.",
   "plugins.banner.windowRuby": "Questa finestra proviene dall'estensione SketchUp Ruby “{name}”, non da SketchCraft.",

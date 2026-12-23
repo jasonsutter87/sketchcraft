@@ -1467,7 +1467,6 @@ export default {
   "gizmo.view": "มุมมอง{name}",
   "gizmo.aria": "กิซโมแกน: ลากเพื่อหมุน คลิกแกนเพื่อมองตามแกนนั้น",
   "gizmo.hint": "ลากเพื่อหมุน · คลิกแกนเพื่อมองตามแกนนั้น",
-  "plugins.banner.builtin": "จากปลั๊กอินในตัว",
   "plugins.banner.window": "หน้าต่างนี้มาจากปลั๊กอิน “{name}” ไม่ใช่จาก SketchCraft",
   "plugins.banner.form": "แบบฟอร์มนี้มาจากปลั๊กอิน “{name}” ไม่ใช่จาก SketchCraft",
   "plugins.banner.windowRuby": "หน้าต่างนี้มาจากปลั๊กอิน SketchUp Ruby “{name}” ไม่ใช่จาก SketchCraft",

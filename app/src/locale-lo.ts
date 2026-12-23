@@ -1466,7 +1466,6 @@ export default {
   "gizmo.view": "ມຸມມອງ {name}",
   "gizmo.aria": "ກິສໂມແກນ: ລາກເພື່ອໝຸນມຸມມອງ, ຄລິກທີ່ແກນເພື່ອແນມຕາມແກນນັ້ນ",
   "gizmo.hint": "ລາກເພື່ອໝຸນມຸມມອງ · ຄລິກທີ່ແກນເພື່ອແນມຕາມແກນນັ້ນ",
-  "plugins.banner.builtin": "ມາຈາກປລັກອິນທີ່ມີມາໃນຕົວ.",
   "plugins.banner.window": "ໜ້າຕ່າງນີ້ມາຈາກປລັກອິນ “{name}”, ບໍ່ແມ່ນຈາກ SketchCraft.",
   "plugins.banner.form": "ຟອມນີ້ມາຈາກປລັກອິນ “{name}”, ບໍ່ແມ່ນຈາກ SketchCraft.",
   "plugins.banner.windowRuby": "ໜ້າຕ່າງນີ້ມາຈາກປລັກອິນ SketchUp Ruby “{name}”, ບໍ່ແມ່ນຈາກ SketchCraft.",

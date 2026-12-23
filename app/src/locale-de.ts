@@ -1467,7 +1467,6 @@ export default {
   "gizmo.view": "Ansicht {name}",
   "gizmo.aria": "Achsenanzeige: ziehen zum Orbit, Achse anklicken, um entlang ihr zu schauen",
   "gizmo.hint": "Ziehen zum Orbit · Achse anklicken, um entlang ihr zu schauen",
-  "plugins.banner.builtin": "Von einer integrierten Plugin.",
   "plugins.banner.window": "Dieses Fenster stammt von der Plugin „{name}“, nicht von SketchCraft.",
   "plugins.banner.form": "Dieses Formular stammt von der Plugin „{name}“, nicht von SketchCraft.",
   "plugins.banner.windowRuby": "Dieses Fenster stammt von der SketchUp-Ruby-Plugin „{name}“, nicht von SketchCraft.",

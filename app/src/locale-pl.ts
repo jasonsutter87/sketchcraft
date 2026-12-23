@@ -1467,7 +1467,6 @@ export default {
   "gizmo.view": "Widok: {name}",
   "gizmo.aria": "Wskaźnik osi: przeciągnij, aby obracać, kliknij oś, aby patrzeć wzdłuż niej",
   "gizmo.hint": "Przeciągnij, aby obracać · kliknij oś, aby patrzeć wzdłuż niej",
-  "plugins.banner.builtin": "Z wbudowanej wtyczki.",
   "plugins.banner.window": "To okno pochodzi z wtyczki „{name}”, nie z SketchCraft.",
   "plugins.banner.form": "Ten formularz pochodzi z wtyczki „{name}”, nie z SketchCraft.",
   "plugins.banner.windowRuby": "To okno pochodzi z wtyczki Ruby dla SketchUp „{name}”, nie z SketchCraft.",

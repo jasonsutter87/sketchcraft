@@ -1467,7 +1467,6 @@ export default {
   "gizmo.view": "{name}ビュー",
   "gizmo.aria": "軸ギズモ：ドラッグでオービット、軸をクリックするとその軸に沿って見ます",
   "gizmo.hint": "ドラッグでオービット · 軸をクリックするとその軸に沿って見ます",
-  "plugins.banner.builtin": "内蔵の拡張機能からです。",
   "plugins.banner.window": "このウィンドウは SketchCraft ではなく、拡張機能「{name}」によるものです。",
   "plugins.banner.form": "このフォームは SketchCraft ではなく、拡張機能「{name}」によるものです。",
   "plugins.banner.windowRuby": "このウィンドウは SketchCraft ではなく、SketchUp Ruby 拡張機能「{name}」によるものです。",

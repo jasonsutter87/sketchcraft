@@ -1467,7 +1467,6 @@ export default {
   "gizmo.view": "Aanzicht {name}",
   "gizmo.aria": "Asgizmo: sleep om te draaien, klik op een as om er langs te kijken",
   "gizmo.hint": "Sleep om te draaien · klik op een as om er langs te kijken",
-  "plugins.banner.builtin": "Van een ingebouwde plug-in.",
   "plugins.banner.window": "Dit venster komt van de plug-in “{name}”, niet van SketchCraft.",
   "plugins.banner.form": "Dit formulier komt van de plug-in “{name}”, niet van SketchCraft.",
   "plugins.banner.windowRuby": "Dit venster komt van de SketchUp Ruby-plug-in “{name}”, niet van SketchCraft.",

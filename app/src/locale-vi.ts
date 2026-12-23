@@ -1467,7 +1467,6 @@ export default {
   "gizmo.view": "Góc nhìn {name}",
   "gizmo.aria": "Gizmo trục: kéo để xoay, nhấp một trục để nhìn dọc theo nó",
   "gizmo.hint": "Kéo để xoay · nhấp một trục để nhìn dọc theo nó",
-  "plugins.banner.builtin": "Từ một plugin tích hợp sẵn.",
   "plugins.banner.window": "Cửa sổ này đến từ plugin “{name}”, không phải từ SketchCraft.",
   "plugins.banner.form": "Biểu mẫu này đến từ plugin “{name}”, không phải từ SketchCraft.",
   "plugins.banner.windowRuby": "Cửa sổ này đến từ plugin Ruby của SketchUp “{name}”, không phải từ SketchCraft.",

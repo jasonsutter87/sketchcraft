@@ -1467,7 +1467,6 @@ export default {
   "gizmo.view": "Tampilan {name}",
   "gizmo.aria": "Gizmo sumbu: seret untuk orbit, klik sumbu untuk melihat sepanjangnya",
   "gizmo.hint": "Seret untuk orbit · klik sumbu untuk melihat sepanjangnya",
-  "plugins.banner.builtin": "Dari plugin bawaan.",
   "plugins.banner.window": "Jendela ini berasal dari plugin “{name}”, bukan dari SketchCraft.",
   "plugins.banner.form": "Formulir ini berasal dari plugin “{name}”, bukan dari SketchCraft.",
   "plugins.banner.windowRuby": "Jendela ini berasal dari plugin Ruby SketchUp “{name}”, bukan dari SketchCraft.",

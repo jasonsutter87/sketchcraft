@@ -1467,7 +1467,6 @@ export default {
   "gizmo.view": "{name} görünümü",
   "gizmo.aria": "Eksen göstergesi: yörüngede döndürmek için sürükleyin, bir eksen boyunca bakmak için ona tıklayın",
   "gizmo.hint": "Yörüngede döndürmek için sürükleyin · bir eksen boyunca bakmak için tıklayın",
-  "plugins.banner.builtin": "Yerleşik bir eklentiden.",
   "plugins.banner.window": "Bu pencere SketchCraft'tan değil, “{name}” eklentisinden geliyor.",
   "plugins.banner.form": "Bu form SketchCraft'tan değil, “{name}” eklentisinden geliyor.",
   "plugins.banner.windowRuby": "Bu pencere SketchCraft'tan değil, “{name}” SketchUp Ruby eklentisinden geliyor.",

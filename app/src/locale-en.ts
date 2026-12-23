@@ -1466,7 +1466,6 @@ export default {
   "gizmo.view": "{name} view",
   "gizmo.aria": "Axis gizmo: drag to orbit, click an axis to look along it",
   "gizmo.hint": "Drag to orbit · click an axis to look along it",
-  "plugins.banner.builtin": "From a built-in plugin.",
   "plugins.banner.window": "This window comes from the plugin “{name}”, not from SketchCraft.",
   "plugins.banner.form": "This form comes from the plugin “{name}”, not from SketchCraft.",
   "plugins.banner.windowRuby": "This window comes from the SketchUp Ruby plugin “{name}”, not from SketchCraft.",
