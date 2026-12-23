@@ -7,6 +7,10 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Deck builder, a plugin you can download.** Type a size, or pick a flat face, and get a deck with its framing: boards (size, gap,
+  direction, an optional picture-frame border), joists, a beam, posts and footings, stairs and a railing with balusters or
+  cable, at the height above the ground you choose. Every part is named for what it is and its lumber size, so Quantities and
+  Cut list count them. The framing is a drawing aid: check your local building code.
 - **Drop a SketchUp file on the window.** A `.skp` dragged in from your files is imported into the model you have open.
   On a Mac, SketchCraft is also listed under **Open With** for `.skp` files; SketchUp stays the default if you have it.
   Thanks to Fenrir.
