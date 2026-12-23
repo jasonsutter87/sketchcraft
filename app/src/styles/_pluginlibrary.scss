@@ -120,7 +120,8 @@
   margin-bottom: 12px;
 }
 
-.lib-search {
+// (the side panels' search boxes are an input with this class: they keep their panel's width)
+.lib-search:not(input) {
   @include inline-row(8px);
   width: 320px;
   border: 1px solid var(--line-strong);

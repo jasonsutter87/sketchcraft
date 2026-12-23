@@ -50,7 +50,7 @@ export function SpaceMouseDialog({ onClose }: { onClose: () => void }) {
       <div className="section-title" style={{ marginTop: 10 }}>
         {t("sm.invert")}
       </div>
-      <div className="row gap" style={{ flexWrap: "wrap" }}>
+      <div className="sm-axes">
         {AXES.map((a) => (
           <label key={a} className="field check">
             <input type="checkbox" checked={s.invert[a]} onChange={(e) => set({ invert: { ...s.invert, [a]: e.target.checked } })} />

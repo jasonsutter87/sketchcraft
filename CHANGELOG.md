@@ -6,6 +6,11 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Drop a SketchUp file on the window.** A `.skp` dragged in from your files is imported into the model you have open.
+  On a Mac, SketchCraft is also listed under **Open With** for `.skp` files; SketchUp stays the default if you have it.
+  Thanks to Fenrir.
+
 ### Changed
 - **Windows with your model in them.** Simplify, Print check, Bend / Taper / Twist and Render now show your model beside
   the settings, and Simplify and Bend / Taper / Twist change it as you try things. Every window has one ✕ in its corner

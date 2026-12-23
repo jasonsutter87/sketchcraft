@@ -770,6 +770,13 @@
   }
 }
 
+// 3D mouse: the axes to flip, in columns
+.sm-axes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 12px;
+}
+
 // Cut plan: the parts list and the stock form
 .cut-plan {
   .cut-fields,
