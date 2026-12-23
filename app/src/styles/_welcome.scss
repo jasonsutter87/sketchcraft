@@ -12,6 +12,11 @@
   overflow: hidden;
 }
 
+/* it has its own Close, in its heading */
+.sheet.welcome .sheet-x {
+  display: none;
+}
+
 .welcome-nav {
   grid-area: 1 / 1;
   display: flex;

@@ -632,6 +632,7 @@ export default {
   "simplify.percent": "Prozent der Dreiecke, die bleiben",
   "simplify.after": "Danach etwa {n} Dreiecke",
   "simplify.apply": "Vereinfachen",
+  "simplify.applyTo": "Auf {n} vereinfachen",
   "simplify.working": "Wird vereinfacht…",
   "simplify.pick": "Wähle zuerst eine Gruppe, eine Komponente oder Flächen",
   "simplify.done": "Vereinfacht: von {before} auf {after} Dreiecke.",

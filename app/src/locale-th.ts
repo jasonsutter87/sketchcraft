@@ -632,6 +632,7 @@ export default {
   "simplify.percent": "เปอร์เซ็นต์ของสามเหลี่ยมที่จะคงไว้",
   "simplify.after": "ประมาณ {n} สามเหลี่ยมหลังลด",
   "simplify.apply": "ลดความซับซ้อน",
+  "simplify.applyTo": "ลดเหลือ {n}",
   "simplify.working": "กำลังลดความซับซ้อน…",
   "simplify.pick": "เลือกกลุ่ม คอมโพเนนต์ หรือหน้าก่อน",
   "simplify.done": "ลดความซับซ้อนแล้ว: {before} สามเหลี่ยม เหลือ {after}",

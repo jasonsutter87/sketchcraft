@@ -632,6 +632,7 @@ export default {
   "simplify.percent": "Phần trăm tam giác giữ lại",
   "simplify.after": "Khoảng {n} tam giác sau khi giảm",
   "simplify.apply": "Đơn giản hóa",
+  "simplify.applyTo": "Đơn giản hóa còn {n}",
   "simplify.working": "Đang đơn giản hóa…",
   "simplify.pick": "Hãy chọn một nhóm, một thành phần hoặc các mặt trước",
   "simplify.done": "Đã đơn giản hóa: từ {before} tam giác xuống {after}.",

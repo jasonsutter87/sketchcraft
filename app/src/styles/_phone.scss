@@ -7,55 +7,124 @@
    sideways are in _workspaces.scss (the panels) and at the end of this file. */
 
 @include phone {
-  /* A dialog is the whole screen, a sheet to scroll, not a card floating on a dimmed page. Windows with their own
-     width and height (Plugins, Render, Settings) give those up here. */
+  /* A dialog comes up from the bottom, as tall as it needs, with its actions by the thumb. Windows with their own width
+     and height (Plugins, Render, Settings) give those up here. */
   .sheet-backdrop {
-    align-items: stretch;
+    align-items: end;
     justify-items: stretch;
   }
 
-  .sheet-backdrop .sheet:not(.welcome) {
+  .sheet-backdrop .sheet {
     width: 100%;
-    height: 100%;
-    max-height: none;
-    padding: 14px;
-    border-radius: 0;
-    box-shadow: none;
+    height: auto;
+    max-height: calc(100% - 28px);
+    padding: 18px 16px 16px;
+    border-radius: 22px 22px 0 0;
   }
 
   .sheet-backdrop .sheet.welcome {
-    width: 100%;
     height: 100%;
     max-height: none;
+    padding: 0;
     border-radius: 0;
     box-shadow: none;
     overflow-y: auto;
   }
 
-  /* the ✕ in the corner of every dialog (SheetClose): the sheet has no backdrop to tap and, on a phone, no Escape key.
-     It is drawn over the corner and stays there while the sheet scrolls; the first thing in the sheet (its title line)
-     leaves it room, so it takes none of a short screen's height. */
   .sheet-x {
-    position: sticky;
-    top: -14px;
-    z-index: 5;
-    display: flex;
-    justify-content: flex-end;
-    height: 0;
-    margin: -14px -14px 0;
+    margin: 0 -8px 0 0;
 
     &-btn {
       @include grid-center-box($tap);
+      margin-top: -8px;
       border-radius: 50%;
-      background: var(--panel, $white);
-      font-size: 20px;
-      line-height: 1;
-      color: var(--muted);
+      font-size: 19px;
     }
 
     + * {
       padding-right: $tap;
     }
+  }
+
+  .sheet-foot {
+    bottom: -16px;
+    margin: 14px -16px -16px;
+    padding: 12px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+
+    .btn {
+      flex: 1 1 auto;
+      justify-content: center;
+    }
+
+    .btn.primary {
+      flex: 99 1 55%;
+    }
+  }
+
+  .sheet-backdrop .sheet.staged {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: auto;
+
+    // over the picture
+    > .sheet-x {
+      position: sticky;
+      top: 8px;
+      right: auto;
+      flex: none;
+      height: 0;
+      margin: 0 8px 0 0;
+
+      .sheet-x-btn {
+        margin-top: 0;
+        box-shadow: 0 2px 8px rgba(16, 15, 26, 0.25);
+      }
+    }
+  }
+
+  .settings-cols {
+    display: block;
+  }
+
+  .settings-nav {
+    display: none;
+  }
+
+  .settings-panes {
+    height: auto;
+    overflow: visible;
+    padding: 0;
+  }
+
+  /* the parts table keeps its columns and moves sideways */
+  .cut-plan .cut-body {
+    overflow-x: auto;
+  }
+
+  .cut-plan .cut-lines {
+    min-width: 700px;
+  }
+
+  .lib-foot .btn.primary {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+
+  .sheet-hero,
+  .staged .render-view {
+    flex: none;
+    height: 200px;
+  }
+
+  .sheet-col {
+    flex: 1 0 auto;
+    overflow: visible;
+    padding: 18px 16px 16px;
+  }
+
+  .sheet.palette .sheet-x {
+    display: flex;
   }
 
   /* the command search starts with its box, which is as wide as the sheet: it stops short of the ✕ */
@@ -64,8 +133,12 @@
   }
 
   .sheet.welcome .sheet-x {
-    top: 0;
+    display: flex;
     margin: 0;
+
+    &-btn {
+      margin-top: 0;
+    }
   }
 
   /* fields a finger can hit, and text big enough not to need zooming */
@@ -79,6 +152,7 @@
 
     .field {
       min-height: $tap - 4px;
+      margin-top: 6px;
     }
 
     input[type="checkbox"],

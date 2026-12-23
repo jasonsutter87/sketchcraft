@@ -632,6 +632,7 @@ export default {
   "simplify.percent": "Pourcentage de triangles à garder",
   "simplify.after": "Environ {n} triangles après",
   "simplify.apply": "Simplifier",
+  "simplify.applyTo": "Simplifier à {n}",
   "simplify.working": "Simplification…",
   "simplify.pick": "Choisissez d’abord un groupe, un composant ou des faces",
   "simplify.done": "Simplifié : de {before} à {after} triangles.",

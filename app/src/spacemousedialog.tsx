@@ -2,7 +2,7 @@
 // orbit or pan is locked. Changes save and apply at once (the live store is spacemousestore.ts).
 
 import { useLocale } from "./locale";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 import { AXES, DEADZONE_RANGE, DEFAULT_SPACEMOUSE, SPEED_RANGE, type SpaceMouseSettings } from "./spacemouse";
 import { inTauri } from "./engine";
 import { spaceMouse, useSpaceMouse } from "./spacemousestore";
@@ -59,14 +59,14 @@ export function SpaceMouseDialog({ onClose }: { onClose: () => void }) {
         ))}
       </div>
       <p className="muted">{t("sm.buttons")}</p>
-      <div className="row gap" style={{ marginTop: 12 }}>
-        <button className="btn small" onClick={() => spaceMouse.set({ ...DEFAULT_SPACEMOUSE })}>
+      <SheetFoot>
+        <button className="btn ghost" onClick={() => spaceMouse.set({ ...DEFAULT_SPACEMOUSE })}>
           {t("sm.reset")}
         </button>
-        <button className="btn small ghost" onClick={onClose}>
-          {t("sm.close")}
+        <button className="btn primary" onClick={onClose}>
+          {t("pos.done")}
         </button>
-      </div>
+      </SheetFoot>
     </Sheet>
   );
 }

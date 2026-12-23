@@ -632,6 +632,7 @@ export default {
   "simplify.percent": "유지할 삼각형 비율",
   "simplify.after": "단순화 후 약 {n}개",
   "simplify.apply": "단순화",
+  "simplify.applyTo": "{n}개로 단순화",
   "simplify.working": "단순화하는 중…",
   "simplify.pick": "먼저 그룹, 컴포넌트 또는 면을 선택하세요",
   "simplify.done": "단순화 완료: 삼각형 {before}개에서 {after}개로.",

@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { type Scene } from "./engine";
 import { store } from "./skins";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 import { keyText, useKeymap, withKeys } from "./keymapstore";
 import { useLocale } from "./locale";
 import { openLink } from "./links";
@@ -344,16 +344,12 @@ export function LearnCenter({ onStart, onClose }: { onStart: (id: string) => voi
           </p>
         </div>
       )}
-      <div className="row gap" style={{ marginTop: 12 }}>
-        <span className="muted small">{t("learn.pressHint").replace("{shortcuts}", () => String(keyText("help.shortcuts") || "?")).replace("{search}", () => String(keyText("help.search") || "Shift+S"))}</span>
-        <button className="btn small ghost" onClick={openGuide} title={t("learn.guideTip")}>
+      <SheetFoot>
+        <span className="muted small foot-note">{t("learn.pressHint").replace("{shortcuts}", () => String(keyText("help.shortcuts") || "?")).replace("{search}", () => String(keyText("help.search") || "Shift+S"))}</span>
+        <button className="btn ghost" onClick={openGuide} title={t("learn.guideTip")}>
           {t("learn.guide")}
         </button>
-        <span style={{ flex: 1 }} />
-        <button className="btn small ghost" onClick={onClose}>
-          {t("cut.close")}
-        </button>
-      </div>
+      </SheetFoot>
     </Sheet>
   );
 }

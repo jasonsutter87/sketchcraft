@@ -632,6 +632,7 @@ export default {
   "simplify.percent": "Persen segitiga yang dipertahankan",
   "simplify.after": "Sekitar {n} segitiga setelahnya",
   "simplify.apply": "Sederhanakan",
+  "simplify.applyTo": "Sederhanakan ke {n}",
   "simplify.working": "Menyederhanakan…",
   "simplify.pick": "Pilih grup, komponen, atau permukaan dulu",
   "simplify.done": "Disederhanakan: {before} segitiga menjadi {after}.",

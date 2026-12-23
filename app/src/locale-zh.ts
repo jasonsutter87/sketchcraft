@@ -632,6 +632,7 @@ export default {
   "simplify.percent": "保留三角形的百分比",
   "simplify.after": "简化后约 {n} 个三角形",
   "simplify.apply": "简化",
+  "simplify.applyTo": "简化到 {n}",
   "simplify.working": "正在简化…",
   "simplify.pick": "请先选择群组、组件或面",
   "simplify.done": "已简化:三角形从 {before} 个减少到 {after} 个。",

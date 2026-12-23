@@ -632,6 +632,7 @@ export default {
   "simplify.percent": "Percentage van de driehoeken om te behouden",
   "simplify.after": "Ongeveer {n} driehoeken daarna",
   "simplify.apply": "Vereenvoudigen",
+  "simplify.applyTo": "Vereenvoudigen naar {n}",
   "simplify.working": "Vereenvoudigen…",
   "simplify.pick": "Kies eerst een groep, een component of vlakken",
   "simplify.done": "Vereenvoudigd: {before} driehoeken teruggebracht tot {after}.",

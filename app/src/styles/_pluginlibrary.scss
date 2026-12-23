@@ -80,6 +80,18 @@
   }
 }
 
+.plugin-none {
+  padding: 12px 14px;
+}
+
+.plugin-net {
+  @include inline-row(6px);
+
+  input[type="checkbox"] {
+    margin: 0;
+  }
+}
+
 .lib-foot {
   @include row(10px);
   padding-top: 12px;

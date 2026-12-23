@@ -632,6 +632,7 @@ export default {
   "simplify.percent": "Procent trójkątów do zachowania",
   "simplify.after": "Po uproszczeniu około {n} trójkątów",
   "simplify.apply": "Uprość",
+  "simplify.applyTo": "Uprość do {n}",
   "simplify.working": "Upraszczam…",
   "simplify.pick": "Najpierw wybierz grupę, komponent lub ściany",
   "simplify.done": "Uproszczono: z {before} trójkątów do {after}.",

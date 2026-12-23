@@ -631,6 +631,7 @@ export default {
   "simplify.percent": "ເປີເຊັນຂອງສາມຫຼ່ຽມທີ່ຈະຮັກສາໄວ້",
   "simplify.after": "ຫຼັງຈາກນັ້ນຈະເຫຼືອປະມານ {n} ສາມຫຼ່ຽມ",
   "simplify.apply": "ຫຼຸດຄວາມລະອຽດ",
+  "simplify.applyTo": "ຫຼຸດລົງເປັນ {n}",
   "simplify.working": "ກຳລັງຫຼຸດຄວາມລະອຽດ…",
   "simplify.pick": "ເລືອກກຸ່ມ, ອົງປະກອບ ຫຼື ພື້ນໜ້າກ່ອນ",
   "simplify.done": "ຫຼຸດຄວາມລະອຽດແລ້ວ: ຈາກ {before} ສາມຫຼ່ຽມ ລົງເຫຼືອ {after}.",

@@ -36,7 +36,7 @@ await story('a Preview render comes out clean', async () => {
   await p.keyboard.type('Render…');
   await wait(300);
   await p.keyboard.press('Enter');
-  const go = p.locator('.render-controls button.btn.small:not(.ghost)').last();
+  const go = p.locator('.render-dlg .sheet-foot button.btn.primary');
   await go.waitFor({ timeout: 5000 });
   // Hold the first reply, including on Render again when the old picture is still visible.
   const render = async () => {

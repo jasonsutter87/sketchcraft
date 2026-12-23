@@ -77,9 +77,6 @@ export function RestoreDialog({ run, onClose, onToast }: { run: Run; onClose: ()
       <div className="sheet-head">
         <b>{t("restore.title")}</b>
         <span className="muted">{t("restore.versions")}</span>
-        <button className="btn" style={{ marginLeft: "auto" }} onClick={onClose}>
-          {t("restore.close")}
-        </button>
       </div>
       {problem && <p className="muted">{problem}</p>}
       {!problem && items === null && <p className="muted">{t("restore.loading")}</p>}

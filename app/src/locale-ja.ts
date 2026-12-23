@@ -632,6 +632,7 @@ export default {
   "simplify.percent": "残す三角形の割合(パーセント)",
   "simplify.after": "簡略化後は約 {n} 個の三角形",
   "simplify.apply": "簡略化",
+  "simplify.applyTo": "{n} に簡略化",
   "simplify.working": "簡略化しています…",
   "simplify.pick": "先にグループ、コンポーネント、または面を選んでください",
   "simplify.done": "簡略化しました:三角形 {before} 個から {after} 個へ。",

@@ -17,7 +17,7 @@ export { allowed, announceChange, batcher, MAX_COMMANDS, MAX_FETCHES, RUBY_REPLA
 export type { RunHandle, ToolPoint, ToolSession } from "./pluginhost";
 export type { PluginField, PluginForm, PluginResult };
 import { formatLength, parseLength } from "./units";
-import { Sheet, SheetClose, SheetHead, useEscapeToClose } from "./sheet";
+import { Sheet, SheetClose, SheetFoot, SheetHead, useEscapeToClose } from "./sheet";
 import { RegionPicker, tilesLoadByThemselves, type Region } from "./regionpicker";
 import { installEntry, loadLibrary, type LibEntry, type Library } from "./pluginlibrary";
 import { autoEnabled, checkEnabled, checkNow, setAutoEnabled, setCheckEnabled, tooNewIn, updatesIn } from "./pluginupdates";
@@ -152,6 +152,7 @@ export function PluginResultDialog({ result, plugin, onClose, onToast, onCutPlan
     if (r.ok) onToast(tr("plugins.saved").replace("{name}", () => String(path.split("/").pop() ?? "")));
     else onToast(cleanLabel(r.error, 300) || tr("plugins.cantSave"), true);
   };
+  const cutPlan = plugin.builtin && plugin.id === "cutlist" && !!onCutPlan;
   return (
     <Sheet onClose={onClose} label={result.title ?? plugin.name} className="plugin-result">
       <div className="sheet-head">
@@ -182,11 +183,11 @@ export function PluginResultDialog({ result, plugin, onClose, onToast, onCutPlan
           </table>
         </div>
       )}
-      <div className="row gap">
+      {(t || cutPlan) && <SheetFoot>
         {t && (
           <>
             <button
-              className="btn small"
+              className={`btn ${cutPlan ? "ghost" : "primary"}`}
               onClick={() =>
                 navigator.clipboard.writeText(tableTsv(t)).then(
                   () => setCopied(true),
@@ -196,20 +197,17 @@ export function PluginResultDialog({ result, plugin, onClose, onToast, onCutPlan
             >
               {copied ? tr("plugins.copied") : tr("plugins.copyTable")}
             </button>
-            <button className="btn small ghost" onClick={save}>
+            <button className="btn ghost" onClick={save}>
               {tr("plugins.saveCsv")}
             </button>
           </>
         )}
-        {plugin.builtin && plugin.id === "cutlist" && onCutPlan && (
-          <button className="btn small primary" data-action="cut-plan" onClick={onCutPlan}>
+        {cutPlan && (
+          <button className="btn primary" data-action="cut-plan" onClick={onCutPlan}>
             {tr("menu.cutPlan")}
           </button>
         )}
-        <button className="btn small ghost" onClick={onClose}>
-          {tr("cut.close")}
-        </button>
-      </div>
+      </SheetFoot>}
     </Sheet>
   );
 }
@@ -482,7 +480,7 @@ export function PluginsDialog({
         )}
         <span className="muted small">{t("plugins.fileKinds")}</span>
         <span className="grow" />
-        <button className="btn small" onClick={onClose}>
+        <button className="btn primary" onClick={onClose}>
           {t("pos.done")}
         </button>
       </div>
@@ -651,21 +649,21 @@ export function PluginFormDialog({ form, plugin, units, done, stop }: { form: Pl
           )}
         </div>
         {bad && <p className="small warn">{bad}</p>}
-        <div className="row gap" style={{ marginTop: 14 }}>
+        <SheetFoot>
           {/* a plugin that keeps asking can be ended from here, not only answered */}
           {stop && !plugin.builtin && (
-            <button type="button" className="btn small ghost" data-action="stop-plugin" onClick={() => (stop(), done(null))}>
+            <button type="button" className="btn ghost" data-action="stop-plugin" onClick={() => (stop(), done(null))}>
               {t("plugins.stopThis")}
             </button>
           )}
           <span style={{ flex: 1 }} />
-          <button type="button" className="btn small ghost" onClick={() => done(null)}>
+          <button type="button" className="btn ghost" onClick={() => done(null)}>
             {t("dialog.cancel")}
           </button>
-          <button type="submit" className="btn small primary">
+          <button type="submit" className="btn primary">
             {form.ok ?? t("dialog.ok")}
           </button>
-        </div>
+        </SheetFoot>
       </form>
     </div>
   );

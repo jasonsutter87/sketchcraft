@@ -632,6 +632,7 @@ export default {
   "simplify.percent": "Korunacak üçgenlerin yüzdesi",
   "simplify.after": "Sonrasında yaklaşık {n} üçgen",
   "simplify.apply": "Basitleştir",
+  "simplify.applyTo": "{n} üçgene sadeleştir",
   "simplify.working": "Basitleştiriliyor…",
   "simplify.pick": "Önce bir grup, bir bileşen veya yüzeyler seçin",
   "simplify.done": "Basitleştirildi: {before} üçgen {after} oldu.",
