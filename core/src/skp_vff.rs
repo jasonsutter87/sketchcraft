@@ -291,7 +291,10 @@ pub fn parse(d: &[u8], version: String) -> Result<SkpFile> {
             // the tags it hides (0x7150) and the placements it hides (0x714b), each a list of (length byte, id) pairs
             let hidden_tags = p.get(0x7150).map(|l| id_list(&l));
             let hidden_placements = p.get(0x714b).map(|l| id_list(&l));
-            file.scenes.push(crate::skp::SkpScene { name, camera, hidden_tags, hidden_placements });
+            // the section planes it cuts with (0x7151), another such list: at most one from the model's own list and one from
+            // each component's; empty when it cuts with none. Bit 64 of its flags (0x7149) says it remembers them (#830)
+            let cuts = p.get(0x7151).filter(|_| p.get(0x7149).is_none_or(|f| f.num() & 64 != 0)).map(|l| id_list(&l));
+            file.scenes.push(crate::skp::SkpScene { name, camera, hidden_tags, hidden_placements, cuts });
         }
     }
 
@@ -560,12 +563,15 @@ fn entities(e: &Node, keys: &Keys, tiles: &mut HashMap<u64, Vec<f64>>) -> Entiti
             }
         }
     }
-    // section planes: 0x1393 holds one 0x445c each, with the cutting plane (a, b, c, d in inches) at 0x445d
+    // section planes: 0x1393 holds one 0x445c each, with the cutting plane (a, b, c, d in inches) at 0x445d,
+    // its id in the header and its name at 0x445e
     for list in e.all(0x1393) {
         for sec in list.all(0x445c) {
             if let Some(p) = sec.get(0x445d).map(|p| p.f64s()) {
                 if p.len() >= 4 {
                     out.sections.push([p[0], p[1], p[2], p[3]]);
+                    out.section_ids.push(sec.get(0x7d0).and_then(|h| id_of(&h)).unwrap_or(0) as u32);
+                    out.section_names.push(sec.get(0x445e).map(|n| n.text()).unwrap_or_default());
                 }
             }
         }

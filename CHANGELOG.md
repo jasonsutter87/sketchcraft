@@ -6,6 +6,49 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.25] - 2026-12-22
+
+The section cuts version: SketchUp files bring their section cuts with them, renders show what they are doing, and big
+models stop slowing themselves down.
+
+### Added
+- **See that a render is working.** The Render window shows a sign and a timer as soon as you start, before the first
+  picture is ready, which on a big model can take a while. As it sharpens, it says whether the graphics card (GPU) or
+  the processor (CPU) did the last pass. **Preview** can now also render at 512 px, for a quicker look. Thanks to
+  rsiqueira. (#914)
+
+### Changed
+- **Stop answers right away.** Stopping a render gives you the Render window back at once, even if the pass under way
+  has to finish in the background. The window also keeps its buttons in view on small screens, and says Blender is
+  optional instead of showing an error when it isn't installed. Thanks to rsiqueira. (#914)
+- **Find things in the Library by any word.** Type the words in any order, with or without accents: "azuoline kede" finds
+  "kėdė ąžuolinė". Thanks to simkaz12. (#913)
+
+### Fixed
+- **Big models no longer slow down on their own.** The check for a read-only file measured the whole model every second
+  and a half, and on a very big one that work piled up in front of renders and edits. Thanks to rsiqueira. (#915)
+- **The Library keeps up with your folder.** Files you add or change outside SketchCraft show up when you come back to
+  the window, with a fresh picture. Thanks to simkaz12. (#913)
+- **The app stays up on a slow start.** If something was selected before the model had finished loading, for example by
+  a plugin, an error page could take the place of the whole app. (#917)
+- **SketchUp section planes inside groups and components come across.** They used to be left out on import. Each now
+  comes in where SketchUp shows it, named after the part it was in. They come in switched off, because in SketchUp they
+  cut only that part and here a section plane cuts the whole model. One that matches a plane the model already has is
+  not added twice. (Refs #831)
+- **SketchUp scenes bring their section cut.** In a SketchUp 2021 or newer file, a scene saved cut by a section plane now
+  turns that plane on here too, and a scene saved uncut turns it off. Section planes also keep their SketchUp names.
+  (Refs #830)
+
+### Security
+- **SketchUp files made to cause trouble are stopped early.** A small file could hold an import for many seconds or take
+  gigabytes of memory, through thousands of section planes or names millions of characters long. Both are limited now.
+  One import brings in up to 200 of the model's own section planes and 200 from inside groups and components, and the
+  import report says how many were left out.
+- **Names from a SketchUp file can't hide anything.** Section and scene names lose invisible characters that could hide or
+  reorder text. A section plane that is damaged or impossibly far away is left out, instead of the whole file being
+  refused.
+- **Library pictures can't be mixed up.** Two files with similar names no longer share a preview picture.
+
 ## [0.3.24] - 2026-12-21
 
 The parity version: send a model back to SketchUp or out to Google Earth, open STL, 3MF and glTF files,
@@ -2427,7 +2470,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.24...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.25...HEAD
+[0.3.25]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.24...v0.3.25
 [0.3.24]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.23...v0.3.24
 [0.3.23]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.22...v0.3.23
 [0.3.22]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.21...v0.3.22
