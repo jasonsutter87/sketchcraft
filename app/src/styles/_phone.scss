@@ -22,15 +22,6 @@
     border-radius: 22px 22px 0 0;
   }
 
-  .sheet-backdrop .sheet.welcome {
-    height: 100%;
-    max-height: none;
-    padding: 0;
-    border-radius: 0;
-    box-shadow: none;
-    overflow-y: auto;
-  }
-
   .sheet-x {
     margin: 0 -8px 0 0;
 
@@ -83,6 +74,11 @@
     }
   }
 
+  // the whole sheet scrolls here, and it has no padding of its own for the bar to reach over
+  .sheet.staged .sheet-foot {
+    bottom: 0;
+  }
+
   .settings-cols {
     display: block;
   }
@@ -130,15 +126,6 @@
   /* the command search starts with its box, which is as wide as the sheet: it stops short of the ✕ */
   .sheet.palette .sheet-x + input {
     width: calc(100% - #{$tap});
-  }
-
-  .sheet.welcome .sheet-x {
-    display: flex;
-    margin: 0;
-
-    &-btn {
-      margin-top: 0;
-    }
   }
 
   /* fields a finger can hit, and text big enough not to need zooming */
@@ -593,6 +580,50 @@
 }
 
 /* ---------- sideways: a short screen ---------- */
+
+/* sideways, a window's picture stands beside the choices again: the screen has the width, not the height */
+@include phone-landscape {
+  .sheet-backdrop .sheet.staged {
+    display: grid;
+    grid-template-columns: 36% minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    height: calc(100% - 12px);
+    max-height: none;
+    overflow: hidden;
+
+    > .sheet-x {
+      position: absolute;
+      top: 8px;
+      right: 0;
+    }
+  }
+
+  .sheet.staged .sheet-hero,
+  .staged .render-view {
+    height: auto;
+  }
+
+  .sheet.staged .sheet-col {
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .sheet.staged .sheet-foot {
+    bottom: -16px;
+  }
+
+  .sheet.staged.welcome .welcome-head {
+    padding-right: 48px;
+  }
+
+  .sheet.staged.welcome .welcome-again {
+    flex: 1;
+  }
+
+  .sheet.staged.welcome .sheet-foot .btn.primary {
+    flex: 0 0 auto;
+  }
+}
 
 @include phone-landscape {
   .topbar {

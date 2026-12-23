@@ -6,6 +6,15 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **Windows with your model in them.** Simplify, Print check, Bend / Taper / Twist and Render now show your model beside
+  the settings, and Simplify and Bend / Taper / Twist change it as you try things. Every window has one ✕ in its corner
+  and its actions along the bottom, the main one last. On a phone, windows come up from the bottom.
+- **A new welcome screen.** Pictures of the starter models, rendered in SketchCraft, with the one you point at shown
+  large. Each look is one card, in feet or metres depending on your language and region; Units changes it.
+- **Learn shows each lesson.** Lessons have their demo playing on the card.
+- **Settings has a list of its sections** on the left.
+
 ### Fixed
 - **Textures from newer SketchUp files come in at the right size.** Floor tiles, wood and photos in files from SketchUp
   2021 and later could show up many times too small, repeated over and over. They now use the size saved in the file,

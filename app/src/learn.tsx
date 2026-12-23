@@ -296,6 +296,11 @@ export function LearnCenter({ onStart, onClose }: { onStart: (id: string) => voi
         <div className="learn-grid">
           {lessons.map((l) => (
             <article key={l.id} className={`learn-card ${done.includes(l.id) ? "done" : ""}`}>
+              {l.demo && demos[l.demo] && (
+                <button className="demo-frame" onClick={() => setWatching(l.demo!)} aria-label={`${t("learn.watchFirst")}: ${t(`learn.lesson.${l.id}.title`)}`}>
+                  {reduce ? <span className="demo-still">{t("learn.playDemo")}</span> : <img src={demos[l.demo].gif} alt="" loading="lazy" />}
+                </button>
+              )}
               <header>
                 <b>{t(`learn.lesson.${l.id}.title`)}</b>
                 <span className="muted small">{done.includes(l.id) ? t("learn.done") : t("learn.meta").replace("{minutes}", () => String(String(l.minutes))).replace("{steps}", () => String(String(l.steps.length)))}</span>
@@ -306,12 +311,12 @@ export function LearnCenter({ onStart, onClose }: { onStart: (id: string) => voi
                   <li key={i}>{t(`learn.step.${l.id}.${i}.do`)}</li>
                 ))}
               </ol>
-              <div className="row gap">
+              <div className="row gap learn-go">
                 <button className="btn small" onClick={() => onStart(l.id)}>
                   {done.includes(l.id) ? t("learn.again") : t("learn.start")}
                 </button>
                 {l.demo && demos[l.demo] && (
-                  <button className="btn small ghost" onClick={() => (setTab("watch"), setWatching(l.demo!))}>
+                  <button className="btn small ghost" onClick={() => setWatching(l.demo!)}>
                     {t("learn.watchFirst")}
                   </button>
                 )}
