@@ -7,6 +7,9 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Gears plugin (download).** True involute spur, helical, herringbone, ring, rack and bevel gears by module or diametral pitch, with
+  backlash, a bore with an ISO keyway, a hub, and undercut handled or warned about. **Gear pair…** makes two that mesh, at the
+  right centre distance and turned to fit. Refs #865.
 - **Drop a SketchUp file on the window.** A `.skp` dragged in from your files is imported into the model you have open.
   On a Mac, SketchCraft is also listed under **Open With** for `.skp` files; SketchUp stays the default if you have it.
   Thanks to Fenrir.
