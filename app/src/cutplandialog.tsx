@@ -147,12 +147,12 @@ export function CutPlanDialog({ sel, units, run, onClose, onSay }: { sel: Sel; u
       return (
         <div className="cut-cnc">
           <p className="muted" style={{ margin: "2px 0 8px" }}>{t("cut.cnc.note")}</p>
-          <div className="row gap" style={{ flexWrap: "wrap", alignItems: "flex-end" }}>
-            <label className="field" style={{ width: 150 }}>
+          <div className="cut-fields">
+            <label className="field">
               <span>{t("cut.cnc.tool")} ({su})</span>
               <input value={tool} inputMode="decimal" onChange={(e) => setTool(e.target.value)} aria-label={t("cut.cnc.tool")} />
             </label>
-            <label className="row gap" style={{ alignItems: "center" }}>
+            <label className="cut-check">
               <input type="checkbox" checked={dogbones} onChange={(e) => setDogbones(e.target.checked)} aria-label={t("cut.cnc.dogbones")} />
               <span>{t("cut.cnc.dogbones")}</span>
             </label>

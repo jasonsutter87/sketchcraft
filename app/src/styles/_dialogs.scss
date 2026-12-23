@@ -800,6 +800,10 @@
       flex: 1 1 280px;
     }
   }
+  // the CNC tool's size is a short number, with its tick beside the box
+  .cut-cnc .cut-fields .field {
+    flex: 0 0 210px;
+  }
   .cut-band-pick {
     .field {
       flex: 0 1 190px;
@@ -848,7 +852,7 @@
       width: 136px;
     }
     th:nth-child(7) {
-      width: 64px;
+      width: 88px;
     }
     td select {
       width: 100%;
