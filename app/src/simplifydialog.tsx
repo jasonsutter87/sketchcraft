@@ -18,7 +18,7 @@ export function SimplifyDialog({ sel: opened, run, look, onClose, onSay, onDone,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<boolean | null>(null);
-  const { shown, later, takeBack } = usePreviewStep(run);
+  const { shown, later, last, takeBack } = usePreviewStep(run);
   const picture = usePicture(() => look(sel), look);
   useEffect(() => {
     let live = true;
@@ -55,9 +55,10 @@ export function SimplifyDialog({ sel: opened, run, look, onClose, onSay, onDone,
   }, [percent, preview, triangles]);
   const close = () => {
     setBusy(true);
-    void later(async () => {
+    void last(async () => {
       await takeBack();
       onClose();
+      return true;
     });
   };
   const apply = () => {
@@ -68,19 +69,20 @@ export function SimplifyDialog({ sel: opened, run, look, onClose, onSay, onDone,
     }
     setError(null);
     setBusy(true);
-    void later(async () => {
+    void last(async () => {
       // done afresh, so what it says is about the whole step
       await takeBack();
       const r = await run(made.cmd);
       setBusy(false);
       if (!r.ok) {
         setError(r.error ?? t("simplify.err.generic"));
-        return;
+        return false;
       }
       const said = simplifySummary(r, t, language);
       onSay(said.text, said.bad);
       onDone();
       onClose();
+      return true;
     });
   };
   return (

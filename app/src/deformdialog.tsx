@@ -1,7 +1,7 @@
 // Tools > Bend / Taper / Twist…: deform the selection along an axis. The engine does the work (`deform`, core/src/deform.rs);
 // the form is deform.ts. With Preview on, each change is shown by doing it (one undo step) and taking it back before the
 // next, so Apply keeps what is on screen and Cancel leaves the model as it was.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { deformCommand, DEFORM_DEFAULTS, withKind, type AxisChoice, type CrossChoice, type DeformForm, type DeformKind, type TowardChoice } from "./deform";
 import { useLocale } from "./locale";
 import { usePicture, usePreviewStep } from "./modelpreview";
@@ -20,7 +20,9 @@ export function DeformDialog({ sel, run, look, onSay, onClose }: { sel: Sel; run
   const [preview, setPreview] = useState(true);
   const [msg, setMsg] = useState<{ text: string; bad: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const { shown, later, takeBack } = usePreviewStep(run);
+  const { shown, later, last, takeBack } = usePreviewStep(run);
+  // the form the preview on screen was made from
+  const shownFor = useRef<DeformForm | null>(null);
   const picture = usePicture(() => look(sel), look);
   const set = <K extends keyof DeformForm>(k: K, v: DeformForm[K]) => setF((o) => ({ ...o, [k]: v }));
 
@@ -36,6 +38,7 @@ export function DeformDialog({ sel, run, look, onSay, onClose }: { sel: Sel; run
       return false;
     }
     shown.current = true;
+    shownFor.current = form;
     const notes = Array.isArray(r.notes) ? (r.notes as string[]) : [];
     setMsg(notes.length ? { text: notes.join(" "), bad: false } : null);
     return true;
@@ -58,21 +61,25 @@ export function DeformDialog({ sel, run, look, onSay, onClose }: { sel: Sel; run
   }, [f, preview]);
 
   const cancel = () => {
-    void later(async () => {
+    void last(async () => {
       await takeBack();
       onClose();
+      return true;
     });
   };
   const apply = () => {
     setBusy(true);
-    void later(async () => {
+    void last(async () => {
+      // a preview of an earlier form (Apply pressed right after a change) is not what was asked for
+      if (shownFor.current !== f) await takeBack();
       if (!shown.current && !(await doIt(f))) {
         setBusy(false);
-        return;
+        return false;
       }
       shown.current = false; // kept
       onSay(t(`deform.done.${f.kind}`));
       onClose();
+      return true;
     });
   };
 

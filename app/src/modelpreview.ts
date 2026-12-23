@@ -3,17 +3,36 @@
 import { useEffect, useRef, useState } from "react";
 import type { Run } from "./panelkit";
 
-/** Previews and takes-backs run one after another, never overlapping. `shown` says a preview's step is on the undo stack. */
-export function usePreviewStep(run: Run) {
-  const shown = useRef(false);
-  const chain = useRef<Promise<void>>(Promise.resolve());
-  const later = (job: () => Promise<void>) => (chain.current = chain.current.then(job, job));
-  const takeBack = async () => {
-    if (!shown.current) return;
-    shown.current = false;
-    await run({ cmd: "undo" }, { quiet: true });
+/** A window's previews, takes-backs and last step, one after another, never overlapping. `shown` says a preview's step is
+ *  on the undo stack. */
+export function previewSteps(run: Run) {
+  const shown = { current: false };
+  let chain: Promise<unknown> = Promise.resolve();
+  let closing = false;
+  const queue = (job: () => Promise<unknown>) => (chain = chain.then(job, job));
+  return {
+    shown,
+    /** queue a preview; none runs once the window is on its way out, or it would change the model behind a closed window */
+    later: (job: () => Promise<void>) => queue(async () => (closing ? undefined : job())),
+    /** queue the step that closes the window (apply or cancel); `false` from it means the window stays open after all */
+    last: (job: () => Promise<boolean>) => {
+      closing = true;
+      return queue(async () => {
+        closing = await job();
+      });
+    },
+    takeBack: async () => {
+      if (!shown.current) return;
+      shown.current = false;
+      await run({ cmd: "undo" }, { quiet: true });
+    },
   };
-  return { shown, later, takeBack };
+}
+
+export function usePreviewStep(run: Run) {
+  const now = useRef(run);
+  now.current = run;
+  return useState(() => previewSteps((cmd, how) => now.current(cmd, how)))[0];
 }
 
 /** How long a changed model may take to reach the view before its picture is taken again. */

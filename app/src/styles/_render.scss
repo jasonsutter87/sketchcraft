@@ -141,24 +141,42 @@
   margin-right: auto;
 }
 
+/* one setting to a row: its name and value on the left, the control on the right */
 .render-more {
-  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px 20px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
   margin: 0;
-  padding: 10px 12px 12px;
-  border: 1px solid var(--line, #e3e5ec);
-  border-radius: 10px;
+  padding: 10px 0 4px;
+  border: 0;
+  border-top: 1px solid var(--line, #e3e5ec);
+
+  .field {
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 32px;
+    margin: 0;
+
+    > span:first-child {
+      flex: 1;
+      min-width: 0;
+    }
+
+    > .row {
+      flex: none;
+    }
+  }
 
   .field input[type="range"] {
-    width: 130px;
+    flex: none;
+    width: 150px;
     padding: 0;
     border: 0;
     background: none;
   }
 
   .field select {
+    flex: none;
     width: 190px;
   }
 
@@ -169,17 +187,13 @@
   }
 
   .field.check {
+    justify-content: flex-start;
     gap: 6px;
-    margin-top: 0;
   }
 
   > .btn {
     justify-self: start;
     margin-top: 6px;
-  }
-
-  @media (max-width: 720px) {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -215,18 +229,31 @@
 
 /* the HDRI choice in "More settings": a file, then its turn and strength */
 .render-hdri {
-  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px 20px;
+  gap: 4px;
 
   .render-hdri-file {
-    grid-column: 1 / -1;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    font-size: $font-m;
-    color: var(--muted);
+    gap: 4px 8px;
+    font-size: $font-l;
+
+    > span:first-child {
+      flex: 1;
+    }
+
+    .btn {
+      flex: none;
+      white-space: nowrap;
+    }
+
+    // "None: the plain sky", under the name and the button
+    .btn + span {
+      flex: 1 0 100%;
+      color: var(--muted);
+      font-size: $font-m;
+    }
   }
 }
 
