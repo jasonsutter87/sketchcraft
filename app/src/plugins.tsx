@@ -459,31 +459,30 @@ export function PluginsDialog({
       </div>
       )}
       <input ref={file} type="file" accept=".zip,.rbz,.rb,application/zip" hidden onChange={(e) => (install(e.target.files?.[0]), (e.target.value = ""))} />
-      <div className="lib-foot">
+      <SheetFoot>
         {tab === "browse" ? (
           <span className="lib-note">
             <Icons.shield />
             {t("lib.sandbox")}
           </span>
         ) : (
-          <button className="btn small" data-testid="get-plugins" onClick={() => setTab("browse")}>
+          <button className="btn ghost" data-testid="get-plugins" onClick={() => setTab("browse")}>
             {t("menu.getPlugins")}
           </button>
         )}
-        <button className="btn small" onClick={() => file.current?.click()} disabled={busy}>
+        <button className="btn ghost" onClick={() => file.current?.click()} disabled={busy}>
           {busy ? t("plugins.installing") : t("plugins.installFile")}
         </button>
         {list.dir && (
-          <button className="btn small ghost" onClick={() => exec({ cmd: "reveal", path: list.dir })}>
+          <button className="btn ghost" onClick={() => exec({ cmd: "reveal", path: list.dir })}>
             {t("plugins.openFolder")}
           </button>
         )}
-        <span className="muted small">{t("plugins.fileKinds")}</span>
-        <span className="grow" />
+        <span className="foot-note muted small">{t("plugins.fileKinds")}</span>
         <button className="btn primary" onClick={onClose}>
           {t("pos.done")}
         </button>
-      </div>
+      </SheetFoot>
       {asking && <LibraryConfirm e={asking.e} onAnswer={answer} />}
     </Sheet>
   );
