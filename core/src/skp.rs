@@ -1104,10 +1104,10 @@ fn shown_name(name: &str, most: usize) -> String {
 /// The longest component, tag or material name an import keeps, in characters.
 const MAX_NAME: usize = 200;
 
-/// Cut the names that are copied onto every placement, group and face to `MAX_NAME`, before any copy is made: a component
+/// Cut the names that are copied onto every placement, group and face, or listed in the report, to `MAX_NAME`, before any copy is made: a component
 /// with a name of 65,000 characters placed 40,000 times would be gigabytes, from a file of a few MB.
 fn cap_names(file: &mut SkpFile) {
-    let names = file.definitions.values_mut().map(|(n, _)| n).chain(file.layers.values_mut().map(|(n, _)| n)).chain(file.materials.values_mut().map(|(n, _)| n));
+    let names = file.definitions.values_mut().map(|(n, _)| n).chain(file.layers.values_mut().map(|(n, _)| n)).chain(file.materials.values_mut().map(|(n, _)| n)).chain(&mut file.tags).chain([&mut file.version]);
     for n in names {
         if let Some((end, _)) = n.char_indices().nth(MAX_NAME) {
             n.truncate(end);
@@ -2723,7 +2723,11 @@ fn build_report(file: &SkpFile, s: &ImportSummary, dims_skipped: usize, texts: u
         textures: file.textures.len(),
         skipped: Vec::new(),
     };
-    let mut skip = |what: &str, count: Option<usize>, why: &str, items: Vec<String>| r.skipped.push(ReportSkip { what: what.into(), count, why: why.into(), items });
+    let mut skip = |what: &str, count: Option<usize>, why: &str, items: Vec<String>| {
+        // whatever the file's words are, the report stays one a person (or an agent) can read
+        let items = items.iter().take(MAX_LISTED_LABELS).map(|i| i.chars().take(MAX_LISTED_CHARS).collect()).collect();
+        r.skipped.push(ReportSkip { what: what.into(), count, why: why.into(), items })
+    };
     // pictures that could not be read: each kept its material's color
     let mut lost: Vec<String> = file.textured.iter().filter(|k| !file.textures.contains_key(k)).filter_map(|k| file.materials.get(k).map(|m| m.0.clone())).collect();
     lost.sort();
@@ -2778,6 +2782,8 @@ pub const ATTACH_TOL: f64 = 0.001 * INCH;
 const ATTACH_WORK: usize = 50_000_000;
 /// Skipped labels listed by their words in the summary.
 const MAX_LISTED_LABELS: usize = 50;
+/// The most characters of each thing listed in the report.
+const MAX_LISTED_CHARS: usize = 2_000;
 
 /// About how many vertices and edges `Model::anchor_near` looks at: the model's own and each placed definition's.
 fn geometry_size(m: &Model) -> usize {
@@ -3145,6 +3151,12 @@ mod tests {
         // a material's key is its name after "skp:"
         assert!(m.tags.keys().chain(m.materials.keys()).all(|k| k.trim_start_matches("skp:").len() <= MAX_NAME));
         assert!(m.size_estimate() < 5_000_000, "{}", m.size_estimate());
+        // tags the reader couldn't number are listed in the report, and so is the file's version
+        let f = SkpFile { tags: (0..60).map(|i| format!("{i}{}", long("t"))).collect(), version: long("v"), roots: vec![Entities::default()], ..Default::default() };
+        let s = import_parsed(&mut Model::default(), f, DVec3::ZERO, "x").unwrap();
+        let tags = s.report.skipped.iter().find(|k| k.what == "tags").unwrap();
+        assert_eq!((tags.count, tags.items.len()), (Some(60), MAX_LISTED_LABELS));
+        assert!(tags.items.iter().all(|t| t.len() == MAX_NAME) && s.version.len() == MAX_NAME);
     }
 
     #[test]
