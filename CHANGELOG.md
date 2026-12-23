@@ -11,6 +11,9 @@ What changed in each SketchCraft release, newest first. The format follows
   comes in where SketchUp shows it, named after the part it was in. They come in switched off, because in SketchUp they
   cut only that part and here a section plane cuts the whole model. One that matches a plane the model already has is
   not added twice. (Refs #831)
+- **SketchUp scenes bring their section cut.** In a SketchUp 2021 or newer file, a scene saved cut by a section plane now
+  turns that plane on here too, and a scene saved uncut turns it off. Section planes also keep their SketchUp names.
+  (Refs #830)
 
 ## [0.3.24] - 2026-12-21
 

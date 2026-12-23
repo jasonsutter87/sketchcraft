@@ -841,6 +841,10 @@ pub struct Entities {
     pub texts: Vec<SkpText>,
     /// section planes in this context, each as (a, b, c, d) in inches (a·x + b·y + c·z + d = 0)
     pub sections: Vec<[f64; 4]>,
+    /// for each of `sections`, its id in the file (the scenes name the planes they cut with by it; 0: none) and its name.
+    /// Both empty in classic files, where the reader doesn't find them.
+    pub section_ids: Vec<u32>,
+    pub section_names: Vec<String>,
 }
 
 /// A text label as the file has it. Not placed in the model (see `Reader::text_label`).
@@ -942,6 +946,8 @@ pub struct SkpScene {
     pub hidden_tags: Option<Vec<u32>>,
     /// the placements (groups and components, by their id in the file) it hides, when it remembers hidden geometry
     pub hidden_placements: Option<Vec<u32>>,
+    /// the section planes (by their id in the file) it cuts with, when it remembers them
+    pub cuts: Option<Vec<u32>>,
 }
 
 /// SketchUp's camera as the file keeps it (inches): the view it opens on.
@@ -959,13 +965,16 @@ pub struct SkpCamera {
 const MAX_SCENES: usize = 200;
 
 /// The file's scenes as saved views (name, camera and, where the scene remembers them, the tags it shows and the
-/// groups and components it hides). A scene
-/// with no camera is left out; a name already taken gets a number. Returns how many came in, and how many of those
-/// remembered tag visibility in the file but came without it (past the size budget).
-fn add_scenes(m: &mut Model, file: &SkpFile, placements: &HashMap<u32, Id>, at: DVec3) -> (usize, usize, usize) {
+/// groups and components it hides, and the section plane it cuts with). A scene
+/// with no camera is left out; a name already taken gets a number. `cuts`: the model's own section planes by their id in
+/// the file, each as [origin, normal]. Returns how many came in, how many of those
+/// remembered tag visibility in the file but came without it (past the size budget), how many hide something out of
+/// reach, and how many cut with a plane inside a group or component.
+fn add_scenes(m: &mut Model, file: &SkpFile, placements: &HashMap<u32, Id>, cuts: &HashMap<u32, [f64; 6]>, at: DVec3) -> (usize, usize, usize, usize) {
     let mut n = 0;
     let mut untagged = 0;
     let mut partly_hidden = 0;
+    let mut cutting_parts = 0;
     // what one scene's copy of the tag table weighs, worked out before any copy is made; scenes share a budget, so many
     // scenes of many tags (or very long tag names) can't grow without bound: a scene past it keeps its camera and its tags
     // are left as they are
@@ -1016,10 +1025,15 @@ fn add_scenes(m: &mut Model, file: &SkpFile, placements: &HashMap<u32, Id>, at: 
             }
             None => None,
         };
-        m.views.push(crate::model::View { name, eye: (at + c.eye * INCH).to_array(), target: (at + c.target * INCH).to_array(), fov: c.fov, photo: None, style: None, tags, hidden, section: None, only: None, axes: None, sun: None, active_tag: None });
+        // the plane it cuts the model with (#830). One inside a group or component cuts only that in SketchUp, and would cut
+        // everything here, so such a scene comes in uncut and is counted
+        let named = sc.cuts.as_deref().unwrap_or_default();
+        let section = named.iter().find_map(|id| cuts.get(id).copied());
+        cutting_parts += named.iter().any(|id| !cuts.contains_key(id)) as usize;
+        m.views.push(crate::model::View { name, eye: (at + c.eye * INCH).to_array(), target: (at + c.target * INCH).to_array(), fov: c.fov, photo: None, style: None, tags, hidden, section, only: None, axes: None, sun: None, active_tag: None });
         n += 1;
     }
-    (n, untagged, partly_hidden)
+    (n, untagged, partly_hidden, cutting_parts)
 }
 
 /// All the scenes' copies of the tag table together may weigh this much (bytes of names and bookkeeping).
@@ -1077,6 +1091,16 @@ fn section_from_plane(plane: [f64; 4], at: DVec3) -> (DVec3, DVec3) {
     (at + origin * INCH, n)
 }
 
+/// What an imported section plane is called: its name in the file, or "Section n". `within`: the part it was in.
+fn section_name(m: &Model, named: Option<&String>, within: Option<&str>) -> String {
+    let name: String = named.map(|n| n.trim().chars().take(60).collect()).unwrap_or_default();
+    let name = if name.is_empty() { format!("Section {}", m.sections.len() + 1) } else { name };
+    match within {
+        Some(w) => format!("{name} ({w})"),
+        None => name,
+    }
+}
+
 /// The same plane once its component is placed by `t` (metres). The normal goes by the inverse transpose, so a stretched,
 /// skewed or mirrored placement keeps the plane and the side it cuts. None when the placement flattens it.
 fn placed_section(plane: [f64; 4], t: DMat4) -> Option<(DVec3, DVec3)> {
@@ -1101,8 +1125,8 @@ struct NestedSections<'f> {
     holding: HashMap<u32, Vec<&'f (u32, DMat4)>>,
     /// the model's own planes (the first `MAX_NESTED_SECTIONS`): a point and the normal
     own: Vec<(DVec3, DVec3)>,
-    /// (what it was in, a point on it, its normal)
-    found: Vec<(String, DVec3, DVec3)>,
+    /// (what it was in, a point on it, its normal, its name in the file)
+    found: Vec<(String, DVec3, DVec3, Option<&'f String>)>,
     left_out: usize,
     visits: usize,
     /// the definitions being walked, outermost first: a loop in a damaged file ends there
@@ -1140,8 +1164,8 @@ impl<'f> NestedSections<'f> {
         self.visits += 1;
         let file = self.file;
         let Some((label, ents)) = file.definitions.get(&key) else { return };
-        for (origin, normal) in ents.sections.iter().filter_map(|p| placed_section(*p, t)) {
-            if self.own.iter().map(|(o, n)| (o, n)).chain(self.found.iter().map(|(_, o, n)| (o, n))).any(|(o, n)| n.dot(normal) > 1.0 - 1e-9 && (origin - *o).dot(normal).abs() < 1e-6) {
+        for (i, (origin, normal)) in ents.sections.iter().enumerate().filter_map(|(i, p)| Some((i, placed_section(*p, t)?))) {
+            if self.own.iter().map(|(o, n)| (o, n)).chain(self.found.iter().map(|(_, o, n, _)| (o, n))).any(|(o, n)| n.dot(normal) > 1.0 - 1e-9 && (origin - *o).dot(normal).abs() < 1e-6) {
                 continue;
             }
             if self.found.len() >= MAX_NESTED_SECTIONS {
@@ -1149,7 +1173,7 @@ impl<'f> NestedSections<'f> {
                 continue;
             }
             let within = if label.is_empty() || label.starts_with("Group#") { "Group".to_string() } else { label.chars().take(60).collect() };
-            self.found.push((within, origin, normal));
+            self.found.push((within, origin, normal, ents.section_names.get(i)));
         }
         self.path.push(key);
         let s = DMat4::from_scale(DVec3::splat(INCH));
@@ -2140,6 +2164,8 @@ fn import_parsed(m: &mut Model, file: SkpFile, at: DVec3, name: &str) -> Result<
     let mut attach_budget = ATTACH_WORK;
     let mut imported_sections: Vec<Id> = Vec::new();
     let mut nested = NestedSections::new(&file);
+    // the model's own section planes by their id in the file, for the scenes that cut with them
+    let mut cuts: HashMap<u32, [f64; 6]> = HashMap::new();
     for root in &file.roots {
         let before = b.faces;
         b.fill_into(m, root, gid, base, None);
@@ -2150,12 +2176,16 @@ fn import_parsed(m: &mut Model, file: SkpFile, at: DVec3, name: &str) -> Result<
         let to_world = |p: DVec3| at + p * INCH;
         // section planes: bring them across as real, named section planes (#803) — they were being dropped. Those inside
         // groups and components follow, once everything is placed (#831).
-        for &plane in &root.sections {
+        for (i, &plane) in root.sections.iter().enumerate() {
             let (origin, normal) = section_from_plane(plane, at);
             if normal.length() > 1e-9 && origin.is_finite() {
                 let id = m.new_id();
-                let name = format!("Section {}", m.sections.len() + 1);
-                m.sections.push(crate::model::SectionPlane { id, name, origin: origin.to_array(), normal: normal.normalize().to_array() });
+                let name = section_name(m, root.section_names.get(i), None);
+                let (o, n) = (origin.to_array(), normal.normalize().to_array());
+                m.sections.push(crate::model::SectionPlane { id, name, origin: o, normal: n });
+                if let Some(&sid) = root.section_ids.get(i).filter(|s| **s != 0) {
+                    cuts.insert(sid, [o[0], o[1], o[2], n[0], n[1], n[2]]);
+                }
                 imported_sections.push(id);
                 if nested.own.len() < MAX_NESTED_SECTIONS {
                     nested.own.push((origin, normal.normalize()));
@@ -2254,9 +2284,9 @@ fn import_parsed(m: &mut Model, file: SkpFile, at: DVec3, name: &str) -> Result<
     }
     // Section planes inside groups and components. In SketchUp one of these cuts only what it is in; SketchCraft's cut the
     // whole model, so they come in switched off, for the person to turn on.
-    for (within, origin, normal) in nested.found {
+    for (within, origin, normal, named) in nested.found {
         let id = m.new_id();
-        let name = format!("Section {} ({within})", m.sections.len() + 1);
+        let name = section_name(m, named, Some(&within));
         m.sections.push(crate::model::SectionPlane { id, name, origin: origin.to_array(), normal: normal.to_array() });
         summary.sections += 1;
     }
@@ -2276,7 +2306,7 @@ fn import_parsed(m: &mut Model, file: SkpFile, at: DVec3, name: &str) -> Result<
     }
     summary.openings_cut = cut_glued_openings(m);
     summary.camera = file.camera.map(|c| ((at + c.eye * INCH).to_array(), (at + c.target * INCH).to_array(), c.fov));
-    (summary.scenes, summary.scenes_without_tags, summary.scenes_hiding_parts) = add_scenes(m, &file, &b.placements, at);
+    (summary.scenes, summary.scenes_without_tags, summary.scenes_hiding_parts, summary.scenes_cutting_parts) = add_scenes(m, &file, &b.placements, &cuts, at);
     summary.report = build_report(&file, &summary, dims_skipped, texts);
     // drop definitions nothing uses (SketchUp keeps unused ones in the file)
     summary.components = m.definitions.len();
@@ -2603,6 +2633,8 @@ pub struct ImportSummary {
     pub scenes_without_tags: usize,
     /// of those, the ones that hide something SketchCraft can't hide in a scene: a part inside a shared component
     pub scenes_hiding_parts: usize,
+    /// of those, the ones that cut with a section plane inside a group or component, which come in uncut
+    pub scenes_cutting_parts: usize,
     /// the words of the text labels left out (the first `MAX_LISTED_LABELS`), so they can be added by hand
     pub skipped_labels: Vec<String>,
     /// what came across and what did not, for the person to read (the app's report after an import)
@@ -2666,6 +2698,9 @@ fn build_report(file: &SkpFile, s: &ImportSummary, dims_skipped: usize, texts: u
     }
     if s.scenes_hiding_parts > 0 {
         skip("scene hidden parts", Some(s.scenes_hiding_parts), "these scenes hide parts that sit inside a component shared by several placements; SketchCraft hides whole groups and components per scene, so those parts stay shown", Vec::new());
+    }
+    if s.scenes_cutting_parts > 0 {
+        skip("scene section cuts", Some(s.scenes_cutting_parts), "these scenes cut only one group or component; a section plane here cuts the whole model, so those cuts are left off", Vec::new());
     }
     if s.scenes_without_tags > 0 {
         skip("scene tag visibility", Some(s.scenes_without_tags), "the file has so many tags and scenes that these scenes came in with their cameras but not which tags they show; showing them leaves your tags as they are", Vec::new());
@@ -3032,6 +3067,16 @@ mod tests {
         // (each is in the file twice, the second in a group: once here, #831)
         assert_eq!(summary.sections, 10);
         assert_eq!(m.sections.len(), summary.sections);
+        // the scenes that cut with one say which (#830): 17 of the 32
+        assert_eq!(m.views.iter().filter(|v| v.section.is_some()).count(), 17);
+        for (scene, plane) in [("Basement plan", Some("Section 2")), ("Main Floor plan", Some("Section 1")), ("Garage section", Some("Section 7")), ("Site plan", None)] {
+            let v = m.views.iter().find(|v| v.name == scene).unwrap().clone();
+            let mut m = m.clone();
+            m.apply_view(&v);
+            let on: Vec<&str> = m.sections.iter().filter(|s| m.active_sections.contains(&s.id)).map(|s| s.name.as_str()).collect();
+            assert_eq!(on, plane.into_iter().collect::<Vec<_>>(), "{scene}");
+            assert_eq!(m.sections.len(), 10, "{scene}: the plane there is, not another");
+        }
         // with several, none is forced active (that's the person's/scene's choice, #811)
         assert!(m.active_sections.is_empty(), "several sections shouldn't auto-activate");
     }
@@ -3212,7 +3257,7 @@ mod tests {
         let cam = SkpCamera { eye: DVec3::new(10.0, 10.0, 10.0), target: DVec3::ZERO, up: DVec3::Z, fov: 35.0, perspective: true };
         for i in 0..scenes {
             let hidden = (0..hidden_ids as u32).map(|k| 1_000_000 + k).chain([1, 2]).collect();
-            f.scenes.push(SkpScene { name: format!("s{i}"), camera: Some(cam), hidden_tags: Some(hidden), hidden_placements: None });
+            f.scenes.push(SkpScene { name: format!("s{i}"), camera: Some(cam), hidden_tags: Some(hidden), hidden_placements: None, cuts: None });
         }
         f
     }
@@ -3224,7 +3269,7 @@ mod tests {
         let f = scenes_file(1000, 8000, 200, 0);
         let mut m = Model::default();
         let t = std::time::Instant::now();
-        let (came, untagged, _) = add_scenes(&mut m, &f, &HashMap::new(), DVec3::ZERO);
+        let (came, untagged, ..) = add_scenes(&mut m, &f, &HashMap::new(), &HashMap::new(), DVec3::ZERO);
         assert_eq!(came, 200);
         // the scenes past the budget are counted, so the import can say so (#580)
         assert_eq!(untagged, m.views.iter().filter(|v| v.tags.is_none()).count());
@@ -3235,7 +3280,7 @@ mod tests {
         // a normal file keeps every scene's tags
         let f = scenes_file(40, 12, 50, 3);
         let mut m = Model::default();
-        assert_eq!(add_scenes(&mut m, &f, &HashMap::new(), DVec3::ZERO), (50, 0, 0));
+        assert_eq!(add_scenes(&mut m, &f, &HashMap::new(), &HashMap::new(), DVec3::ZERO), (50, 0, 0, 0));
         assert!(m.views.iter().all(|v| v.tags.as_ref().is_some_and(|t| t.len() == 40)));
     }
 
@@ -3248,7 +3293,7 @@ mod tests {
         f.scenes[1].hidden_placements = Some(vec![7]);
         let mut m = Model::default();
         let placed: HashMap<u32, Id> = [(7, 70)].into();
-        assert_eq!(add_scenes(&mut m, &f, &placed, DVec3::ZERO), (2, 0, 1));
+        assert_eq!(add_scenes(&mut m, &f, &placed, &HashMap::new(), DVec3::ZERO), (2, 0, 1, 0));
         assert_eq!(m.views[0].hidden, Some(vec![70]));
         assert_eq!(m.views[1].hidden, Some(vec![70]));
     }
@@ -3259,7 +3304,7 @@ mod tests {
         let f = scenes_file(10_000, 8, 200, 400_000);
         let mut m = Model::default();
         let t = std::time::Instant::now();
-        add_scenes(&mut m, &f, &HashMap::new(), DVec3::ZERO);
+        add_scenes(&mut m, &f, &HashMap::new(), &HashMap::new(), DVec3::ZERO);
         assert!(t.elapsed().as_secs() < 20, "{:?}", t.elapsed());
     }
 
@@ -3269,7 +3314,7 @@ mod tests {
         let f = scenes_file(10, 5, 20, 0);
         let mut m = Model::default();
         crate::deadline::adopt(Some(crate::clock::Instant::now()));
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| add_scenes(&mut m, &f, &HashMap::new(), DVec3::ZERO)));
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| add_scenes(&mut m, &f, &HashMap::new(), &HashMap::new(), DVec3::ZERO)));
         crate::deadline::adopt(None);
         assert!(r.is_err(), "ran past the limit");
     }
