@@ -282,10 +282,11 @@ pub fn thumbnail_of(root: &Model, def: Id, px: u32) -> Result<Vec<u8>> {
 pub fn thumbnail_of_file(path: &str, px: u32) -> Result<Vec<u8>> {
     let meta = std::fs::metadata(path)?;
     let stamp = modified_millis(&meta);
-    let key: String = format!("{path}-{stamp}-{px}").chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    // a hash of the whole path: names that differ only in punctuation, or far from the end, don't share a picture
+    let key = crate::safety::sha256_hex(format!("{path}\0{stamp}\0{px}").as_bytes());
     let cache = crate::safety::cache_dir("thumbs");
     std::fs::create_dir_all(&cache).ok();
-    let file = cache.join(format!("{}.png", &key[key.len().saturating_sub(120)..]));
+    let file = cache.join(format!("{key}.png"));
     if let Ok(b) = std::fs::read(&file) {
         return Ok(b);
     }

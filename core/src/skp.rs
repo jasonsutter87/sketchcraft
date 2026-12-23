@@ -988,8 +988,8 @@ fn add_scenes(m: &mut Model, file: &SkpFile, placements: &HashMap<u32, Id>, cuts
             break;
         }
         let Some(c) = sc.camera else { continue };
-        let mut name: String = sc.name.chars().take(200).collect();
-        if name.trim().is_empty() {
+        let mut name = shown_name(&sc.name, 200);
+        if name.is_empty() {
             name = format!("Scene {}", n + 1);
         }
         let base = name.clone();
@@ -1091,9 +1091,24 @@ fn section_from_plane(plane: [f64; 4], at: DVec3) -> (DVec3, DVec3) {
     (at + origin * INCH, n)
 }
 
+/// A name from the file as it may be shown: at most `most` characters, without control characters or the invisible ones
+/// that reorder or hide text (the joiners stay: Persian, Hindi and emoji are written with them). Empty when nothing is left
+/// to see. Only the start is read: a name of millions of unseen characters, shared by hundreds of planes, took seconds.
+fn shown_name(name: &str, most: usize) -> String {
+    let unseen = |c: &char| c.is_control() || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{180e}' | '\u{3164}' | '\u{e0000}'..='\u{e007f}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+    let name: String = name.chars().take(most * 4).filter(|c| !unseen(c)).take(most).collect();
+    let name = name.trim();
+    if name.chars().all(|c| c.is_whitespace() || matches!(c, '\u{200c}' | '\u{200d}')) { String::new() } else { name.to_string() }
+}
+
+/// Whether a plane's point is somewhere a model can hold (past `MAX_COORD` the engine would refuse the whole import).
+fn in_reach(p: DVec3) -> bool {
+    p.is_finite() && p.abs().max_element() < crate::model::MAX_COORD
+}
+
 /// What an imported section plane is called: its name in the file, or "Section n". `within`: the part it was in.
 fn section_name(m: &Model, named: Option<&String>, within: Option<&str>) -> String {
-    let name: String = named.map(|n| n.trim().chars().take(60).collect()).unwrap_or_default();
+    let name = named.map(|n| shown_name(n, 60)).unwrap_or_default();
     let name = if name.is_empty() { format!("Section {}", m.sections.len() + 1) } else { name };
     match within {
         Some(w) => format!("{name} ({w})"),
@@ -1107,13 +1122,17 @@ fn placed_section(plane: [f64; 4], t: DMat4) -> Option<(DVec3, DVec3)> {
     let (origin, normal) = section_from_plane(plane, DVec3::ZERO);
     let n = (glam::DMat3::from_mat4(t).inverse().transpose() * normal).normalize_or_zero();
     let origin = t.transform_point3(origin);
-    (n.length() > 0.5 && n.is_finite() && origin.is_finite()).then_some((origin, n))
+    (n.length() > 0.5 && n.is_finite() && in_reach(origin)).then_some((origin, n))
 }
 
 /// The most section planes an import brings in from inside groups and components (one in a component placed a thousand
-/// times is a thousand planes), and the most placements it looks through for them.
+/// times is a thousand planes), the most placements it looks through for them, and the most planes it looks at there (each
+/// is compared with those already in, so a small file placing a component full of planes thousands of times could take minutes).
 const MAX_NESTED_SECTIONS: usize = 200;
 const MAX_SECTION_VISITS: usize = 200_000;
+const MAX_SECTION_LOOKS: usize = 200_000;
+/// The most of the model's own section planes an import brings in: a file of a few MB can hold a million.
+const MAX_OWN_SECTIONS: usize = 200;
 
 /// The section planes inside the file's groups and components, one for each place SketchUp shows them (#831). Planes that
 /// coincide, with each other or with one of the model's own, are one: SketchCraft's cut the whole model, so a second would
@@ -1123,12 +1142,13 @@ struct NestedSections<'f> {
     /// the definitions with a section plane somewhere inside, each with the placements in it that hold one: nothing else
     /// needs a look
     holding: HashMap<u32, Vec<&'f (u32, DMat4)>>,
-    /// the model's own planes (the first `MAX_NESTED_SECTIONS`): a point and the normal
+    /// the model's own planes (at most `MAX_OWN_SECTIONS`): a point and the normal
     own: Vec<(DVec3, DVec3)>,
     /// (what it was in, a point on it, its normal, its name in the file)
     found: Vec<(String, DVec3, DVec3, Option<&'f String>)>,
     left_out: usize,
     visits: usize,
+    looks: usize,
     /// the definitions being walked, outermost first: a loop in a damaged file ends there
     path: Vec<u32>,
 }
@@ -1152,7 +1172,7 @@ impl<'f> NestedSections<'f> {
         }
         let kids = |k: &u32| file.definitions.get(k).map_or(Vec::new(), |(_, e)| e.instances.iter().filter(|(c, _)| holding.contains(c)).collect());
         let holding = holding.iter().map(|k| (*k, kids(k))).collect();
-        NestedSections { file, holding, own: Vec::new(), found: Vec::new(), left_out: 0, visits: 0, path: Vec::new() }
+        NestedSections { file, holding, own: Vec::new(), found: Vec::new(), left_out: 0, visits: 0, looks: 0, path: Vec::new() }
     }
 
     /// The planes in one placement of `key` at `t` (metres), and in the placements inside it.
@@ -1164,15 +1184,19 @@ impl<'f> NestedSections<'f> {
         self.visits += 1;
         let file = self.file;
         let Some((label, ents)) = file.definitions.get(&key) else { return };
-        for (i, (origin, normal)) in ents.sections.iter().enumerate().filter_map(|(i, p)| Some((i, placed_section(*p, t)?))) {
+        for (i, plane) in ents.sections.iter().enumerate() {
+            // full, or enough looked at: the rest are only counted (among them any that coincide with one already in)
+            if self.found.len() >= MAX_NESTED_SECTIONS || self.looks >= MAX_SECTION_LOOKS {
+                self.left_out += ents.sections.len() - i;
+                break;
+            }
+            self.looks += 1;
+            let Some((origin, normal)) = placed_section(*plane, t) else { continue };
             if self.own.iter().map(|(o, n)| (o, n)).chain(self.found.iter().map(|(_, o, n, _)| (o, n))).any(|(o, n)| n.dot(normal) > 1.0 - 1e-9 && (origin - *o).dot(normal).abs() < 1e-6) {
                 continue;
             }
-            if self.found.len() >= MAX_NESTED_SECTIONS {
-                self.left_out += 1;
-                continue;
-            }
-            let within = if label.is_empty() || label.starts_with("Group#") { "Group".to_string() } else { label.chars().take(60).collect() };
+            let within = if label.starts_with("Group#") { String::new() } else { shown_name(label, 60) };
+            let within = if within.is_empty() { "Group".to_string() } else { within };
             self.found.push((within, origin, normal, ents.section_names.get(i)));
         }
         self.path.push(key);
@@ -2178,18 +2202,24 @@ fn import_parsed(m: &mut Model, file: SkpFile, at: DVec3, name: &str) -> Result<
         // groups and components follow, once everything is placed (#831).
         for (i, &plane) in root.sections.iter().enumerate() {
             let (origin, normal) = section_from_plane(plane, at);
-            if normal.length() > 1e-9 && origin.is_finite() {
+            if imported_sections.len() >= MAX_OWN_SECTIONS {
+                nested.left_out += root.sections.len() - i;
+                break;
+            }
+            // a normal too long to measure comes out as nothing
+            let normal = normal.normalize_or_zero();
+            if normal.length() < 0.5 || !in_reach(origin) {
+                nested.left_out += 1;
+            } else {
                 let id = m.new_id();
                 let name = section_name(m, root.section_names.get(i), None);
-                let (o, n) = (origin.to_array(), normal.normalize().to_array());
+                let (o, n) = (origin.to_array(), normal.to_array());
                 m.sections.push(crate::model::SectionPlane { id, name, origin: o, normal: n });
                 if let Some(&sid) = root.section_ids.get(i).filter(|s| **s != 0) {
                     cuts.insert(sid, [o[0], o[1], o[2], n[0], n[1], n[2]]);
                 }
                 imported_sections.push(id);
-                if nested.own.len() < MAX_NESTED_SECTIONS {
-                    nested.own.push((origin, normal.normalize()));
-                }
+                nested.own.push((origin, normal));
                 summary.sections += 1;
             }
         }
@@ -2625,7 +2655,7 @@ pub struct ImportSummary {
     pub camera: Option<([f64; 3], [f64; 3], f64)>,
     /// section planes brought across (the model's own, when it has just one, is made active, so a saved cut comes in cut)
     pub sections: usize,
-    /// section planes inside components left out past the most one import makes (`MAX_NESTED_SECTIONS`)
+    /// section planes left out: past the most one import makes (`MAX_OWN_SECTIONS`, `MAX_NESTED_SECTIONS`), or not usable
     pub sections_left_out: usize,
     /// the file's scenes that came across as saved views
     pub scenes: usize,
@@ -2709,7 +2739,7 @@ fn build_report(file: &SkpFile, s: &ImportSummary, dims_skipped: usize, texts: u
         skip("placed parts", Some(s.parts_left_out), "the file places more parts than one import brings in; the first ones came across", Vec::new());
     }
     if s.sections_left_out > 0 {
-        skip("section planes", Some(s.sections_left_out), "components placed many times hold more section planes than one import brings in; the first ones came across", Vec::new());
+        skip("section planes", Some(s.sections_left_out), "one import brings in at most 200 of the model's own and 200 from inside groups and components, and none that is damaged or impossibly far away", Vec::new());
     }
     if s.hidden_dimensions > 0 {
         skip("dimensions on hidden tags", Some(s.hidden_dimensions), "SketchUp hides their tags; SketchCraft's dimensions can't be tagged, so they are left out rather than shown", Vec::new());
@@ -3052,6 +3082,49 @@ mod tests {
         let mut n = NestedSections::new(&f);
         n.walk(13, DMat4::IDENTITY);
         assert!(n.found.len() <= MAX_NESTED_SECTIONS && n.visits <= MAX_SECTION_VISITS);
+        assert!(t.elapsed().as_secs() < 5, "{:?}", t.elapsed());
+    }
+
+    /// A small file can't make the search long: thousands of planes in a component placed thousands of times (it was 22 s
+    /// for 78 KB), whether they differ or all coincide; nor bring in thousands of the model's own; and one impossibly far
+    /// away is left out, not the whole file refused (0.3.25 security round 1).
+    #[test]
+    fn section_plane_work_is_bounded() {
+        for same in [false, true] {
+            let planes = (0..10_000).map(|i| [0.0, 0.0, 1.0, if same { 0.0 } else { -(i as f64) }]).collect();
+            let f = sections_file(Entities { instances: (0..5_000).map(|i| (1, inches(i as f64, 0.0, 0.0))).collect(), ..Default::default() }, vec![(1, "Part", planes, vec![])]);
+            let mut n = NestedSections::new(&f);
+            let t = std::time::Instant::now();
+            for (key, at) in &f.roots[0].instances {
+                n.walk(*key, *at);
+            }
+            assert!(n.looks <= MAX_SECTION_LOOKS && n.left_out > 1_000_000, "{} {}", n.looks, n.left_out);
+            assert!(t.elapsed().as_secs() < 5, "{:?}", t.elapsed());
+        }
+        let far = |d: f64| [0.0, 0.0, 1.0, d];
+        let mut m = Model::default();
+        let s = import_parsed(&mut m, sections_file(Entities { sections: vec![far(1e300), [1e200, 0.0, 0.0, 0.0], [0.0; 4], far(-5.0)], ..Default::default() }, vec![]), DVec3::ZERO, "x").unwrap();
+        assert_eq!((m.sections.len(), s.sections_left_out), (1, 3));
+        assert_eq!(m.sections[0].normal, [0.0, 0.0, 1.0]);
+        assert!(m.check_sane().is_ok());
+        let mut m = Model::default();
+        let s = import_parsed(&mut m, sections_file(Entities { sections: (0..5_000).map(|i| far(-(i as f64))).collect(), ..Default::default() }, vec![]), DVec3::ZERO, "x").unwrap();
+        assert_eq!((m.sections.len(), s.sections_left_out), (MAX_OWN_SECTIONS, 5_000 - MAX_OWN_SECTIONS));
+    }
+
+    #[test]
+    fn section_names_from_a_file_are_fit_to_show() {
+        let m = Model::default();
+        let named = |n: &str| shown_name(n, 60);
+        assert_eq!(named(" Garage\u{0}\n\u{202e}cut\u{200b} "), "Garagecut");
+        assert_eq!(named("\u{202e}\u{200d}\t"), "");
+        assert_eq!(section_name(&m, Some(&"\u{3164}".to_string()), None), "Section 1");
+        assert_eq!(named("نمای\u{200c}شرقی"), "نمای\u{200c}شرقی");
+        assert_eq!(named(&"x".repeat(500)).len(), 60);
+        // a name of 20 million unseen characters, for as many planes as come in
+        let long = "\n".repeat(20_000_000);
+        let t = std::time::Instant::now();
+        assert!((0..400).all(|_| named(&long).is_empty()));
         assert!(t.elapsed().as_secs() < 5, "{:?}", t.elapsed());
     }
 
