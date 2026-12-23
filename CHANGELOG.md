@@ -6,6 +6,11 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.25] - 2026-12-22
+
+The section cuts version: SketchUp files bring their section cuts with them, renders show what they are doing, and big
+models stop slowing themselves down.
+
 ### Added
 - **See that a render is working.** The Render window shows a sign and a timer as soon as you start, before the first
   picture is ready, which on a big model can take a while. As it sharpens, it says whether the graphics card (GPU) or
@@ -2455,7 +2460,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.24...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.25...HEAD
+[0.3.25]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.24...v0.3.25
 [0.3.24]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.23...v0.3.24
 [0.3.23]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.22...v0.3.23
 [0.3.22]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.21...v0.3.22
