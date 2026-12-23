@@ -3142,7 +3142,8 @@ mod tests {
         import_parsed(&mut m, f, DVec3::ZERO, "x").unwrap();
         assert_eq!(m.instances.len(), 2_000);
         assert!(m.instances.values().all(|i| i.name.chars().count() == MAX_NAME && i.tag.as_ref().is_some_and(|t| t.len() == MAX_NAME)));
-        assert!(m.tags.keys().chain(m.materials.keys()).all(|k| k.len() <= MAX_NAME));
+        // a material's key is its name after "skp:"
+        assert!(m.tags.keys().chain(m.materials.keys()).all(|k| k.trim_start_matches("skp:").len() <= MAX_NAME));
         assert!(m.size_estimate() < 5_000_000, "{}", m.size_estimate());
     }
 
