@@ -11,6 +11,9 @@ What changed in each SketchCraft release, newest first. The format follows
   shrub, hedge, grass clump or potted plant from a seed. Choose its height, spread, season, leaf colour, flowers and a
   detail from low poly to detailed; the triangle count is shown. Each plant is a component with its bark and leaves as
   separate painted parts, so Scatter can spread it.
+- **Tile and paving patterns plugin (a download).** Select a face of any outline, holes too, and lay a grid, brick bond, herringbone, basket weave,
+  hexagon, Versailles, ashlar, crazy paving, wood plank or chevron pattern on it, with tile size, joint, thickness, turn, start point and up to three
+  colours. Tiles at the edges are cut cleanly to the outline. Before building it shows whole and cut tiles and the waste.
 - **Drop a SketchUp file on the window.** A `.skp` dragged in from your files is imported into the model you have open.
   On a Mac, SketchCraft is also listed under **Open With** for `.skp` files; SketchUp stays the default if you have it.
   Thanks to Fenrir.
