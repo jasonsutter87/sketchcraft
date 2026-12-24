@@ -97,7 +97,7 @@ function Num({ label, value, show, parse, commit, state, unit, tip, testid, onMe
 
 const common = (xs: number[]): number | null => (xs.length && xs.every((x) => Math.abs(x - xs[0]) < 1e-6) ? xs[0] : null);
 
-export function ChannelBox({ scene, sel, run, api, animate, onToast, onGraph, onDisplay, refresh }: { refresh: () => Promise<void>; scene: Scene; sel: Sel; run: Run; api: React.MutableRefObject<ViewportApi | null>; /** the Animate workspace: the animation's channels at the playhead */ animate: boolean; onToast: (t: string, bad?: boolean) => void; onGraph: () => void; onDisplay: () => void }) {
+export function ChannelBox({ scene, sel, run, member, api, animate, onToast, onGraph, onDisplay, refresh }: { refresh: () => Promise<void>; scene: Scene; sel: Sel; run: Run; member: Run; api: React.MutableRefObject<ViewportApi | null>; /** the Animate workspace: the animation's channels at the playhead */ animate: boolean; onToast: (t: string, bad?: boolean) => void; onGraph: () => void; onDisplay: () => void }) {
   const { t } = useLocale();
   const a = useAnim();
   const units = scene.units || "m";
@@ -167,7 +167,7 @@ export function ChannelBox({ scene, sel, run, api, animate, onToast, onGraph, on
   const batch = async (cmds: Record<string, unknown>[]) => {
     if (cmds.length === 1) return void (await run(cmds[0]));
     const b = await exec({ cmd: "begin_batch" });
-    for (const c of cmds) await exec(c);
+    for (const c of cmds) await member(c);
     await run(b.ok && typeof b.batch === "number" ? { cmd: "end_batch", id: b.batch } : { cmd: "end_batch" });
   };
   const commit = async (c: ObjectChannel, v: number) => {

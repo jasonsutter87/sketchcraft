@@ -87,7 +87,9 @@ export function contextItems(scene: Scene, sel: Sel, run: Run, setSel: (s: Sel) 
   // a shared component: give this one its own definition
   if (one && sel.instances.length) {
     const def = scene.instances.find((i) => i.id === ids[0])?.component;
-    if (def != null && scene.instances.filter((i) => i.component === def).length > 1) items.push({ label: "Make unique", labelId: "context.makeUnique", run: () => run({ cmd: "make_unique", id: ids[0] }) });
+    const counted = scene.editing == null ? null : scene.components.find((x) => x.id === def);
+    const uses = counted ? counted.placed + (counted.inside ?? 0) : scene.instances.filter((i) => i.component === def).length;
+    if (def != null && uses > 1) items.push({ label: "Make unique", labelId: "context.makeUnique", run: () => run({ cmd: "make_unique", id: ids[0] }) });
   }
   // fewer triangles for a heavy import: the picked groups, components or faces (#32)
   if (subd?.simplify && (sel.faces.length || sel.groups.length || sel.instances.length)) items.push({ label: "Simplify…", labelId: "context.simplify", run: () => subd.simplify?.() });

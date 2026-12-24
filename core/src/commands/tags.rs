@@ -427,14 +427,15 @@ impl Engine {
                 json!({"edges": n})
             }
             Command::Rename { id, name } => {
-                if !m.definitions.contains_key(&id) {
+                let own = m.has_own(id);
+                if m.groups.contains_key(&id) || m.instances.contains_key(&id) || !m.definitions.contains_key(&id) {
                     m.check_unlocked(&[id])?;
                 }
                 if let Some(g) = m.groups.get_mut(&id) {
                     g.name = name;
                 } else if let Some(i) = m.instances.get_mut(&id) {
                     i.name = name;
-                } else if let Some(d) = m.definitions.get_mut(&id) {
+                } else if let Some(d) = m.definitions.get_mut(&id).filter(|_| !own) {
                     d.name = name;
                 } else {
                     bail!("{id} can't be renamed (groups and components only)");
@@ -447,9 +448,10 @@ impl Engine {
                 json!({"opacity": mat.opacity})
             }
             Command::SetAttrs { id, attrs } => {
+                let shadowed = m.has_own(id);
                 let target = if let Some(i) = m.instances.get_mut(&id) {
                     &mut i.attrs
-                } else if let Some(d) = m.definitions.get_mut(&id) {
+                } else if let Some(d) = m.definitions.get_mut(&id).filter(|_| !shadowed) {
                     &mut d.attrs
                 } else {
                     bail!("{id} is not a component placement or a component");
