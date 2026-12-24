@@ -54,7 +54,8 @@ build decks, fences, furniture, plants, tiles, panels, gears, bolts and boxes.
 - In Build with friends, those windows no longer preview: each try used to change everybody's model, and a guest couldn't
   take it back. Apply works as usual.
 - Simplify with nothing to cut (a box, say) no longer takes back your last edit when you close it.
-- Space presses the button it is on in every window. The drawing area used to take it.
+- With a dialog open, Space presses the button it is on. The drawing area used to take it. (In the panels beside the
+  drawing Space is still the Select tool.)
 - Cancel, Escape and the corner ✕ close Simplify at once, even while a preview is still being made, and the model is put back
   as soon as it ends. Only the newest preview is made when you change the settings quickly.
 - The picture beside the settings is taken once after a burst of changes instead of after each one, and is left out on a very

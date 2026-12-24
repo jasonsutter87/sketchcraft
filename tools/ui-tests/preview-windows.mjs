@@ -268,10 +268,15 @@ await story('T-06: no shortcut changes the model under a window that shows a pre
 
 await story('T-01: a file that cannot be read gives the open model back, and never takes back a step that landed meanwhile', async () => {
   const openBad = async (during) => {
-    const chooser = p.waitForEvent('filechooser', { timeout: 8000 });
-    await p.mouse.move(700, 500);
-    await p.keyboard.press(`${MOD}+o`);
-    await (await chooser).setFiles({ name: 'damaged.skp', mimeType: 'application/octet-stream', buffer: Buffer.alloc(3000, 'not a SketchUp file ') });
+    // (a busy machine can miss the key while the page is still drawing the last model: ask again)
+    let chooser = null;
+    for (let i = 0; i < 4 && !chooser; i++) {
+      const asked = p.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null);
+      await p.mouse.move(700, 500);
+      await p.keyboard.press(`${MOD}+o`);
+      chooser = await asked;
+    }
+    await chooser.setFiles({ name: 'damaged.skp', mimeType: 'application/octet-stream', buffer: Buffer.alloc(3000, 'not a SketchUp file ') });
     let landed = 0;
     for (let i = 0; i < during; i++) {
       const r = await X({ cmd: 'polygon', points: [[20 + i * 3, 20, 0], [21 + i * 3, 20, 0], [21 + i * 3, 21, 0]] });
@@ -338,6 +343,30 @@ await story('V-03: Space presses the button it is on while a preview shows', asy
   check(await p.waitForSelector('.sheet.welcome', { state: 'detached', timeout: 4000 }).then(() => true, () => false), 'Space on a starter opens it');
   await wait(1200);
   check((await info()).faces > 0, `and the starter is in (${(await info()).faces} faces)`);
+});
+
+await story('W-01: a walk key let go inside a window stops the walk', async () => {
+  await box();
+  const eye = () => p.evaluate(() => window.__sketchcraftView.current.camera.position.toArray());
+  const far = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  await p.locator('[role=menubar] > .menubar-item > button[data-menu="camera"]').click();
+  await p.getByRole('menuitem', { name: /^Walk/ }).first().click();
+  await p.mouse.move(700, 500);
+  await wait(400);
+  const start = await eye();
+  await p.keyboard.down('w');
+  await wait(500);
+  check(far(await eye(), start) > 0.05, 'holding W walks');
+  await p.locator('[role=menubar] > .menubar-item > button[data-menu="help"]').click();
+  await p.getByRole('menuitem', { name: /^Welcome/ }).click();
+  await p.waitForSelector('.sheet.welcome');
+  await p.keyboard.up('w');
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('.sheet.welcome', { state: 'detached' });
+  await wait(300);
+  const at = await eye();
+  await wait(800);
+  check(far(await eye(), at) < 0.001, 'let go inside the window, the camera stands still after it');
 });
 
 await done();
