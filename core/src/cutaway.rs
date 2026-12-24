@@ -40,7 +40,7 @@ pub fn caps(m: &Model, faces: &[WFace], (o, d): (DVec3, DVec3)) -> Vec<Cap> {
             _ => POCHE,
         };
         // seen from the side that was cut away
-        let tris = crate::geom::triangulate(&r.outer, &r.holes, -d);
+        let tris = crate::geom::fill(&r.outer, &r.holes, -d);
         match out.iter_mut().find(|c| c.color == color) {
             Some(c) => c.tris.extend(tris),
             None => out.push(Cap { color, tris }),
