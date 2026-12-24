@@ -8,6 +8,7 @@ import { pickSave, pickBlender, pickFolder } from "./files";
 import { animRange, cameraKeyed, hasKeys, type AnimData } from "./anim";
 import { blenderArg, blenderProblem, blenderProblemOnOpen, blenderState, locateBlender, type BlenderState } from "./blenderpath";
 import type { Cam } from "./Viewport";
+import { usePicture } from "./modelpreview";
 import { SheetClose, SheetHead, useEscapeToClose } from "./sheet";
 import { useLocale } from "./locale";
 import { blenderLook, lookOf, LOOKS, RENDER_DEFAULTS, type RenderSettings } from "./renderlooks";
@@ -325,8 +326,9 @@ function MoreSettings({ adv, setAdv, sun, busy, hdri, run, onToast }: { adv: Ren
   );
 }
 
-export function RenderDialog({ camera, aspect, name, anim, hdri, run, onClose, onToast, onLocation, startBlender, onRenderCraft }: { camera: () => Cam; /** the model's HDRI (a model setting: Render and Render with Blender both use it) */ hdri: Scene["hdri"]; run: Run; aspect: number; name: string; /** the model's keys: with any, the window can render the animation as a video */ anim?: AnimData | null; onClose: () => void; onToast: (t: string, bad?: boolean) => void; /** open Add location (shown when the real sun has no place set) */ onLocation?: () => void; /** File › Render with Blender…: start Blender as the window opens */ startBlender?: boolean; /** show the model in RenderCraft (computers only) */ onRenderCraft?: () => void }) {
+export function RenderDialog({ camera, look, aspect, name, anim, hdri, run, onClose, onToast, onLocation, startBlender, onRenderCraft }: { camera: () => Cam; /** the view as it is now: shown until there is a render */ look: (aspect: number) => string | null; /** the model's HDRI (a model setting: Render and Render with Blender both use it) */ hdri: Scene["hdri"]; run: Run; aspect: number; name: string; /** the model's keys: with any, the window can render the animation as a video */ anim?: AnimData | null; onClose: () => void; onToast: (t: string, bad?: boolean) => void; /** open Add location (shown when the real sun has no place set) */ onLocation?: () => void; /** File › Render with Blender…: start Blender as the window opens */ startBlender?: boolean; /** show the model in RenderCraft (computers only) */ onRenderCraft?: () => void }) {
   const { t } = useLocale();
+  const view = usePicture(() => look(aspect));
   const [previewLong, setPreviewLong] = useState(960);
   const QUALITY = [
     { id: "preview", label: t("render.q.preview"), samples: 16, long: 960, about: t("render.q.preview.about") },
@@ -618,20 +620,10 @@ export function RenderDialog({ camera, aspect, name, anim, hdri, run, onClose, o
   const timer = busy ? <RenderClock since={since} /> : secs != null ? <time>{elapsed(secs)}</time> : null;
   return (
     <div className="sheet-backdrop" onClick={dismiss}>
-      <div className={`sheet render-dlg${more ? " more" : ""}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t("render.title")}>
+      <div className={`sheet staged render-dlg${more ? " more" : ""}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t("render.title")}>
         <SheetClose onClose={dismiss} />
-        <SheetHead title={t("render.title")} note={t("render.note")} />
-        {animOn && (
-          <div className="seg render-mode" role="radiogroup" aria-label={t("render.title")} data-testid="render-mode">
-            {(["image", "animation"] as const).map((m) => (
-              <button key={m} className={mode === m ? "on" : ""} role="radio" aria-checked={mode === m} onClick={() => setMode(m)} disabled={busy}>
-                {t(`render.mode.${m}`)}
-              </button>
-            ))}
-          </div>
-        )}
         <div className="render-view">
-          <div className={img ? "render-frame" : "render-frame empty"}>
+          <div className={img ? "render-frame" : "render-frame empty"} style={!img && view ? { backgroundImage: `url(${view})` } : undefined}>
             {img ? <img src={img} alt={t("render.alt")} /> : <div className="render-empty">{busy ? null : animating ? t("render.video.empty") : t("render.empty")}</div>}
             {waiting && (
               <div className="render-progress active waiting" data-testid="render-wait">
@@ -662,6 +654,17 @@ export function RenderDialog({ camera, aspect, name, anim, hdri, run, onClose, o
             )}
           </div>
         </div>
+        <div className="sheet-col">
+        <SheetHead title={t("render.title")} note={t("render.note")} />
+        {animOn && (
+          <div className="seg render-mode" role="radiogroup" aria-label={t("render.title")} data-testid="render-mode">
+            {(["image", "animation"] as const).map((m) => (
+              <button key={m} className={mode === m ? "on" : ""} role="radio" aria-checked={mode === m} onClick={() => setMode(m)} disabled={busy}>
+                {t(`render.mode.${m}`)}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="render-controls">
           <div className="render-settings">
             {animating && (
@@ -742,71 +745,68 @@ export function RenderDialog({ camera, aspect, name, anim, hdri, run, onClose, o
               {t("render.next").replace("{quality}", () => selected.label).replace("{size}", () => `${nextW} × ${nextH}`).replace("{samples}", () => String(selected.samples))}
             </div>
           )}
-          <div className="row gap render-actions">
+          {animating && (
+            <span className="muted small render-saves" data-testid="render-saves">
+              {video?.saved ? t("render.video.saved").replace("{file}", () => String(video.saved!.split("/").pop())).replace("{secs}", () => vSecs.toFixed(1)) : t("render.video.saves").replace("{file}", () => `${name}.mp4`).replace("{secs}", () => vSecs.toFixed(1))}
+            </span>
+          )}
+          <div className="sheet-foot render-actions">
+            {!animating && (
+              <button className="btn ghost" onClick={save} disabled={!img || busy}>
+                {t("render.savePngBtn")}
+              </button>
+            )}
             {busy ? (
-              <button className="btn small" disabled={stopping} onClick={() => { stop(); setStopping(true); }} title={animating ? t("render.video.stop.tip") : t("render.stop.tip")}>
+              <button className="btn primary" disabled={stopping} onClick={() => { stop(); setStopping(true); }} title={animating ? t("render.video.stop.tip") : t("render.stop.tip")}>
                 {t("render.stop")}
               </button>
             ) : (
               <>
                 {animating ? (
                   <>
-                    <button className="btn small" data-testid="render-video" onClick={() => void goVideo("photoreal")} disabled={sunDown} title={t("render.video.tip")}>
-                      {t("render.video")}
-                    </button>
                     {blenderHere && (
-                      <button className="btn small ghost" data-testid="render-video-blender" onClick={() => void goVideo("blender")} disabled={sunDown || blender == null} title={blender?.found ? t("render.video.blender.tip") : blenderProblem(blender ?? { found: false }, t("render.blender.missing"))}>
+                      <button className="btn ghost" data-testid="render-video-blender" onClick={() => void goVideo("blender")} disabled={sunDown || blender == null} title={blender?.found ? t("render.video.blender.tip") : blenderProblem(blender ?? { found: false }, t("render.blender.missing"))}>
                         {t("render.blender")}
                       </button>
                     )}
                     {video?.framesKept && (
-                      <button className="btn small ghost" onClick={() => void saveFrames()} title={t("render.video.frames.tip")}>
+                      <button className="btn ghost" onClick={() => void saveFrames()} title={t("render.video.frames.tip")}>
                         {t("render.video.frames")}
                       </button>
                     )}
+                    <button className="btn primary" data-testid="render-video" onClick={() => void goVideo("photoreal")} disabled={sunDown} title={t("render.video.tip")}>
+                      {t("render.video")}
+                    </button>
                   </>
                 ) : (
                   <>
-                <button className="btn small" onClick={() => go(false)} disabled={sunDown}>
-                  {img ? t("render.again") : t("render.go")}
-                </button>
                 {onRenderCraft && (
-                  <button className="btn small ghost" data-testid="render-rendercraft" onClick={onRenderCraft} title={t("palette.d.renderCraft")}>
+                  <button className="btn ghost" data-testid="render-rendercraft" onClick={onRenderCraft} title={t("palette.d.renderCraft")}>
                     {t("menu.renderCraft")}
                   </button>
                 )}
                 {blenderHere && (
-                  <button className="btn small ghost" onClick={() => void goBlender()} disabled={sunDown || blender == null} title={blender?.found ? t("render.blender.tip").replace("{version}", () => String(blender.version ?? "Blender")) : blenderProblem(blender ?? { found: false }, t("render.blender.missing"))}>
+                  <button className="btn ghost" onClick={() => void goBlender()} disabled={sunDown || blender == null} title={blender?.found ? t("render.blender.tip").replace("{version}", () => String(blender.version ?? "Blender")) : blenderProblem(blender ?? { found: false }, t("render.blender.missing"))}>
                     {t("render.blender")}
                   </button>
                 )}
                   </>
                 )}
                 {!animating && img && progress && matches && !viaBlender && (
-                  <button className="btn small ghost" onClick={() => go(true)} disabled={sunDown} title={t("render.sharpen.tip")}>
+                  <button className="btn ghost" onClick={() => go(true)} disabled={sunDown} title={t("render.sharpen.tip")}>
                     {t("render.sharpen")}
                   </button>
                 )}
+                {!animating && (
+                <button className="btn primary" onClick={() => go(false)} disabled={sunDown}>
+                  {img ? t("render.again") : t("render.go")}
+                </button>
+                )}
               </>
             )}
-            {!animating && (
-              <button className="btn small ghost" onClick={save} disabled={!img || busy}>
-                {t("render.savePngBtn")}
-              </button>
-            )}
-            <button
-              className="btn small ghost"
-              onClick={dismiss}
-            >
-              {t("cut.close")}
-            </button>
 
           </div>
-          {animating && (
-            <span className="muted small render-saves" data-testid="render-saves">
-              {video?.saved ? t("render.video.saved").replace("{file}", () => String(video.saved!.split("/").pop())).replace("{secs}", () => vSecs.toFixed(1)) : t("render.video.saves").replace("{file}", () => `${name}.mp4`).replace("{secs}", () => vSecs.toFixed(1))}
-            </span>
-          )}
+        </div>
         </div>
       </div>
     </div>
