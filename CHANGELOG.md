@@ -24,6 +24,9 @@ What changed in each SketchCraft release, newest first. The format follows
   open, `edit` opens only what is inside it.
 
 ### Fixed
+- **Back on Android closes one thing at a time:** a menu, a window, the drawer, the tool in hand, then the open group. Before, it
+  shut the app. With nothing open the app goes to the background and your model stays as it was.
+- **Zoom to fit shows the whole model in an upright window.** On a phone the sides were cut off.
 - **Renders show the section cut.** Photoreal pictures, videos and Blender renders are cut where the view is, with the cut
   surfaces of groups and components filled (a Blender video leaves them open).
   So is a perspective view on a Layout page.
