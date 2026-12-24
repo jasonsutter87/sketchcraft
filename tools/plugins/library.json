@@ -30,6 +30,7 @@
     "flythrough": { "tags": ["Architecture", "Utilities"], "summary": "The camera glides through your saved views, or along a path you drew." },
     "decks": { "tags": ["Architecture", "Woodworking"], "summary": "A deck from a size or a face: boards, joists, beam, posts, stairs and a railing, every part named for Cut list." },
     "fences": { "tags": ["Architecture", "Woodworking"], "summary": "Picket, privacy, slat, post and rail, iron or mesh fences along a path, with gates, following sloping ground." },
+    "furniture": { "tags": ["Woodworking"], "summary": "Tables, desks, benches, beds and chairs in Shaker, mid-century or modern styles, with soft edges, drawers and wood grain." },
     "walkers": { "tags": ["Architecture", "Game dev"], "summary": "People, or anything, walking a path, easing round corners, for animations." }
   }
 }

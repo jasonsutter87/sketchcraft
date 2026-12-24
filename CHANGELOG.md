@@ -14,6 +14,11 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Fences and gates, a plugin you can download.** Pick edges for the path (or type a length) and choose picket, privacy,
   horizontal slat, post and rail, wrought iron or mesh. Posts stand at corners and equal spacing, the fence follows sloping ground
   (raked or stepped), and a single or double gate goes where you say, with heavier posts, a braced frame, hinges and a latch.
+- **Furniture, a plugin you can download.** Build a dining table, coffee table, side table, desk, bench, bed or chair in a
+  Shaker, mid-century or modern style, in oak, walnut, ash, cherry or paint. Sizes start at what suits people (a dining table
+  75 cm high, a chair seat 46 cm, a queen mattress 152 x 203 cm) and you can type your own. Edges are really rounded, a desk
+  gets drawers with fronts, sides, backs and bottoms, a bed gets slats, pillows and a blanket, woods carry a grain, and every
+  part is named so Quantities and Cut list count them.
 - **Drop a SketchUp file on the window.** A `.skp` dragged in from your files is imported into the model you have open.
   On a Mac, SketchCraft is also listed under **Open With** for `.skp` files; SketchUp stays the default if you have it.
   Thanks to Fenrir.

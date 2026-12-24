@@ -145,13 +145,18 @@ function toolkit(ctx, materials, frame) {
     await Promise.all(pending.splice(0));
   };
   const made = new Set();
-  const material = (key) => {
-    const [name, color, rough] = materials[key];
+  /** make a material the first time it is wanted; `grain` "v" asks for the picture turned so the grain runs up and down */
+  const material = (key, grain) => {
+    const m = materials[key];
+    const spec = Array.isArray(m) ? { name: m[0], color: m[1], rough: m[2] } : m;
+    const up = spec.tex && grain === "v";
+    const name = up ? `${spec.name} (grain up)` : spec.name;
     if (!made.has(name)) {
-      fire({ cmd: "material", name, color, roughness: rough ?? 0.6 });
+      if (spec.tex) fire({ cmd: "texture", name, data: woodPicture(spec.tex.size, spec.color, spec.tex.seed, up), width: up ? spec.tex.tile / 4 : spec.tex.tile, height: up ? spec.tex.tile : spec.tex.tile / 4, color: spec.color });
+      fire({ cmd: "material", name, color: spec.color, roughness: spec.rough ?? 0.6, metalness: spec.metal ?? 0 });
       made.add(name);
     }
-    return name;
+    return { name, textured: !!spec.tex };
   };
   const cats = new Map();
   const keep = (cat, ids) => cats.set(cat, [...(cats.get(cat) || []), ...ids]);
@@ -174,14 +179,14 @@ function toolkit(ctx, materials, frame) {
     });
     for (const list of byKey.values()) {
       const first = list[0];
-      const mat = material(first.mat);
+      const mat = material(first.mat, first.grain);
       if (list.length >= 3) {
         const lo = bboxMin(first.faces);
         const master = first.faces.map((f) => f.map((p) => [p[0] - lo[0], p[1] - lo[1], p[2] - lo[2]]));
         const g = await run({ cmd: "begin_group", name: first.name });
         fire({ cmd: "polygons", exact: true, items: master });
         fire({ cmd: "end_group" });
-        fire({ cmd: "paint", ids: [g.group], material: mat });
+        fire({ cmd: "paint", ids: [g.group], material: mat.name });
         const c = await run({ cmd: "make_component", ids: [g.group], name: first.name });
         const spots = list.map((p) => {
           const w = worldOf(p);
@@ -196,7 +201,7 @@ function toolkit(ctx, materials, frame) {
           const w = worldOf(p);
           fire({ cmd: "polygons", exact: true, items: p.faces.map((f) => f.map(w)) });
           fire({ cmd: "end_group" });
-          paints.set(mat, [...(paints.get(mat) || []), g.group]);
+          paints.set(mat.name, [...(paints.get(mat.name) || []), g.group]);
           keep(p.cat, [g.group]);
         }
       }
