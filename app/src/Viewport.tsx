@@ -250,6 +250,8 @@ export default function Viewport(props: Props) {
     /** `modelRevision()` when `last` was done: it is repeated ("x5", a retyped value) only while nothing else ran since */
     lastAt: number;
     lock: Axis | null;
+    /** the pointer last used is a finger: it hovers over nothing */
+    finger?: boolean;
     hover: number | null;
     hoverEdge: number | null;
     /** Scale: the handle under the pointer */
@@ -2419,7 +2421,7 @@ export default function Viewport(props: Props) {
           const c = live.current.color;
           T.overlay.add(overlayMesh(hp, 0.7, new THREE.Color(c[0], c[1], c[2]).getHex()));
         } else if (tool === "push" || tool === "offset" || tool === "inset") T.overlay.add(overlayMesh(hp, 0.22));
-        else if (tool === "select") T.overlay.add(hoverOutline(hoverOwners(h), hp));
+        else if (tool === "select" && !st.current.finger) T.overlay.add(hoverOutline(hoverOwners(h), hp));
         else T.overlay.add(overlayMesh(hp, 0.1));
       }
     }
@@ -2802,7 +2804,8 @@ export default function Viewport(props: Props) {
     if (!T) return;
     const c = b.getCenter(new THREE.Vector3());
     const rad = fitRadius(b.getSize(new THREE.Vector3()));
-    const dist = fitDistance(rad, T.persp.fov);
+    const el = host.current!;
+    const dist = fitDistance(rad, T.persp.fov, el.clientWidth / Math.max(el.clientHeight, 1));
     const dir = T.camera.position.clone().sub(T.controls.target).normalize();
     T.controls.target.copy(c);
     T.persp.position.copy(c.clone().addScaledVector(dir, dist));
@@ -6246,11 +6249,15 @@ export default function Viewport(props: Props) {
     // gesture's events, which the tool's handlers skip; OrbitControls, on the same canvas, still gets them.
     // Pinch zoom is OrbitControls' while a finger is down; the mouse wheel keeps our own handler above.
     const touchDown = (e: PointerEvent) => {
+      st.current.finger = e.pointerType === "touch";
       t.current!.controls.enableZoom = e.pointerType === "touch";
       if (gestures.down(e, st.current.op != null) === "gesture-start" && gestures.cancelsOperation()) cancel();
       if (gestures.ignore(e)) gestureEvents.add(e);
     };
-    const touchMove = (e: PointerEvent) => { if (gestures.ignore(e)) gestureEvents.add(e); };
+    const touchMove = (e: PointerEvent) => {
+      st.current.finger = e.pointerType === "touch";
+      if (gestures.ignore(e)) gestureEvents.add(e);
+    };
     const touchUp = (e: PointerEvent) => {
       if (gestures.ignore(e)) gestureEvents.add(e);
       gestures.up(e);

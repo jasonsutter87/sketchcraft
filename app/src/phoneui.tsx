@@ -58,7 +58,7 @@ function useAway(open: boolean, close: () => void) {
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && close();
-    const key = (e: KeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), close());
+    const key = (e: KeyboardEvent) => e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), close());
     window.addEventListener("pointerdown", away, true);
     window.addEventListener("keydown", key, true);
     return () => {

@@ -97,6 +97,18 @@ const phone = async (tag, size) => {
   check(apart(await box(p, '.coach'), await box(p, '.ph-dock')) && apart(await box(p, '.coach'), await box(p, '.ph-view')), 'which cover neither the tools nor the view buttons');
   await dock('select');
 
+  // Android's Back button closes one thing at a time, then lets the app go
+  const back = () => p.evaluate(() => window.sketchcraftBack());
+  await p.locator('.ph-ws-btn').tap();
+  check((await back()) && (await p.locator('.ph-ws-list').count()) === 0, 'Back closes the workspace list');
+  await p.getByTestId('ph-panels').tap();
+  await p.locator('.ph-drawer').waitFor();
+  check((await back()) && (await p.locator('.ph-drawer').waitFor({ state: 'detached', timeout: 2000 }).then(() => true)), 'then the drawer');
+  await dock('rect');
+  check((await back()) && (await p.locator('.ph-dock [data-tool=select].on').waitFor({ timeout: 2000 }).then(() => true)), 'then puts the tool down');
+  for (let i = 0; i < 3 && (await back()); i++) await wait(300);
+  check((await back()) === false, 'and with nothing open it leaves the app');
+
   // the views
   await p.getByTestId('ph-views').tap();
   const card = await box(p, '.views');

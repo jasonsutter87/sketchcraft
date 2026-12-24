@@ -133,6 +133,8 @@ import { DebugWindow } from "./debug/window";
 import { PluginsMovedNotice } from "./pluginsnotice";
 import { PLUGINS_UI } from "./pluginsui";
 import { useMatches } from "./menubar";
+import { onBackKey, pressEscape } from "./backkey";
+import { dialogOpen } from "./sheet";
 import { PHONE, PhoneDock, PhoneHandle, PhonePicked, PhoneViewButtons, PhoneWorkspaces, TABLET } from "./phoneui";
 import { makeSubdBox, subdivideEntity, SubdivideDialog, type SubdivideOptions } from "./subdivide";
 import { modelBase, readFigure, skippedText, useFileActions, type FigureChoice } from "./usefiles";
@@ -1863,6 +1865,21 @@ function ModelingApp() {
   const learnCtx = useLearnCtx(scene, wsId, section, !!styles.byTag, { theme: skin.id, layout, pluginRuns, figure });
   const docName = currentFile ? currentFile.split("/").pop()!.replace(/\.sketchcraft$/, "") : tr("app.untitled");
   const selCount = selIds(sel).length;
+  // Android's Back: the drawer, then whatever Escape closes, then the tool in hand, the pick and the open group, then Layout
+  const backStep = useRef<() => boolean>(() => false);
+  backStep.current = () => {
+    const busy = playing || selCount > 0 || scene?.editing != null || scene?.activeGroup != null || tool !== "select";
+    // a window over the drawer is closed before it; the drawer goes before the pick it shows
+    if (drawer && !dialogOpen()) return setDrawer(false), true;
+    if (pressEscape()) return true;
+    if (inLayout) return L.item == null && switchWs("model"), true;
+    if (tool !== "select" && !playing) chooseTool("select");
+    return busy;
+  };
+  useEffect(() => {
+    const off = onBackKey(() => backStep.current());
+    return () => off();
+  }, []);
   // a picked model dimension is shown in Entity Info like a selection (#445)
   // picking a dimension shows its fields: the Channel Box's Attributes tab holds them
   useEffect(() => {
