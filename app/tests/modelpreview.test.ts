@@ -133,12 +133,13 @@ it("holds the room from the first preview until the window is closed, then lets 
   const s = previewSteps(e.run, () => (events.push("hold"), () => events.push("release")));
   await s.later(async () => {});
   await s.later(async () => {});
-  expect(events).toEqual(["hold"]);
+  // a fresh hold for each preview (the old one let go): a window in use keeps the room held
+  expect(events).toEqual(["hold", "release", "hold"]);
   await s.last(async () => true);
-  expect(events).toEqual(["hold", "release"]);
+  expect(events).toEqual(["hold", "release", "hold", "release"]);
   s.gone();
   await new Promise((r) => setTimeout(r, 5));
-  expect(events).toEqual(["hold", "release"]);
+  expect(events).toEqual(["hold", "release", "hold", "release"]);
 });
 
 it("keeps the room held when closing did not happen (Apply failed) and lets go when the window goes", async () => {
@@ -187,4 +188,54 @@ it("Cancel does not wait behind a pile of previews: it runs right after the one 
 
 it("a window with a preview open stops the keyboard's Undo and Redo (previewOpen)", async () => {
   expect(previewOpen()).toBe(false);
+});
+
+it("once a take-back is refused the window is lost: no more previews, and it says so once", async () => {
+  const e = stack();
+  let said = 0;
+  const s = previewSteps(e.run, () => () => {}, () => said++);
+  await e.run({ cmd: "box" });
+  await s.later(async () => {
+    s.shown.current = (await s.go({ cmd: "bend" })).ok === true;
+  });
+  await e.another("guest's step");
+  // the next change of a setting: take back, then run the tool again
+  const ran: string[] = [];
+  await s.later(async () => {
+    await s.takeBack();
+    if (s.lost()) return;
+    ran.push("again");
+  });
+  expect(s.lost()).toBe(true);
+  expect(said).toBe(1);
+  await s.later(async () => void ran.push("never"));
+  expect(ran).toEqual([]);
+  expect(e.steps.filter((x) => x === "bend")).toHaveLength(1);
+  await s.takeBack();
+  expect(said).toBe(1);
+});
+
+it("a take-back the engine fails is not taken for success", async () => {
+  let said = 0;
+  const s = previewSteps(async (cmd) => (cmd.cmd === "undo" ? { ok: false, error: "boom" } : { ok: true, rev: 1 }), () => () => {}, () => said++);
+  await s.later(async () => {
+    s.shown.current = (await s.go({ cmd: "bend" })).ok === true;
+  });
+  expect(await s.takeBack()).toBe(false);
+  expect(s.lost()).toBe(true);
+  expect(said).toBe(1);
+});
+
+it("a preview that is taken back cleanly is never lost", async () => {
+  const e = stack();
+  const s = previewSteps(e.run);
+  for (let i = 0; i < 3; i++) {
+    await s.later(async () => {
+      await s.takeBack();
+      s.shown.current = (await s.go({ cmd: "bend" })).ok === true;
+    });
+  }
+  expect(await s.takeBack()).toBe(true);
+  expect(s.lost()).toBe(false);
+  expect(e.steps).toEqual([]);
 });

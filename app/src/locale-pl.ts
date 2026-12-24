@@ -3811,4 +3811,11 @@ export default {
   "pad.hint": "Narysuj tu pomysł.",
   "pad.hintRoom": "Rysuj tutaj. Wszyscy w pokoju to widzą.",
   "pad.tooBig": "Szkice są za duże, by trzymać je w modelu. Wyczyść część albo wyłącz zapisywanie razem z modelem.",
+  "replace.newTitle": "Zacząć nowy model?",
+  "replace.startTitle": "Zacząć od: {name}?",
+  "replace.exampleTitle": "Otworzyć przykład {name}?",
+  "replace.hint": "Zastąpi otwarty model. Tamten zostanie zachowany: {restore} go przywróci.",
+  "replace.start": "Zacznij",
+  "replace.example": "Otwórz przykład",
+  "preview.lost": "Ktoś inny zmienił model, gdy pokazywany był ten podgląd, więc podgląd pozostaje w modelu. Cofnij wycofuje najnowsze zmiany.",
 };

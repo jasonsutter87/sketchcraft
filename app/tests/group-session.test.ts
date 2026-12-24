@@ -351,6 +351,26 @@ describe("shared edits", () => {
     expect(r.ok).toBe(true);
   });
 
+  it("never keeps a guest waiting past its own timeout, however often the host's window takes a fresh hold", async () => {
+    const { host, ana } = await start();
+    let release = host.s.hold();
+    const asked = run(ana, { cmd: "rect", at: 1 });
+    let waited = 0;
+    let answeredAt = -1;
+    void asked.then(() => (answeredAt = waited));
+    // a host who keeps trying settings: a fresh hold every 3 seconds, the old one let go
+    for (; waited < FORWARD_TIMEOUT_MS + 5000 && answeredAt < 0; waited += 3000) {
+      await time.step(3000);
+      const next = host.s.hold();
+      release();
+      release = next;
+    }
+    const r = await answered(asked);
+    expect(r.ok).toBe(true);
+    expect(answeredAt).toBeGreaterThan(0);
+    expect(answeredAt).toBeLessThan(FORWARD_TIMEOUT_MS);
+  });
+
   it("keeps copies the same when the host and a guest both draw at once", async () => {
     const { host, ana } = await start();
     const bob = member("Bob", "guest");

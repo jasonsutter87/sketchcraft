@@ -3811,4 +3811,11 @@ export default {
   "pad.hint": "在这里画出想法。",
   "pad.hintRoom": "在这里画。房间里的每个人都能看到。",
   "pad.tooBig": "草图太大，无法保留在模型中。请清除一些，或关闭随模型保存。",
+  "replace.newTitle": "开始一个新模型？",
+  "replace.startTitle": "开始{name}？",
+  "replace.exampleTitle": "打开示例{name}？",
+  "replace.hint": "它会取代您打开的模型。原模型会保留：{restore}可将其找回。",
+  "replace.start": "开始",
+  "replace.example": "打开示例",
+  "preview.lost": "预览显示期间有人修改了模型，因此预览会留在模型中。撤销可以取消最新的更改。",
 };

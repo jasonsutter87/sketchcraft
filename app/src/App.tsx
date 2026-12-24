@@ -2790,7 +2790,7 @@ function ModelingApp() {
             }}
             onClose={() => setShowWelcome(false)}
             onStart={async (s) => {
-              if (!(await mayReplace(scene?.faces.length, "new model", askYesNo))) return;
+              if (!(await mayReplace(scene, tr("replace.newTitle"), tr, askYesNo))) return;
               setShowWelcome(false);
               // the new model, its units and its look are one undo step
               await inOneStep(exec, async () => {
@@ -2802,7 +2802,7 @@ function ModelingApp() {
               say(tr("app.newModelSay").replace("{name}", () => String(w.name.toLowerCase())).replace("{units}", () => String(w.units)));
             }}
             onStarter={async (name, lines) => {
-              if (!(await mayReplace(scene?.faces.length, name, askYesNo))) return;
+              if (!(await mayReplace(scene, tr("replace.startTitle").replace("{name}", () => name), tr, askYesNo))) return;
               setShowWelcome(false);
               await inOneStep(exec, async () => {
                 await file.new();

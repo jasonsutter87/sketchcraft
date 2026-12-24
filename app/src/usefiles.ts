@@ -11,6 +11,7 @@ import type { RefObject } from "react";
 import type { Reply, Scene } from "./engine";
 import { exec, inTauri, onMobileApp, type Vec3 } from "./engine";
 import { choose, confirm } from "./ask";
+import { mayReplace } from "./startfresh";
 import { type DocFile, fileName, replyStamp, samePath, saveOutcome } from "./filestamp";
 import { skpWarning } from "./skpexport";
 import { useLocale } from "./locale";
@@ -108,7 +109,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
   const { t: tr } = useLocale();
   /** Open a bundled example (templates.ts EXAMPLES) in place of the model; the one open is kept in Backups first. */
   const openExample = async (name: string, data: ExampleData) => {
-    if ((scene?.faces.length ?? 0) > 0 && !(await confirm(`Open the ${name} example?`, "It takes the place of the model you have open. That one is kept: File › Restore from backup… brings it back.", "Open example"))) return;
+    if (!(await mayReplace(scene, tr("replace.exampleTitle").replace("{name}", () => name), tr, confirm, tr("replace.example")))) return;
     stopWatching();
     const data_ = await exampleText(data);
     const swap = doc.detach();

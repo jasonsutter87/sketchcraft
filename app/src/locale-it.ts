@@ -3811,4 +3811,11 @@ export default {
   "pad.hint": "Disegna qui un'idea.",
   "pad.hintRoom": "Disegna qui. Tutti nella stanza lo vedono.",
   "pad.tooBig": "Gli schizzi sono troppo grandi per restare nel modello. Cancellane qualcuno o disattiva il salvataggio con il modello.",
+  "replace.newTitle": "Iniziare un nuovo modello?",
+  "replace.startTitle": "Iniziare con {name}?",
+  "replace.exampleTitle": "Aprire l'esempio {name}?",
+  "replace.hint": "Sostituisce il modello aperto. Quello viene conservato: {restore} lo riporta indietro.",
+  "replace.start": "Inizia",
+  "replace.example": "Apri esempio",
+  "preview.lost": "Qualcun altro ha cambiato il modello mentre questa anteprima era visibile, quindi l'anteprima resta nel modello. Annulla riporta indietro le modifiche più recenti.",
 };

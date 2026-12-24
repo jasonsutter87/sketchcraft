@@ -85,17 +85,42 @@ await story('S-03: a shortcut does not reach the model while a preview is open, 
   }
 });
 
-await story('S-03: a step that landed after the preview is not undone by Cancel', async () => {
+await story('S-03: harmless things do not make the preview "lost"', async () => {
+  await box();
+  const plain = (await info()).faces;
+  await openTool(/^Bend/);
+  await previewIn();
+  const rev = (await info()).rev;
+  // reads, a scene refresh, an idle window (the room hold would run out, autosave would run): none of it moves the revision
+  await scene();
+  await X({ cmd: 'info' });
+  await wait(3500);
+  check((await info()).rev === rev, 'reads and a quiet moment leave the revision alone');
+  await p.getByRole('button', { name: 'Cancel' }).click();
+  await gone();
+  check((await previewIn(false)) === plain, 'and Cancel puts the model back, without a word about it');
+  check((await p.locator('.toast').filter({ hasText: /Someone else changed/ }).count()) === 0, 'no message about a lost preview');
+});
+
+await story('S-03: a step that landed after the preview stays, the tool is not run again, and the person is told', async () => {
   await box();
   await openTool(/^Bend/);
   await previewIn();
-  // someone else's step (a guest in the room, a plugin) lands on top of the preview
+  // someone else's step (a guest in the room, an agent) lands on top of the preview
   await X({ cmd: 'polygon', points: [[10, 10, 0], [11, 10, 0], [11, 11, 0]] });
   const withTheirs = (await info()).faces;
+  // the next change of a setting would take the preview back and run the tool again
+  await p.locator('.sheet.staged input[aria-label^="Angle"]').fill('45');
+  await p.waitForSelector('[data-field="preview-lost"]', { timeout: 5000 });
+  check(true, 'the window says the preview stays in the model');
+  await wait(800);
+  check((await info()).faces === withTheirs, `the tool did not run again (${(await info()).faces} faces, was ${withTheirs})`);
+  check(await p.getByRole('button', { name: 'Apply' }).isDisabled(), 'Apply is off');
   await p.getByRole('button', { name: 'Cancel' }).click();
-  await gone();
+  check(await gone(), 'Cancel closes the window');
   await wait(500);
-  check((await info()).faces === withTheirs, `their step is still there (${(await info()).faces} faces, was ${withTheirs})`);
+  check((await info()).faces === withTheirs, `their step is still there (${(await info()).faces} faces)`);
+  check((await p.locator('.toast', { hasText: /Someone else changed the model/ }).count()) >= 1, 'and a message says so after the window is gone');
 });
 
 await story('S-04: Cancel and Escape work at once on Simplify, however many changes were just typed', async () => {

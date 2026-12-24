@@ -14,13 +14,15 @@ export const previewOpen = () => open > 0;
  *  on the undo stack. Only the newest waiting preview is kept: one that has not started when a newer one comes is dropped
  *  (the model is only ever put back for the last). `hold` (the room: guests' steps wait while a preview is on the stack)
  *  is taken with the first preview and let go of when the window has closed. */
-export function previewSteps(run: Run, hold: () => () => void = () => () => {}) {
+export function previewSteps(run: Run, hold: () => () => void = () => () => {}, onLost: () => void = () => {}) {
   const shown = { current: false };
   let chain: Promise<unknown> = Promise.resolve();
   let closing = false;
   let working = 0;
   let waiting: { job: () => Promise<void>; done: (() => void)[] } | null = null;
   let release: (() => void) | null = null;
+  // a take-back was refused: something else is on top of the preview (or the engine failed), so the preview stays in the model
+  let lost = false;
   /** the model's revision just after the preview step was made: the take-back only undoes it while that is still the newest step */
   let rev: number | null = null;
   const queue = (job: () => Promise<unknown>) => (chain = chain.then(job, job));
@@ -44,11 +46,16 @@ export function previewSteps(run: Run, hold: () => () => void = () => () => {}) 
       if (r.ok && typeof r.rev === "number") rev = r.rev;
       return r;
     },
+    /** the preview stayed in the model (see `takeBack`): nothing more is previewed or applied, the window can only be closed */
+    lost: () => lost,
     /** a preview is running now (not just waiting) */
     working: () => working > 0,
     /** queue a preview, in place of any other still waiting; none runs once the window is on its way out, or it would change the model behind a closed window */
     later: (job: () => Promise<void>): Promise<unknown> => {
-      release ??= hold();
+      if (lost) return Promise.resolve();
+      // a fresh hold for each preview: a window that is being used keeps the room held, one left idle lets go after its time
+      release?.();
+      release = hold();
       return new Promise<void>((done) => {
         if (waiting) {
           waiting.job = job;
@@ -60,7 +67,7 @@ export function previewSteps(run: Run, hold: () => () => void = () => () => {}) 
           counted(async () => {
             if (waiting === mine) waiting = null;
             try {
-              if (!closing) await mine.job();
+              if (!closing && !lost) await mine.job();
             } finally {
               mine.done.forEach((d) => d());
             }
@@ -85,7 +92,13 @@ export function previewSteps(run: Run, hold: () => () => void = () => () => {}) 
       shown.current = false;
       const r = await run(rev == null ? { cmd: "undo" } : { cmd: "undo", if_rev: rev }, { quiet: true });
       rev = null;
-      return r.ok === true;
+      if (r.ok === true) return true;
+      // refused: no more previews, and Apply must not go on top of the one that stayed
+      if (!lost) {
+        lost = true;
+        onLost();
+      }
+      return false;
     },
     /** the window is gone: let go of the room once what is queued has run */
     gone: () => {
@@ -95,10 +108,13 @@ export function previewSteps(run: Run, hold: () => () => void = () => () => {}) 
   return steps;
 }
 
-export function usePreviewStep(run: Run) {
+/** `onLost`: the window says the preview stayed in the model (see `previewSteps`). */
+export function usePreviewStep(run: Run, onLost: () => void = () => {}) {
   const now = useRef(run);
   now.current = run;
-  const steps = useState(() => previewSteps((cmd, how) => now.current(cmd, how), holdRoom))[0];
+  const lostNow = useRef(onLost);
+  lostNow.current = onLost;
+  const steps = useState(() => previewSteps((cmd, how) => now.current(cmd, how), holdRoom, () => lostNow.current()))[0];
   useEffect(() => {
     open++;
     return () => {

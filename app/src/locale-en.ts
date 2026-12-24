@@ -3810,4 +3810,11 @@ export default {
   "pad.hint": "Draw an idea out here.",
   "pad.hintRoom": "Draw here. Everyone in the room sees it.",
   "pad.tooBig": "The sketches are too big to keep in the model. Clear some, or turn off saving them with the model.",
+  "replace.newTitle": "Start a new model?",
+  "replace.startTitle": "Start the {name}?",
+  "replace.exampleTitle": "Open the {name} example?",
+  "replace.hint": "It takes the place of the model you have open. That one is kept: {restore} brings it back.",
+  "replace.start": "Start",
+  "replace.example": "Open example",
+  "preview.lost": "Someone else changed the model while this preview was showing, so the preview stays in the model. Undo takes the newest changes back.",
 };

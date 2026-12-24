@@ -772,8 +772,24 @@ export class GroupSession {
     return release;
   }
 
-  private async whenFree(): Promise<void> {
-    while (this.holds.size > 0) await Promise.all([...this.holds]);
+  /** Wait for the host's preview windows to let go, but never longer than `HOLD_MAX_MS` from now: a window that keeps taking
+   *  fresh holds cannot keep a guest waiting past the time the guest itself waits. */
+  private whenFree(): Promise<void> {
+    if (this.holds.size === 0) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      let over = false;
+      const finish = () => {
+        if (over) return;
+        over = true;
+        stop();
+        resolve();
+      };
+      const stop = this.deps.timers.after(finish, HOLD_MAX_MS);
+      void (async () => {
+        while (!over && this.holds.size > 0) await Promise.all([...this.holds]);
+        finish();
+      })();
+    });
   }
 
   /** The host's own steps (and each guest's), one at a time, so the order they ran in is the order they are numbered in. */

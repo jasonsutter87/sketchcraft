@@ -20,7 +20,8 @@ export function DeformDialog({ sel, run, look, onSay, onClose }: { sel: Sel; run
   const [preview, setPreview] = useState(true);
   const [msg, setMsg] = useState<{ text: string; bad: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const steps = usePreviewStep(run);
+  const [lost, setLost] = useState(false);
+  const steps = usePreviewStep(run, () => setLost(true));
   const { shown, later, last, takeBack } = steps;
   // the window has been told to go (Cancel, Escape, ✕), or Apply is running: neither is started twice
   const leaving = useRef(false);
@@ -58,6 +59,7 @@ export function DeformDialog({ sel, run, look, onSay, onClose }: { sel: Sel; run
     const timer = setTimeout(() => {
       void later(async () => {
         await takeBack();
+        if (steps.lost()) return; // the preview stayed in the model: the tool is not run on top of it
         if (preview) await doIt(f);
         else {
           const c = deformCommand(sel, f);
@@ -76,17 +78,19 @@ export function DeformDialog({ sel, run, look, onSay, onClose }: { sel: Sel; run
     if (steps.working()) leave();
     void last(async () => {
       await takeBack();
+      // the preview could not be taken back: the person is told once the window is gone
+      if (steps.lost()) onSay(t("preview.lost"));
       leave();
       return true;
     });
   };
   const apply = () => {
-    if (leaving.current) return;
+    if (leaving.current || steps.lost()) return;
     leaving.current = true;
     setBusy(true);
     void last(async () => {
       // a preview of an earlier form (Apply pressed right after a change) is not what was asked for
-      if (shownFor.current !== f && !(await takeBack())) {
+      if (steps.lost() || (shownFor.current !== f && !(await takeBack()))) {
         // that preview is not the newest step any more: it stays, and nothing is applied on top of it
         leaving.current = false;
         setBusy(false);
@@ -166,6 +170,11 @@ export function DeformDialog({ sel, run, look, onSay, onClose }: { sel: Sel; run
         <input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} />
         <span>{t("deform.preview")}</span>
       </label>
+      {lost && (
+        <p role="alert" data-field="preview-lost" data-bad="1" style={{ margin: "4px 0", color: "var(--bad, #e5383b)" }}>
+          {t("preview.lost")}
+        </p>
+      )}
       {noSel && <p style={{ margin: "4px 0" }}>{t("deform.err.pick")}</p>}
       {msg && !noSel && (
         <p role={msg.bad ? "alert" : "status"} data-bad={msg.bad ? "1" : "0"} style={{ margin: "4px 0", color: msg.bad ? "var(--bad, #e5383b)" : undefined }}>
@@ -174,7 +183,7 @@ export function DeformDialog({ sel, run, look, onSay, onClose }: { sel: Sel; run
       )}
       <SheetFoot>
         <button className="btn ghost" onClick={cancel}>{t("deform.cancel")}</button>
-        <button className="btn primary" autoFocus disabled={busy || noSel} onClick={apply}>{t("deform.apply")}</button>
+        <button className="btn primary" autoFocus disabled={busy || lost || noSel} onClick={apply}>{t("deform.apply")}</button>
       </SheetFoot>
     </Sheet>
   );

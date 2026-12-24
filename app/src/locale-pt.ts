@@ -3811,4 +3811,11 @@ export default {
   "pad.hint": "Desenhe uma ideia aqui.",
   "pad.hintRoom": "Desenhe aqui. Todos na sala veem.",
   "pad.tooBig": "Os rascunhos são grandes demais para ficar no modelo. Limpe alguns ou desligue salvá-los com o modelo.",
+  "replace.newTitle": "Começar um novo modelo?",
+  "replace.startTitle": "Começar com {name}?",
+  "replace.exampleTitle": "Abrir o exemplo {name}?",
+  "replace.hint": "Ele substitui o modelo aberto. Esse fica guardado: {restore} o traz de volta.",
+  "replace.start": "Começar",
+  "replace.example": "Abrir exemplo",
+  "preview.lost": "Outra pessoa alterou o modelo enquanto esta pré-visualização era mostrada, por isso a pré-visualização fica no modelo. Desfazer reverte as alterações mais recentes.",
 };
