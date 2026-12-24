@@ -19,7 +19,7 @@ impl Engine {
             }
             Command::New { figure } => {
                 // a new model is the whole file's, even when a component is open for editing (that one goes with the old model)
-                self.ctx = None;
+                self.close_all();
                 self.model = Model::default();
                 let m = &mut self.model;
                 match figure.as_deref() {

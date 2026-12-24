@@ -144,6 +144,20 @@ impl Model {
         out
     }
 
+    pub(crate) fn faces_placed_in(&self, root: &Model, t: DMat4) -> Vec<WFace> {
+        let mut out = Vec::new();
+        self.collect_faces(root, t, None, None, None, &Default::default(), &mut out, 1, None);
+        out.retain(|f| f.face.is_none());
+        out
+    }
+
+    pub(crate) fn edges_placed_in(&self, root: &Model, t: DMat4) -> Vec<WEdge> {
+        let mut out = Vec::new();
+        self.collect_edges(root, t, None, &Default::default(), &std::sync::Arc::from(Vec::new()), None, &mut out, 1, None);
+        out.retain(|e| !e.path.is_empty());
+        out
+    }
+
     /// What a component definition draws, in its own coordinates (the placement's transform not applied), with every
     /// placement inside it expanded: what each copy of it adds to `world_faces` (#33, instancing). `owner` is `Some(0)`.
     pub(crate) fn definition_faces(root: &Model, def: &Definition) -> Vec<WFace> {
@@ -680,7 +694,12 @@ impl Model {
         let def = self.definitions[&i.def].model.clone();
         let gid = self.new_id();
         let cut = self.definitions[&i.def].cut.clone();
-        self.groups.insert(gid, Group { name: i.name.clone(), cut, ..Default::default() });
+        self.groups.insert(gid, Group { name: i.name.clone(), parent: i.parent, cut, ..Default::default() });
+        for child in def.instances.values() {
+            self.check_deadline()?;
+            let id = self.new_id();
+            self.instances.insert(id, Instance { parent: Some(gid), transform: i.transform * child.transform, ..child.clone() });
+        }
         let mut map: HashMap<Id, Id> = HashMap::new();
         // one lookup of the edges by their ends (a search of every edge for each of the component's made this quadratic)
         let mut look = crate::model::Lookup::default();

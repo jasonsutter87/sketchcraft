@@ -2748,6 +2748,10 @@ impl Model {
         Ok(out)
     }
 
+    pub(crate) fn has_own(&self, id: Id) -> bool {
+        self.groups.contains_key(&id) || self.instances.contains_key(&id) || self.faces.contains_key(&id) || self.edges.contains_key(&id)
+    }
+
     /// Refuse to change something locked (or inside a locked group).
     pub fn check_unlocked(&self, ids: &[Id]) -> Result<()> {
         for id in ids {

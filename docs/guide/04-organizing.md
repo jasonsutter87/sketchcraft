@@ -28,6 +28,11 @@ apart. Build the part beside the model, not on it: a part drawn on another surfa
 joins that surface, and picking it then takes the whole board. The Learn lesson
 **Copies that line up: a chess board** walks through it.
 
+Double-click a component to open it. A component inside it (a leg in a desk) opens the same way, and an edit there
+changes every copy of that leg. Inside an open component, click, Shift-click and box-select its parts to move, hide,
+delete or explode them. **Esc** or a click outside steps out one level. Placing something from the **Library** while a
+component is open puts it inside that component, except the component itself or anything that holds it.
+
 - **Cuts an opening where placed**: doors and windows cut their hole in the wall
   you place them on.
 - **Always faces the camera**: flat figures (people, trees) turn to face you.

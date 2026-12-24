@@ -36,6 +36,7 @@ pub mod scad;
 pub mod drafting;
 pub mod draft;
 pub mod dynamic;
+pub mod editing;
 pub mod dwg;
 pub mod dxf;
 pub mod edges;
