@@ -14,6 +14,9 @@ What changed in each SketchCraft release, newest first. The format follows
   `--only` and `--ask-deletes` to limit what an agent may change.
 - **Night renders and lighting per scene.** Render after sunset with Real sun, or choose Night, Moonlight or Artificial
   lighting in More settings. Save a scene there to recall its camera, lighting, size and quality with the model.
+- **A new screen for phones.** The model fills it. Your five main tools are under your thumb, with the rest behind
+  **More tools**. Tap something to move, copy or delete it, or pull the drawer up for its properties. A tablet held upright
+  gets the same screen; on its side it has bigger buttons and the workspace tabs.
 - **Sharp corners on curves.** While you edit a curve, pick a point and choose **Sharp corner**: the curve is straight
   between two corners and bends through the other points.
 - **Perspective on or off for a Layout view.** A 3D view on a page has a **Perspective** box; off, it is parallel and to scale.
@@ -26,6 +29,9 @@ What changed in each SketchCraft release, newest first. The format follows
   open, `edit` opens only what is inside it.
 
 ### Fixed
+- **Back on Android closes one thing at a time:** a menu, a window, the drawer, the tool in hand, then the open group. Before, it
+  shut the app. With nothing open the app goes to the background and your model stays as it was.
+- **Zoom to fit shows the whole model in an upright window.** On a phone the sides were cut off.
 - **Renders show the section cut.** Photoreal pictures, videos and Blender renders are cut where the view is, with the cut
   surfaces of groups and components filled (a Blender video leaves them open).
   So is a perspective view on a Layout page.
