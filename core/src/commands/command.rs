@@ -161,7 +161,13 @@ pub enum Command {
         toward: Option<[f64; 3]>,
     },
     /// Move faces, edges, vertices or whole groups.
-    Move { ids: Vec<Id>, by: [f64; 3] },
+    Move {
+        ids: Vec<Id>,
+        #[serde(default)]
+        by: Option<[f64; 3]>,
+        #[serde(default)]
+        to: Option<crate::transform::Place>,
+    },
     /// Rotate around `center` about `axis` (default: vertical), in degrees.
     Rotate {
         ids: Vec<Id>,
@@ -175,7 +181,19 @@ pub enum Command {
         copies: usize,
     },
     /// Scale from `center`: one number for uniform, or [x, y, z].
-    Scale { ids: Vec<Id>, center: [f64; 3], factor: Factor },
+    Scale {
+        ids: Vec<Id>,
+        #[serde(default)]
+        center: Option<[f64; 3]>,
+        #[serde(default)]
+        factor: Option<Factor>,
+        #[serde(default)]
+        to: Option<crate::transform::Size>,
+        #[serde(default)]
+        local: bool,
+        #[serde(default)]
+        keep_contact: bool,
+    },
     /// Copy faces, groups or components, offset by `by`.
     Duplicate { ids: Vec<Id>, by: [f64; 3] },
     /// `count` more copies spaced `by` apart (a row of houses, a fence).

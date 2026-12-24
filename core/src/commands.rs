@@ -1312,7 +1312,9 @@ impl Engine {
                             self.undo.push(Step::Snap(Box::new(before)));
                         }
                     }
-                    self.redo.clear();
+                    if v.get("unchanged") != Some(&json!(true)) {
+                        self.redo.clear();
+                    }
                     self.trim_undo();
                 }
                 if let Some(before) = &pre_step {
