@@ -21,6 +21,7 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Settings has a list of its sections** on the left.
 
 ### Fixed
+- Leaving Play or the Animate workspace while the animation runs always puts the model back as it was drawn; now and then it stayed posed.
 - **Textures from newer SketchUp files come in at the right size.** Floor tiles, wood and photos in files from SketchUp
   2021 and later could show up many times too small, repeated over and over. They now use the size saved in the file,
   and sit where they were placed on each face. Thanks to Fenrir.

@@ -266,3 +266,10 @@
   padding: 10px 16px;
   background: var(--panel);
 }
+
+/* a short window: the room goes to the settings, not the line under the title */
+@media (max-height: 640px) {
+  .render-dlg .sheet-head .muted {
+    display: none;
+  }
+}
