@@ -2,6 +2,7 @@
 //! Arms of `Engine::run`; each works on the model being edited (inside `edit`, the open component's definition).
 
 use super::*;
+use crate::replace::{Replaced, Target};
 use crate::editing::PlacingFrame;
 
 /// `triangles`: the most it answers (a reply of about 9 MB; Cloth drape takes 60,000), and the most groups and
@@ -10,6 +11,18 @@ const MAX_TRIANGLES: usize = 100_000;
 const MAX_TRIANGLE_IDS: usize = 1000;
 /// `triangles` answers points to a micrometre: far under what a plugin can use, and a third of the reply's size
 const TRIANGLE_STEP: f64 = 1e6;
+
+fn replaced_reply(done: Replaced) -> Value {
+    let mut reply = json!({"component": done.component, "replaced": done.ids});
+    if done.ids.is_empty() {
+        reply["unchanged"] = json!(true);
+    }
+    if done.holes_left > 0 {
+        reply["holes_left"] = json!(done.holes_left);
+    }
+    done.repair.add_to(&mut reply);
+    reply
+}
 
 impl Engine {
     pub(super) fn run_groups(&mut self, cmd: Command) -> Result<Value> {
@@ -138,10 +151,12 @@ impl Engine {
             }
             Command::Copy { group, by, name } => json!({"group": m.with_deadline(self_untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.copy_group(group, v3(by), name))?}),
             Command::MakeComponent { ids, name } => {
-                let n = name.unwrap_or_else(|| format!("Component {}", m.definitions.len() + 1));
-                let inst = m.with_deadline(self_untrusted.then_some(UNTRUSTED_COPY_SECONDS), |m| m.make_component(&ids, n))?;
+                let ctx = self.ctx;
+                let n = name.unwrap_or_else(|| format!("Component {}", self.model.definitions.len() + 1));
+                let inst = self.model.with_deadline(self_untrusted.then_some(UNTRUSTED_COPY_SECONDS), |root| root.make_component_in(ctx, &ids, n))?;
+                let placed = &self.model.container(ctx).instances[&inst];
                 // `origin`: where the component's own zero is in the model
-                json!({"instance": inst, "component": m.instances[&inst].def, "origin": m.instances[&inst].transform.w_axis.truncate().to_array()})
+                json!({"instance": inst, "component": placed.def, "origin": placed.transform.w_axis.truncate().to_array()})
             }
             Command::Place { component, at, rotate, name, host, center, tilt } => {
                 let key = match &component {
@@ -205,9 +220,31 @@ impl Engine {
                 m.ungroup(id)?;
                 json!({})
             }
-            Command::MakeUnique { id } => {
-                m.check_unlocked(&[id])?;
-                json!({"component": m.make_unique(id)?})
+            Command::MakeUnique { id, ids } => {
+                let given: Vec<Id> = id.into_iter().chain(ids).collect();
+                let first = given.first().and_then(|i| m.instances.get(i)).map(|i| i.def);
+                let (now, made) = self.model.make_unique_many(self.ctx, &given)?;
+                let mut reply = json!({"component": first.and_then(|d| now.get(&d)), "components": now.values().collect::<Vec<_>>()});
+                if !made {
+                    reply["unchanged"] = json!(true);
+                }
+                reply
+            }
+            Command::ReplaceComponent { ids, component, asset, align } => {
+                let target = match (component, asset.as_deref()) {
+                    (Some(component), None) => Target::Component(component),
+                    (None, Some(asset)) => Target::Asset(asset),
+                    _ => bail!("replace_component takes exactly one of component (an id in the model) or asset (a built-in)"),
+                };
+                let ctx = self.ctx;
+                let limit = self_untrusted.then_some(UNTRUSTED_COPY_SECONDS);
+                replaced_reply(self.model.with_deadline(limit, |root| root.replace_instances(ctx, &ids, target, align))?)
+            }
+            Command::ReplaceComponentFile { ids, path, align } => {
+                let ctx = self.ctx;
+                let limit = self_untrusted.then_some(UNTRUSTED_COPY_SECONDS);
+                let target = Target::File(&path);
+                replaced_reply(self.model.with_deadline(limit, |root| root.replace_instances(ctx, &ids, target, align))?)
             }
             Command::Connected { id, all } => {
                 let (faces, edges) = m.connected(id, all)?;

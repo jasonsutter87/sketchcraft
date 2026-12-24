@@ -158,8 +158,7 @@ pub fn run(m: &mut Model, s: Spec, placed_outside: &BTreeSet<Id>) -> Result<Valu
     for i in inst {
         let (def, shared) = {
             let ins = &m.instances[&i];
-            let here = m.instances.values().filter(|x| x.def == ins.def).count();
-            (ins.def, here > 1 || placed_outside.contains(&ins.def))
+            (ins.def, m.placements_of(ins.def) > 1 || placed_outside.contains(&ins.def))
         };
         let t = m.instances[&i].transform;
         let to_local = DMat3::from_mat4(t);

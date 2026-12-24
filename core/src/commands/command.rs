@@ -2278,8 +2278,28 @@ pub enum Command {
     ExplodeCurve { edges: Vec<Id> },
     /// Bend, taper or twist a selection along an axis (see `deform`).
     Deform(crate::deform::Spec),
-    /// Give one placement of a shared component its own definition.
-    MakeUnique { id: Id },
+    /// Give placements of shared components their own definitions.
+    MakeUnique {
+        #[serde(default)]
+        id: Option<Id>,
+        #[serde(default)]
+        ids: Vec<Id>,
+    },
+    ReplaceComponent {
+        ids: Vec<Id>,
+        #[serde(default)]
+        component: Option<Id>,
+        #[serde(default)]
+        asset: Option<String>,
+        #[serde(default)]
+        align: crate::replace::Align,
+    },
+    ReplaceComponentFile {
+        ids: Vec<Id>,
+        path: String,
+        #[serde(default)]
+        align: crate::replace::Align,
+    },
     /// Flip a surface's faces to face the same way as `face`.
     OrientFaces { face: Id },
     /// 3D text from outlines (the app traces the font): `rings` in meters in the
