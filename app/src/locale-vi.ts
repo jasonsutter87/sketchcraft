@@ -3818,4 +3818,7 @@ export default {
   "replace.start": "Bắt đầu",
   "replace.example": "Mở ví dụ",
   "preview.lost": "Có người khác đã thay đổi mô hình khi bản xem trước này đang hiện, nên bản xem trước vẫn nằm trong mô hình. Hoàn tác sẽ lấy lại các thay đổi mới nhất.",
+  "preview.failed": "SketchCraft không hoàn tất được bản xem trước này, nên có thể nó vẫn còn trong mô hình. Nếu còn, Hoàn tác sẽ bỏ nó đi.",
+  "preview.room": "Không có bản xem trước trực tiếp khi dựng cùng bạn bè: nó sẽ thay đổi mô hình của mọi người. Áp dụng vẫn hoạt động như thường.",
+  "preview.closeFirst": "Hãy đóng cửa sổ này trước, bằng Áp dụng hoặc Hủy.",
 };

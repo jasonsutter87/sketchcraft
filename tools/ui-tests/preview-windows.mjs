@@ -91,7 +91,7 @@ await story('S-03: harmless things do not make the preview "lost"', async () => 
   await openTool(/^Bend/);
   await previewIn();
   const rev = (await info()).rev;
-  // reads, a scene refresh, an idle window (the room hold would run out, autosave would run): none of it moves the revision
+  // reads, a scene refresh, an idle window (autosave would run): none of it moves the revision
   await scene();
   await X({ cmd: 'info' });
   await wait(3500);
@@ -244,6 +244,55 @@ await story('S-06: starting from the welcome screen asks first when the model ha
   await p.waitForSelector('.sheet.welcome', { state: 'detached' });
   await wait(1500);
   check((await p.locator('.sheet.ask').count()) === 0 && (await info()).faces > 0, 'an empty model is replaced without a question');
+});
+
+await story('T-06: no shortcut changes the model under a window that shows a preview', async () => {
+  await box();
+  const plain = (await info()).faces;
+  await openTool(/^Bend/);
+  const n = await previewIn();
+  const rev = (await info()).rev;
+  for (const k of [`${MOD}+n`, 'Delete', `${MOD}+a`, 'Backspace']) {
+    await p.keyboard.press(k);
+    await wait(300);
+  }
+  check((await info()).rev === rev && (await info()).faces === n, `New, Delete and the others did nothing (${(await info()).faces} faces)`);
+  await p.keyboard.press('Escape');
+  check(await gone(), 'Escape still closes the window');
+  check((await previewIn(false)) === plain, 'and the model is as it was');
+  await p.keyboard.press(`${MOD}+z`);
+  await wait(600);
+  check((await info()).faces < plain, 'the keys work again once it is closed');
+});
+
+await story('T-01: a file that cannot be read gives the open model back, and never takes back a step that landed meanwhile', async () => {
+  const openBad = async (during) => {
+    const chooser = p.waitForEvent('filechooser', { timeout: 8000 });
+    await p.mouse.move(700, 500);
+    await p.keyboard.press(`${MOD}+o`);
+    await (await chooser).setFiles({ name: 'damaged.skp', mimeType: 'application/octet-stream', buffer: Buffer.alloc(3000, 'not a SketchUp file ') });
+    let landed = 0;
+    for (let i = 0; i < during; i++) {
+      const r = await X({ cmd: 'polygon', points: [[20 + i * 3, 20, 0], [21 + i * 3, 20, 0], [21 + i * 3, 21, 0]] });
+      if (r.ok) landed++;
+    }
+    await wait(2500);
+    return landed;
+  };
+  await box();
+  const work = (await info()).faces;
+  await openBad(0);
+  check((await info()).faces === work, `the model is back (${(await info()).faces} faces, was ${work})`);
+  for (const during of [1, 2, 4, 8]) {
+    await box();
+    const landed = await openBad(during);
+    const s = await scene();
+    const theirs = s.faces.filter((f) => f.outer.some((v) => v[0] >= 19)).length;
+    const old = s.faces.length - theirs;
+    // steps that landed before the empty model came went with the old model; the ones after it are the newest, and stay
+    check(old === work || theirs > 0, `${during} steps meanwhile: ${old} old faces, ${theirs} of ${landed} landed`);
+    check(old === work || old === 0, 'the old model is whole or in Undo, never in between');
+  }
 });
 
 await done();

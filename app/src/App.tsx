@@ -639,10 +639,15 @@ function ModelingApp() {
   const run = useCallback(
     (cmd: Record<string, unknown>, how?: { quiet?: boolean }): Promise<Reply> => {
       // while a window shows a preview its step is the newest one: a person's Undo or Redo (key, menu, button) waits, or it would move that step and not their own. The window's own take-back is quiet and checked by revision.
+      // another model in its place (a file opened from Finder, say) would keep the preview nobody applied one Undo away
+      if ((cmd.cmd === "new" || cmd.cmd === "open") && previewOpen()) {
+        say(trRef.current("preview.closeFirst"), true);
+        return Promise.resolve({ ok: false, error: trRef.current("preview.closeFirst") });
+      }
       if ((cmd.cmd === "undo" || cmd.cmd === "redo") && !how?.quiet && cmd.if_rev === undefined && previewOpen()) return Promise.resolve({ ok: false, error: "Close the window first" });
       return withBusy(() => runInner(cmd, how));
     },
-    [withBusy, runInner]
+    [withBusy, runInner, say]
   );
 
   // dev builds: the UI tests drive the engine this page runs, then show its answer (the browser engine has no bridge
@@ -1391,13 +1396,11 @@ function ModelingApp() {
     const onKey = async (e: KeyboardEvent) => {
       if (isTypingTarget(e.target)) return;
       const combo = comboFromEvent(e);
-      // a window shows a preview (Simplify, Bend/Taper/Twist): its step is the newest one, and Undo or Redo would move the wrong step
+      // a window shows a preview (Simplify, Bend/Taper/Twist): the model under it isn't the person's until Apply, so no
+      // shortcut changes it (Undo would move the wrong step, New would keep a preview nobody applied). Escape is the window's.
       if (previewOpen()) {
-        const id = combo ? keymap.resolved().byCombo.get(combo) : undefined;
-        if (id === "edit.undo" || id === "edit.redo" || combo === "Mod+Y") {
-          e.preventDefault();
-          return;
-        }
+        if (combo && (keymap.resolved().byCombo.get(combo) || combo === "Mod+Y")) e.preventDefault();
+        return;
       }
       // SubD mode has its own keys (the viewport handles them); only Undo and Redo work from here
       if (api.current?.inCage()) {

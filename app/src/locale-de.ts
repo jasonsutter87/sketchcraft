@@ -3818,4 +3818,7 @@ export default {
   "replace.start": "Beginnen",
   "replace.example": "Beispiel öffnen",
   "preview.lost": "Jemand anderes hat das Modell geändert, während diese Vorschau zu sehen war. Die Vorschau bleibt deshalb im Modell. Mit Rückgängig nehmen Sie die neuesten Änderungen zurück.",
+  "preview.failed": "SketchCraft konnte diese Vorschau nicht abschließen, sie kann also noch im Modell sein. Falls ja, entfernt Rückgängig sie.",
+  "preview.room": "Keine Live-Vorschau beim gemeinsamen Bauen: Sie würde das Modell aller ändern. Anwenden funktioniert wie gewohnt.",
+  "preview.closeFirst": "Schließen Sie zuerst dieses Fenster, mit Anwenden oder Abbrechen.",
 };

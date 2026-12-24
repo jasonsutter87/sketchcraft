@@ -127,32 +127,6 @@ it("an Undo from a shortcut in between (the preview already gone) costs the pers
   expect(e.steps).toEqual(["box"]);
 });
 
-it("holds the room from the first preview until the window is closed, then lets go once", async () => {
-  const events: string[] = [];
-  const e = stack();
-  const s = previewSteps(e.run, () => (events.push("hold"), () => events.push("release")));
-  await s.later(async () => {});
-  await s.later(async () => {});
-  // a fresh hold for each preview (the old one let go): a window in use keeps the room held
-  expect(events).toEqual(["hold", "release", "hold"]);
-  await s.last(async () => true);
-  expect(events).toEqual(["hold", "release", "hold", "release"]);
-  s.gone();
-  await new Promise((r) => setTimeout(r, 5));
-  expect(events).toEqual(["hold", "release", "hold", "release"]);
-});
-
-it("keeps the room held when closing did not happen (Apply failed) and lets go when the window goes", async () => {
-  const events: string[] = [];
-  const s = previewSteps(stack().run, () => (events.push("hold"), () => events.push("release")));
-  await s.later(async () => {});
-  await s.last(async () => false);
-  expect(events).toEqual(["hold"]);
-  s.gone();
-  await new Promise((r) => setTimeout(r, 5));
-  expect(events).toEqual(["hold", "release"]);
-});
-
 it("keeps only the newest waiting preview: a pile of changes costs one preview after the one running", async () => {
   const ran: string[] = [];
   const s = previewSteps(async () => ({ ok: true }));
@@ -193,7 +167,7 @@ it("a window with a preview open stops the keyboard's Undo and Redo (previewOpen
 it("once a take-back is refused the window is lost: no more previews, and it says so once", async () => {
   const e = stack();
   let said = 0;
-  const s = previewSteps(e.run, () => () => {}, () => said++);
+  const s = previewSteps(e.run, () => said++);
   await e.run({ cmd: "box" });
   await s.later(async () => {
     s.shown.current = (await s.go({ cmd: "bend" })).ok === true;
@@ -206,7 +180,7 @@ it("once a take-back is refused the window is lost: no more previews, and it say
     if (s.lost()) return;
     ran.push("again");
   });
-  expect(s.lost()).toBe(true);
+  expect(s.lost()).toBe("lost");
   expect(said).toBe(1);
   await s.later(async () => void ran.push("never"));
   expect(ran).toEqual([]);
@@ -217,12 +191,12 @@ it("once a take-back is refused the window is lost: no more previews, and it say
 
 it("a take-back the engine fails is not taken for success", async () => {
   let said = 0;
-  const s = previewSteps(async (cmd) => (cmd.cmd === "undo" ? { ok: false, error: "boom" } : { ok: true, rev: 1 }), () => () => {}, () => said++);
+  const s = previewSteps(async (cmd) => (cmd.cmd === "undo" ? { ok: false, error: "boom" } : { ok: true, rev: 1 }), () => said++);
   await s.later(async () => {
     s.shown.current = (await s.go({ cmd: "bend" })).ok === true;
   });
   expect(await s.takeBack()).toBe(false);
-  expect(s.lost()).toBe(true);
+  expect(s.lost()).toBe("failed");
   expect(said).toBe(1);
 });
 
@@ -236,6 +210,40 @@ it("a preview that is taken back cleanly is never lost", async () => {
     });
   }
   expect(await s.takeBack()).toBe(true);
-  expect(s.lost()).toBe(false);
+  expect(s.lost()).toBeNull();
   expect(e.steps).toEqual([]);
+});
+
+it("the engine going away never leaves a window that can't be closed, and says the preview may still be there", async () => {
+  const why: string[] = [];
+  const s = previewSteps(async (cmd) => {
+    if (cmd.cmd === "undo") throw new Error("bridge down");
+    return { ok: true, rev: 1 };
+  }, (w) => why.push(w));
+  await s.later(async () => {
+    s.shown.current = (await s.go({ cmd: "bend" })).ok === true;
+  });
+  let closed = false;
+  await s.last(async () => {
+    await s.takeBack();
+    closed = true;
+    return true;
+  });
+  expect(closed).toBe(true);
+  expect(why).toEqual(["failed"]);
+});
+
+it("a command that broke is not done a second time: nobody knows whether it ran", async () => {
+  const ran: string[] = [];
+  const s = previewSteps(async (cmd) => {
+    ran.push(String(cmd.cmd));
+    throw new Error("scene did not load");
+  });
+  await s.later(async () => {
+    const r = await s.go({ cmd: "bend" });
+    expect(r).toMatchObject({ ok: false, error: "scene did not load" });
+  });
+  expect(s.lost()).toBe("failed");
+  await s.later(async () => void (await s.go({ cmd: "bend" })));
+  expect(ran).toEqual(["bend"]);
 });

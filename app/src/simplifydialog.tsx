@@ -3,7 +3,8 @@
 // and words are simplify.ts.
 import { useEffect, useRef, useState } from "react";
 import { useLocale } from "./locale";
-import { usePicture, usePreviewStep } from "./modelpreview";
+import { inRoom } from "./inroom";
+import { usePicture, usePreviewStep, type Lost } from "./modelpreview";
 import type { Run } from "./panelkit";
 import type { Sel } from "./selection";
 import { Sheet, SheetFoot, SheetHead, SheetPicture } from "./sheet";
@@ -18,8 +19,10 @@ export function SimplifyDialog({ sel: opened, run, look, onClose, onSay, onDone,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<boolean | null>(null);
-  const [lost, setLost] = useState(false);
-  const steps = usePreviewStep(run, () => setLost(true));
+  const [lost, setLost] = useState<Lost | null>(null);
+  // in a room every step goes to everybody's model: no live preview there
+  const [room] = useState(inRoom);
+  const steps = usePreviewStep(run, setLost);
   const { shown, later, last, takeBack } = steps;
   // the window is closing (Cancel, Escape, ✕), or Apply is running: neither is started twice
   const leaving = useRef<"cancel" | "apply" | null>(null);
@@ -57,7 +60,7 @@ export function SimplifyDialog({ sel: opened, run, look, onClose, onSay, onDone,
       void later(async () => {
         await takeBack();
         if (steps.lost()) return; // the preview stayed in the model: the tool is not run on top of it
-        const made = preview && percent != null && percent < 100 ? simplifyCommand(sel, percent) : null;
+        const made = preview && !room && percent != null && percent < 100 ? simplifyCommand(sel, percent) : null;
         if (made && "cmd" in made) shown.current = (await steps.go(made.cmd, { quiet: true })).ok === true;
       });
     }, 300);
@@ -73,7 +76,8 @@ export function SimplifyDialog({ sel: opened, run, look, onClose, onSay, onDone,
     void last(async () => {
       await takeBack();
       // the preview could not be taken back: the person is told once the window is gone
-      if (steps.lost()) onSay(t("preview.lost"), true);
+      const why = steps.lost();
+      if (why) onSay(t(`preview.${why}`), true);
       leave();
       return true;
     });
@@ -97,7 +101,7 @@ export function SimplifyDialog({ sel: opened, run, look, onClose, onSay, onDone,
         setBusy(false);
         return false;
       }
-      const r = await run(made.cmd);
+      const r = await steps.go(made.cmd);
       setBusy(false);
       if (!r.ok) {
         leaving.current = null;
@@ -146,12 +150,13 @@ export function SimplifyDialog({ sel: opened, run, look, onClose, onSay, onDone,
         ))}
       </div>
       <label className="field check">
-        <input type="checkbox" checked={preview ?? false} onChange={(e) => setPreview(e.target.checked)} data-field="simplify-preview" disabled={busy || triangles == null} />
+        <input type="checkbox" checked={(preview ?? false) && !room} onChange={(e) => setPreview(e.target.checked)} data-field="simplify-preview" disabled={busy || room || triangles == null} />
         <span>{t("deform.preview")}</span>
       </label>
+      {room && <p className="muted" data-field="preview-room" style={{ margin: "0 0 4px" }}>{t("preview.room")}</p>}
       {lost && (
         <p role="alert" data-field="preview-lost" style={{ color: "var(--bad, #e5383b)" }}>
-          {t("preview.lost")}
+          {t(`preview.${lost}`)}
         </p>
       )}
       {error && (
@@ -160,7 +165,7 @@ export function SimplifyDialog({ sel: opened, run, look, onClose, onSay, onDone,
         </p>
       )}
       <SheetFoot>
-        <button className="btn primary" data-action="simplify-apply" onClick={apply} disabled={busy || lost || triangles == null}>
+        <button className="btn primary" data-action="simplify-apply" onClick={apply} disabled={busy || !!lost || triangles == null}>
           {busy ? t("simplify.working") : after == null ? t("simplify.apply") : t("simplify.applyTo").replace("{n}", () => count(after, language))}
         </button>
       </SheetFoot>
