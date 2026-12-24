@@ -65,7 +65,7 @@ import { ArchPanel } from "./archpanel";
 import { FloorsPanel } from "./floorspanel";
 import { CamerasSection, PrevizPanel } from "./previzpanel";
 import { TagStyles } from "./tagstyles";
-import { readSceneRender, renderClock, type SceneRender } from "./renderlooks";
+import { farCamera, readSceneRender, renderClock, type SceneRender } from "./renderlooks";
 import { RenderDialog } from "./renderdialog";
 import { LivePanel } from "./livepanel";
 import { liveAvailable } from "./viewport/live";
@@ -2957,7 +2957,11 @@ function ModelingApp() {
                 if (r.ok) say(tr("render.sceneSaved").replace("{name}", () => name));
               }
             }}
-            camera={() => api.current!.camera()}
+            camera={() => (styles.parallel ? farCamera(api.current!.camera()) : api.current!.camera())}
+            section={() => {
+              const sp = api.current?.sectionPlane();
+              return sp ? [...sp.origin, ...sp.normal] : null;
+            }}
             look={(aspect) => api.current?.captureFrame(960, Math.round(960 / aspect)) ?? null}
             aspect={(() => {
               const c = document.querySelector(".viewport canvas") as HTMLCanvasElement | null;

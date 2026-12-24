@@ -47,6 +47,15 @@ const BLENDER_SUN_PER = 2.0 / 2.4;
 const BLENDER_SKY_PER = 0.15;
 export const blenderLook = (adv: RenderSettings) => ({ sun_strength: adv.sun * BLENDER_SUN_PER, sky_strength: adv.sky * BLENDER_SKY_PER, warmth: adv.warmth, haze: adv.haze });
 
+/** The renders have only a perspective camera. A parallel view is rendered from very far away through a very narrow lens,
+ *  which shows the same thing: as much at the target, with nothing getting smaller with distance (#942). */
+export function farCamera<C extends { eye: [number, number, number]; target: [number, number, number]; fov: number }>(c: C): C {
+  const NARROW = 1;
+  if (!(c.fov > NARROW)) return c;
+  const k = Math.tan((c.fov * Math.PI) / 360) / Math.tan((NARROW * Math.PI) / 360);
+  return { ...c, eye: c.eye.map((e, i) => c.target[i] + (e - c.target[i]) * k) as [number, number, number], fov: NARROW };
+}
+
 export const renderClock = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 

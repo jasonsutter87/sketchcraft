@@ -2,7 +2,7 @@
 // height; the dialog knows which look it's in (and none once something is moved); and a Blender render is sent the
 // dialog's sun and sky, scaled so the defaults are Blender's defaults, with the warmth and haze.
 import { expect, it } from "vitest";
-import { renderClock, readSceneRender, blenderLook, lookOf, LOOKS, RENDER_DEFAULTS } from "../src/renderlooks";
+import { farCamera, renderClock, readSceneRender, blenderLook, lookOf, LOOKS, RENDER_DEFAULTS } from "../src/renderlooks";
 import en from "../src/locale-en";
 
 it("has day and night looks, each a label and every setting in range", () => {
@@ -69,4 +69,13 @@ it("round trips a scene's portable render settings, including midnight", () => {
   expect(bad?.settings).toEqual(RENDER_DEFAULTS);
   expect(bad?.quality).toBe("preview");
   expect(bad?.previewLong).toBe(960);
+});
+
+it("renders a parallel view from far off through a narrow lens, showing as much at the target", () => {
+  const c = { eye: [0, -10, 1] as [number, number, number], target: [0, 0, 1] as [number, number, number], fov: 40 };
+  const f = farCamera(c);
+  const tall = (x: typeof c) => 2 * Math.hypot(...x.eye.map((e, i) => e - x.target[i])) * Math.tan((x.fov * Math.PI) / 360);
+  expect(f.fov).toBe(1);
+  expect(tall(f)).toBeCloseTo(tall(c), 9);
+  expect([f.eye[0], f.eye[2], f.target]).toEqual([0, 1, c.target]);
 });

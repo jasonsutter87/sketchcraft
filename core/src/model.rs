@@ -60,7 +60,8 @@ pub struct Edge {
     /// a UV seam: unwrapping cuts the surface along it (see docs/dev/uv-editor.md)
     #[serde(default, skip_serializing_if = "is_false")]
     pub seam: bool,
-    /// the curve was drawn through this edge's `a` end (1), its `b` end (2) or both: the points it is edited by (curveedit.rs)
+    /// the curve was drawn through this edge's `a` end (1), its `b` end (2) or both: the points it is edited by (curveedit.rs);
+    /// and it has a sharp corner there (4 and 8, #939)
     #[serde(default, skip_serializing_if = "is_zero")]
     pub knots: u8,
 }
