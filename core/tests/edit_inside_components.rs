@@ -621,3 +621,13 @@ fn deform_in_an_open_component_copies_nothing_for_a_part_placed_once() {
     assert_eq!(d.e.model.definitions[&d.desk].model.instances[&d.legs[0]].def, d.leg);
     assert_eq!(d.e.model.definitions.len(), definitions);
 }
+
+#[test]
+fn a_copy_scaled_to_nothing_says_why_it_does_not_open() {
+    let mut e = Engine::new();
+    let f = ok(&mut e, json!({"cmd": "rect", "from": [0, 0, 0], "to": [1, 1, 0]}))["face"].clone();
+    let i = ok(&mut e, json!({"cmd": "make_component", "ids": [f], "name": "Flat"}))["instance"].as_u64().unwrap();
+    e.model.instances.get_mut(&(i as _)).unwrap().transform = glam::DMat4::from_scale(glam::DVec3::ZERO);
+    let r = e.exec_json(&json!({"cmd": "edit", "id": i}).to_string());
+    assert!(r["ok"] == false && r["error"].as_str().unwrap().contains("scaled to nothing"), "{r}");
+}

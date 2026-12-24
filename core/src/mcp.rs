@@ -14,7 +14,7 @@
 //! management, raw file writes or anything that launches programs. See
 //! `policy`.
 
-use crate::agentscope::{self, Limits, Original};
+use crate::agentscope::{self, Limits, Original, Watch};
 use crate::live::Live;
 use crate::policy::{Caller, Workspace};
 use crate::render::{self, RenderOpts};
@@ -151,16 +151,16 @@ pub struct Options {
 /// The AI panel's limits, with the model as it was when the agent started.
 pub struct Limited {
     limits: Limits,
-    original: Original,
+    original: std::cell::RefCell<Original>,
 }
 
 impl Limited {
     pub fn new(limits: Limits, model: &crate::model::Model) -> Self {
-        Limited { original: Original::of(model, &limits.only), limits }
+        Limited { original: Original::of(model, &limits.may_delete).into(), limits }
     }
 
     /// Why the call that just ran must be taken back, if it must.
-    fn over(&self, live: &Live, deleting: bool) -> Option<String> {
+    fn over(&self, live: &Live, watch: &mut Option<Watch>) -> Option<String> {
         let (before, _) = live.call_base()?;
         let after = &live.engine.model;
         let clean = |t: Vec<agentscope::Thing>| t.into_iter().map(|t| agentscope::Thing { name: data(&t.name), ..t }).collect::<Vec<_>>();
@@ -170,11 +170,8 @@ impl Limited {
                 return Some(agentscope::refusal("outside", &clean(out)));
             }
         }
-        if self.limits.ask_deletes && deleting {
-            let gone = self.original.gone(before, after);
-            return (!gone.is_empty()).then(|| agentscope::refusal("delete", &clean(gone)));
-        }
-        None
+        let gone = watch.as_mut()?.deleted(&self.original.borrow(), before, after);
+        (!gone.is_empty()).then(|| agentscope::refusal("delete", &clean(gone)))
     }
 
     /// Write down what the call changed, for "Undo this".
@@ -220,7 +217,13 @@ pub fn run_args(args: &[String]) -> Result<(), String> {
         None if has("--only") => return Err("--only takes ids, like 12,15".into()),
         None => vec![],
     };
-    let limits = Limits { only, ask_deletes: has("--ask-deletes"), record: flag("--record").map(Into::into) };
+    let may_delete = match flag("--may-delete") {
+        Some(s) => agentscope::ids(&s).ok_or("--may-delete takes ids, like 12,15")?,
+        None if has("--may-delete") => return Err("--may-delete takes ids, like 12,15".into()),
+        None => vec![],
+    };
+    // a yes to these is never a yes to the rest
+    let limits = Limits { only, ask_deletes: has("--ask-deletes") || !may_delete.is_empty(), may_delete, record: flag("--record").map(Into::into) };
     let limited = !limits.only.is_empty() || limits.ask_deletes || limits.record.is_some();
     if let Some(root) = &workspace.root {
         eprintln!("sketchcraft mcp: files limited to {}", root.display());
@@ -475,7 +478,8 @@ fn call(live: &mut Live, caller: &Caller, params: &Value, limits: Option<&Limite
             }
             live.begin_call();
             let mut ran_out = false;
-            let mut deleting = false;
+            let asking = limits.filter(|l| l.limits.ask_deletes).map(|l| &l.original);
+            let mut watch = asking.map(|o| o.borrow().watch(&live.engine.model));
             crate::deadline::call_scope(crate::deadline::call_seconds(), || {
                 for c in cmds {
                     if crate::deadline::call_over() {
@@ -484,8 +488,14 @@ fn call(live: &mut Live, caller: &Caller, params: &Value, limits: Option<&Limite
                         lines.push(format!("stopped at: {}", quoted(c)));
                         break;
                     }
-                    deleting |= c["cmd"].as_str().is_some_and(agentscope::deletes);
+                    let cmd = c["cmd"].as_str().unwrap_or("");
+                    if let (Some(o), Some(w)) = (asking, &mut watch) {
+                        w.before(&o.borrow(), cmd, &live.engine.model);
+                    }
                     let mut r = live.exec_as(caller, c);
+                    if let (Some(o), Some(w)) = (asking, &mut watch) {
+                        w.after(&o.borrow(), cmd, &live.engine.model);
+                    }
                     clean_reply(&mut r, Words::Ours);
                     lines.push(r.to_string());
                     if r["ok"] != true {
@@ -501,11 +511,14 @@ fn call(live: &mut Live, caller: &Caller, params: &Value, limits: Option<&Limite
                     None => lines.push(format!("This call used its {} seconds, so everything it did was undone and nothing was changed. Send fewer commands per call (or do the heavy ones one at a time).", crate::deadline::call_seconds().as_secs())),
                     Some(why) => lines.push(why),
                 }
-            } else if let Some(why) = limits.and_then(|l| l.over(live, deleting)) {
+            } else if let Some(why) = limits.and_then(|l| l.over(live, &mut watch)) {
                 // further than the person allowed: the call never happened
                 let kept = live.abort_call();
                 return text([Some(why), kept].into_iter().flatten().collect::<Vec<_>>().join("\n"), true);
             } else {
+                if let (Some(o), Some(w)) = (asking, watch) {
+                    o.borrow_mut().accept(w);
+                }
                 if let Some(l) = limits {
                     l.write_down(live);
                 }

@@ -201,3 +201,22 @@ fn a_face_lying_in_the_cut_does_not_show_through_its_fill() {
     let p = middle(&mut e, json!({"clip": [0, 0, 0, 0, 1, 0]}));
     assert!(!red(p), "{p:?}");
 }
+
+#[test]
+fn an_outline_that_crosses_itself_thousands_of_times_is_quick_to_fill() {
+    use glam::DVec3;
+    let star = |n: usize, step: usize| -> Vec<DVec3> { (0..n).map(|i| (i * step % n) as f64 / n as f64 * std::f64::consts::TAU).map(|a| DVec3::new(a.cos(), a.sin(), 0.0)).collect() };
+    let began = std::time::Instant::now();
+    let area = |t: &[[DVec3; 3]]| t.iter().map(|[a, b, c]| (*b - *a).cross(*c - *a).length() / 2.0).sum::<f64>();
+    // the five-pointed star: its points, and not its middle
+    let five = sketchcraft::geom::fill(&star(5, 2), &[], DVec3::Z);
+    let (long, short) = (1.0f64, (std::f64::consts::PI / 10.0).sin() / (std::f64::consts::PI * 3.0 / 10.0).sin());
+    let whole = 5.0 * long * short * (std::f64::consts::PI / 5.0).sin();
+    let middle = 2.5 * short * short * (std::f64::consts::TAU / 5.0).sin();
+    assert!((area(&five) - (whole - middle)).abs() < 1e-6, "{} of {}", area(&five), whole - middle);
+    for (n, step) in [(399, 25), (399, 199), (799, 399)] {
+        let t = sketchcraft::geom::fill(&star(n, step), &[], DVec3::Z);
+        assert!(t.len() < 100_000, "{n}/{step}: {} triangles", t.len());
+    }
+    assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
+}

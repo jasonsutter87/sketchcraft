@@ -7,7 +7,7 @@ use crate::model::Model;
 use crate::nesting;
 use crate::Id;
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The limits of one run (`sketchcraft mcp --only 12,15`, `--ask-deletes`, `--record FILE`).
 #[derive(Default)]
@@ -16,6 +16,8 @@ pub struct Limits {
     pub only: Vec<Id>,
     /// deleting something that was in the model when the run began is refused, so the agent has to ask
     pub ask_deletes: bool,
+    /// ... except these, which the person said yes to (`--may-delete 28,31`)
+    pub may_delete: Vec<Id>,
     /// where each call's changes are written down, for "Undo this" (one JSON line per call)
     pub record: Option<std::path::PathBuf>,
 }
@@ -133,32 +135,186 @@ pub fn outside(before: &Model, after: &Model, patch: &Patch, only: &[Id]) -> Vec
     out.into_iter().collect()
 }
 
-/// The commands that take things out of a model for good (grouping, exploding or making a component keeps what was there).
-pub fn deletes(cmd: &str) -> bool {
-    matches!(cmd, "delete" | "new" | "open")
+/// The commands made to take things out of a model: after one, everything the person had is looked for, down to single
+/// faces. (Reshaping swaps faces too, and that is not deleting. An object that is gone is asked about whatever the
+/// command was: joining two solids uses one up.)
+fn deletes(cmd: &str) -> bool {
+    matches!(cmd, "delete" | "new" | "open" | "purge" | "purge_materials" | "delete_material" | "delete_view" | "sheet_delete" | "sheet_item_delete" | "clear_guides" | "dissolve" | "collapse_edge" | "anim_clear" | "undo" | "redo")
 }
 
-/// The top-level things of the model when the run began, and what is pinned wherever it is: deleting one needs a yes.
+/// The commands that put an object in another form and keep all of it: what comes out is still the person's.
+fn keeps(cmd: &str) -> bool {
+    matches!(cmd, "explode" | "ungroup" | "group" | "make_component" | "make_unique")
+}
+
+/// A group, placement, face or edge, and the component it is in (None: the model itself).
+type Key = (Option<Id>, Id);
+
+fn each_model<'a>(m: &'a Model) -> impl Iterator<Item = (Option<Id>, &'a Model)> {
+    std::iter::once((None, m)).chain(m.definitions.iter().map(|(id, d)| (Some(*id), &*d.model)))
+}
+
+fn model_of(m: &Model, d: Option<Id>) -> Option<&Model> {
+    d.map_or(Some(m), |d| m.definitions.get(&d).map(|d| &*d.model))
+}
+
+fn things_of(m: &Model) -> BTreeSet<Key> {
+    each_model(m).flat_map(|(d, m)| m.groups.keys().chain(m.instances.keys()).map(move |id| (d, *id))).collect()
+}
+
+fn shapes_of(m: &Model) -> BTreeSet<Key> {
+    each_model(m).flat_map(|(d, m)| m.faces.keys().chain(m.edges.keys()).map(move |id| (d, *id))).collect()
+}
+
+fn has_thing(m: &Model, k: &Key) -> bool {
+    model_of(m, k.0).is_some_and(|m| m.groups.contains_key(&k.1) || m.instances.contains_key(&k.1))
+}
+
+fn has_shape(m: &Model, k: &Key) -> bool {
+    model_of(m, k.0).is_some_and(|m| m.faces.contains_key(&k.1) || m.edges.contains_key(&k.1))
+}
+
+/// What else a person makes in a model: pages, scenes, notes, guides and so on, as (kind, which one) and its name.
+fn extras_of(m: &Model) -> BTreeMap<(&'static str, String), String> {
+    let mut out = BTreeMap::new();
+    let mut add = |kind: &'static str, key: String, name: &str| drop(out.insert((kind, key), if name.is_empty() { kind.to_string() } else { name.to_string() }));
+    m.sheets.iter().for_each(|(id, s)| add("sheet", id.to_string(), &s.name));
+    m.sheet_items.keys().for_each(|id| add("sheet item", id.to_string(), ""));
+    m.views.iter().for_each(|v| add("scene", v.name.clone(), &v.name));
+    m.guides.iter().for_each(|g| add("guide", g.id.to_string(), ""));
+    m.annotations.iter().for_each(|a| add("note", a.id().to_string(), ""));
+    m.sections.iter().for_each(|s| add("section", s.id.to_string(), &s.name));
+    m.clouds.keys().for_each(|id| add("scan", id.to_string(), ""));
+    m.materials.keys().for_each(|n| add("material", n.clone(), n));
+    if m.anim.has_keys() {
+        add("animation", String::new(), "");
+    }
+    out
+}
+
+/// What was in the model when the run began: deleting any of it needs a yes.
 pub struct Original {
-    things: BTreeSet<Id>,
-    loose: BTreeSet<Id>,
+    things: BTreeSet<Key>,
+    shapes: BTreeSet<Key>,
+    extras: BTreeSet<(&'static str, String)>,
 }
 
 impl Original {
-    pub fn of(m: &Model, only: &[Id]) -> Original {
-        let groups = m.groups.iter().filter(|(_, g)| g.parent.is_none()).map(|(id, _)| *id);
-        let placed = m.instances.iter().filter(|(_, i)| i.parent.is_none()).map(|(id, _)| *id);
-        Original { things: groups.chain(placed).chain(only.iter().copied()).collect(), loose: m.faces.iter().filter(|(_, f)| f.group.is_none()).map(|(id, _)| *id).collect() }
+    /// `may`: what the person already said yes to deleting, with all that is in it.
+    pub fn of(m: &Model, may: &[Id]) -> Original {
+        let free = inside(m, may);
+        let parts: BTreeSet<Id> = free.iter().filter_map(|id| m.instances.get(id)).map(|i| i.def).collect();
+        let kept = |d: Option<Id>, own: Option<Id>| d.map_or(!own.is_some_and(|o| free.contains(&o)), |d| !parts.contains(&d));
+        let shapes = each_model(m).flat_map(|(d, m)| m.faces.iter().map(|(id, f)| (*id, f.group)).chain(m.edges.iter().map(|(id, e)| (*id, e.group))).filter(move |(_, g)| kept(d, *g)).map(move |(id, _)| (d, id)));
+        Original { things: things_of(m).into_iter().filter(|k| kept(k.0, Some(k.1))).collect(), shapes: shapes.collect(), extras: extras_of(m).into_keys().collect() }
     }
 
-    /// What the person had that a call deleted.
-    pub fn gone(&self, before: &Model, after: &Model) -> Vec<Thing> {
-        let here = |m: &Model, id: &Id| m.groups.contains_key(id) || m.instances.contains_key(id);
-        let mut out: Vec<Thing> = self.things.iter().filter(|id| here(before, id) && !here(after, id)).map(|id| object(before, *id)).collect();
-        if self.loose.iter().any(|f| before.faces.contains_key(f) && !after.faces.contains_key(f)) {
-            out.push(Thing { kind: "loose", id: None, name: String::new() });
+    /// Follow one call, command by command.
+    pub fn watch(&self, m: &Model) -> Watch {
+        Watch { gone: self.things.iter().filter(|k| !has_thing(m, k)).copied().collect(), ..Watch::default() }
+    }
+
+    /// The call stays: what it put in another form is the person's in that form too.
+    pub fn accept(&mut self, w: Watch) {
+        self.things.extend(w.new_things);
+        self.shapes.extend(w.new_shapes);
+    }
+}
+
+/// What the commands of one call took out of the model.
+#[derive(Default)]
+pub struct Watch {
+    /// objects that are not there any more and need no asking (or were not there when the call began)
+    gone: BTreeSet<Key>,
+    lost: BTreeSet<Key>,
+    lost_shapes: BTreeSet<Key>,
+    lost_extras: BTreeSet<(&'static str, String)>,
+    /// the person's things in a new form
+    new_things: BTreeSet<Key>,
+    new_shapes: BTreeSet<Key>,
+    /// the person's things whose form changed in this call
+    changed: BTreeSet<Key>,
+    was: Option<(BTreeSet<Key>, BTreeSet<Key>)>,
+    /// a run of deleting commands: what was missing before the first of them
+    run: Option<(BTreeSet<Key>, BTreeSet<(&'static str, String)>)>,
+}
+
+impl Watch {
+    fn missing(&self, o: &Original, m: &Model) -> BTreeSet<Key> {
+        o.shapes.iter().chain(&self.new_shapes).filter(|k| !has_shape(m, k)).copied().collect()
+    }
+
+    fn end_run(&mut self, o: &Original, m: &Model) {
+        let Some((shapes, extras)) = self.run.take() else { return };
+        self.lost_shapes.extend(self.missing(o, m).difference(&shapes));
+        let now = extras_of(m);
+        self.lost_extras.extend(extras.into_iter().filter(|k| o.extras.contains(k) && !now.contains_key(k)));
+    }
+
+    pub fn before(&mut self, o: &Original, cmd: &str, m: &Model) {
+        if deletes(cmd) {
+            if self.run.is_none() {
+                self.run = Some((self.missing(o, m), extras_of(m).into_keys().collect()));
+            }
+            return;
         }
-        out
+        self.end_run(o, m);
+        self.was = keeps(cmd).then(|| (things_of(m), shapes_of(m)));
+    }
+
+    pub fn after(&mut self, o: &Original, cmd: &str, m: &Model) {
+        let gone: Vec<Key> = o.things.iter().chain(&self.new_things).filter(|k| !self.gone.contains(k) && !has_thing(m, k)).copied().collect();
+        self.gone.extend(&gone);
+        let Some((things, shapes)) = self.was.take() else {
+            self.lost.extend(gone);
+            return;
+        };
+        let theirs = |k: &Key| o.shapes.contains(k) || self.new_shapes.contains(k);
+        if cmd == "make_unique" || !gone.is_empty() || shapes.iter().any(|k| theirs(k) && !has_shape(m, k)) {
+            self.new_things.extend(things_of(m).difference(&things));
+            self.new_shapes.extend(shapes_of(m).difference(&shapes));
+        }
+        self.changed.extend(gone);
+    }
+
+    /// What the person had and the call deleted, by the names they know (`base`: the model before the call).
+    pub fn deleted(&mut self, o: &Original, base: &Model, after: &Model) -> Vec<Thing> {
+        self.end_run(o, after);
+        let loose = || Thing { kind: "loose", id: None, name: String::new() };
+        // something inside a component: a placement of it, as that is what they see
+        let named = |d: Option<Id>, own: Option<Id>| match d {
+            None => own.map_or_else(loose, |id| object(base, id)),
+            Some(d) => match base.instances.iter().find(|(_, i)| i.def == d) {
+                Some((id, _)) => object(base, *id),
+                None => Thing { kind: "copies", id: None, name: base.definitions.get(&d).map(|d| d.name.clone()).unwrap_or_default() },
+            },
+        };
+        let mut out = BTreeSet::new();
+        let mut unknown = false;
+        for k in &self.lost {
+            if has_thing(base, k) {
+                out.insert(named(k.0, Some(k.1)));
+            } else {
+                unknown = true;
+            }
+        }
+        for k in &self.lost_shapes {
+            match model_of(base, k.0).filter(|_| has_shape(base, k)) {
+                Some(m) => drop(out.insert(named(k.0, m.faces.get(&k.1).map(|f| f.group).or_else(|| m.edges.get(&k.1).map(|e| e.group)).flatten()))),
+                None => unknown = true,
+            }
+        }
+        // it was put in another form first, in this same call: named as it was
+        if unknown {
+            let from: Vec<Thing> = self.changed.iter().filter(|k| has_thing(base, k)).map(|k| named(k.0, Some(k.1))).collect();
+            if from.is_empty() {
+                out.insert(loose());
+            }
+            out.extend(from);
+        }
+        let extras = extras_of(base);
+        out.extend(self.lost_extras.iter().map(|k| Thing { kind: if k.0 == "material" { "material" } else { "setting" }, id: None, name: extras.get(k).cloned().unwrap_or_else(|| k.0.to_string()) }));
+        out.into_iter().collect()
     }
 }
 

@@ -46,7 +46,7 @@ fn room(name: &str) -> (Room, u64, u64) {
 }
 
 fn limits(live: &Live, only: &[u64], ask: bool, record: Option<PathBuf>) -> Limited {
-    Limited::new(Limits { only: only.iter().map(|i| *i as _).collect(), ask_deletes: ask, record }, &live.engine.model)
+    Limited::new(Limits { only: only.iter().map(|i| *i as _).collect(), ask_deletes: ask, may_delete: vec![], record }, &live.engine.model)
 }
 
 /// (refused, the reply's text)
@@ -138,7 +138,7 @@ fn deleting_what_was_there_needs_a_yes_and_its_own_work_does_not() {
     assert!(bad && things(&text) == vec![same("object", "Drive")], "{text}");
     assert!(text.lines().next().unwrap().contains("\"delete\""));
     let (bad, text) = run(&mut r, &l, json!([{"cmd": "new"}]));
-    assert!(bad && things(&text).len() == 2, "{text}");
+    assert!(bad && things(&text).len() >= 2, "{text}");
     // moving, grouping and what it made itself are its own business
     let (bad, text) = run(&mut r, &l, json!([{"cmd": "begin_group", "name": "Birch"}, {"cmd": "rect", "from": [9, 9, 0], "to": [10, 10, 0]}, {"cmd": "end_group"}, {"cmd": "group", "ids": [drive], "name": "Yard"}]));
     assert!(!bad, "{text}");
@@ -197,4 +197,68 @@ fn a_bad_pin_is_never_no_pin() {
     for s in ["", "12,", "car", "12;15", "-3"] {
         assert_eq!(ids(s), None, "{s:?}");
     }
+}
+
+/// Every one of these is refused, names `whose`, and changes nothing.
+fn refused(r: &mut Room, l: &Limited, whose: &str, cmds: Value) {
+    let was = model(r);
+    let (bad, text) = run(r, l, cmds.clone());
+    assert!(bad && text.contains("\"sketchcraft_refused\":\"delete\""), "{cmds} -> {text}");
+    assert!(things(&text).iter().any(|t| t.1 == whose), "{cmds} -> {text}");
+    assert_eq!(model(r), was, "{cmds} left something behind");
+}
+
+fn done(r: &mut Room, l: &Limited, cmds: Value) {
+    let (bad, text) = run(r, l, cmds.clone());
+    assert!(!bad, "{cmds} -> {text}");
+}
+
+fn a_face(r: &Room, g: u64) -> u64 {
+    *r.live.engine.model.faces.iter().find(|(_, f)| f.group == Some(g as _)).unwrap().0 as u64
+}
+
+#[test]
+fn an_object_used_up_or_emptied_piece_by_piece_needs_a_yes_too() {
+    let (mut r, car, drive) = room("pieces");
+    ok(&mut r.live, json!({"cmd": "move", "ids": [drive], "by": [-4.5, 0, 0]}));
+    ok(&mut r.live, json!({"cmd": "sheet_add", "name": "Plans"}));
+    let sheet = *r.live.engine.model.sheets.keys().next().unwrap();
+    let face = a_face(&r, drive);
+    let l = limits(&r.live, &[], true, None);
+    refused(&mut r, &l, "Drive", json!([{"cmd": "solid", "ids": [car, drive], "op": "union"}]));
+    refused(&mut r, &l, "Drive", json!([{"cmd": "delete", "ids": [face]}]));
+    refused(&mut r, &l, "Drive", json!([{"cmd": "edit", "id": drive}, {"cmd": "delete", "ids": [face]}, {"cmd": "close"}]));
+    refused(&mut r, &l, "Drive", json!([{"cmd": "ungroup", "id": drive}, {"cmd": "delete", "ids": [face]}]));
+    refused(&mut r, &l, "Plans", json!([{"cmd": "sheet_delete", "sheet": sheet}]));
+    // reshaping is not deleting, and neither is clearing away its own work in the same call
+    done(&mut r, &l, json!([{"cmd": "rect", "from": [9, 9, 0], "to": [10, 10, 0]}]));
+    let own = *r.live.engine.model.faces.iter().find(|(_, f)| f.group.is_none()).unwrap().0;
+    done(&mut r, &l, json!([{"cmd": "pushpull", "face": face, "distance": 0.5}, {"cmd": "delete", "ids": [own]}]));
+}
+
+#[test]
+fn another_form_of_an_object_is_still_the_persons() {
+    let (mut r, car, drive) = room("forms");
+    let l = limits(&r.live, &[], true, None);
+    // (the component gets the next id, and its placement the one after)
+    let placed = r.live.engine.model.next_id + 2;
+    refused(&mut r, &l, "Drive", json!([{"cmd": "make_component", "ids": [drive], "name": "Slab"}, {"cmd": "delete", "ids": [placed]}]));
+    // over two calls
+    done(&mut r, &l, json!([{"cmd": "make_component", "ids": [drive], "name": "Slab"}]));
+    let slab = *r.live.engine.model.instances.keys().next().unwrap();
+    refused(&mut r, &l, "Slab", json!([{"cmd": "delete", "ids": [slab]}]));
+    let def = r.live.engine.model.instances[&slab].def;
+    let face = *r.live.engine.model.definitions[&def].model.faces.keys().next().unwrap();
+    refused(&mut r, &l, "Slab", json!([{"cmd": "edit", "id": slab}, {"cmd": "delete", "ids": [face]}, {"cmd": "close"}]));
+    done(&mut r, &l, json!([{"cmd": "group", "ids": [car], "name": "Yard"}]));
+    let yard = *r.live.engine.model.groups.iter().find(|(_, g)| g.name == "Yard").unwrap().0;
+    refused(&mut r, &l, "Yard", json!([{"cmd": "delete", "ids": [yard]}]));
+}
+
+#[test]
+fn a_yes_is_for_what_was_named_only() {
+    let (mut r, car, drive) = room("yes");
+    let l = Limited::new(Limits { ask_deletes: true, may_delete: vec![drive as _], ..Default::default() }, &r.live.engine.model);
+    refused(&mut r, &l, "Car", json!([{"cmd": "delete", "ids": [car]}]));
+    done(&mut r, &l, json!([{"cmd": "delete", "ids": [drive]}]));
 }
