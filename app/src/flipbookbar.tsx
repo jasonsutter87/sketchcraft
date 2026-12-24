@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { exec, loadScene, type GroupInfo, type Reply, type Scene } from "./engine";
 import { pickSave } from "./files";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 import { useLocale } from "./locale";
 import { beginPlayback, boardsOn, changes, currentOf, exportPlan, findFrames, frameTag, gifFps, onionTags, ONION_AFTER, ONION_BEFORE, parseFps, step, traceName, wanted, type FlipFrame, type FlipView } from "./flipbook";
 
@@ -346,15 +346,14 @@ export function FlipbookExportDialog({ scene, camera, base, onClose, onToast }: 
           {err}
         </div>
       )}
-      <div className="row gap" style={{ marginTop: 12 }}>
-        <button className="btn small" disabled={busy || !frames.length} onClick={() => void go()} data-testid="flip-export-go">
-          {busy ? t("flip.export.working") : t("flip.export.go")}
-        </button>
-        <span style={{ flex: 1 }} />
-        <button className="btn small ghost" onClick={onClose}>
+      <SheetFoot>
+        <button className="btn ghost" onClick={onClose}>
           {t("dialog.cancel")}
         </button>
-      </div>
+        <button className="btn primary" disabled={busy || !frames.length} onClick={() => void go()} data-testid="flip-export-go">
+          {busy ? t("flip.export.working") : t("flip.export.go")}
+        </button>
+      </SheetFoot>
     </Sheet>
   );
 }

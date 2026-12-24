@@ -527,7 +527,7 @@ fn edge_row(m: &Model, id: u32, e: &crate::model::Edge, t: glam::DMat4) -> EdgeR
 
 /// Names an HDRI picture for the window, which asks for its data (`hdri_info`) only when the name changes: its size and a
 /// sample of its text (a few hundred bytes spread through it), not a pass over megabytes on every scene.
-fn hdri_id(data: &str) -> String {
+pub(crate) fn hdri_id(data: &str) -> String {
     const SAMPLES: usize = 256;
     let step = (data.len() / SAMPLES).max(1);
     let sum = data.as_bytes().iter().step_by(step).fold(0u64, |h, b| h.wrapping_mul(0x100_0000_01b3).wrapping_add(*b as u64 + 1));

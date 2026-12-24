@@ -3,6 +3,16 @@
 
 use super::*;
 
+/// The user's sky multiplier also controls an embedded HDRI. Only dim the procedural
+/// sky at twilight. A lamp or an HDRI can light the model at any time of day.
+fn daylight(altitude: f64, hdri: bool, sun: &mut f32, sky: &mut f32) {
+    *sun *= altitude.clamp(0.0, 1.0) as f32;
+    if !hdri && altitude < 0.0 {
+        // Fade to a faint sky over the twelve degrees after sunset.
+        *sky *= (altitude.max(-12.0) as f32 * 0.5).exp2();
+    }
+}
+
 impl Engine {
     pub(super) fn run_rendering(&mut self, cmd: Command) -> Result<Value> {
         match cmd {
@@ -15,7 +25,7 @@ impl Engine {
                     None => json!({"found": false, "error": crate::blender::not_found_message(blender.as_deref()), "get": "https://www.blender.org/download/"}),
                 });
             }
-            Command::RenderBlender { blender, samples, mut sun_azimuth, mut sun_altitude, date, time, utc_offset, sun_strength, sky_strength, exposure, warmth, haze, denoise, ground, ground_color, background, video, start, end, fps, fixed_camera, opts } => {
+            Command::RenderBlender { blender, samples, mut sun_azimuth, mut sun_altitude, date, time, utc_offset, mut sun_strength, mut sky_strength, exposure, warmth, haze, denoise, ground, ground_color, background, video, start, end, fps, fixed_camera, opts } => {
                 let Some(path) = crate::blender::find(blender.as_deref()) else {
                     bail!("{}", crate::blender::not_found_message(blender.as_deref()));
                 };
@@ -23,9 +33,7 @@ impl Engine {
                 let model: &Model = laid.as_ref().unwrap_or(&self.model);
                 if date.is_some() || time.is_some() {
                     let s = sun_at(model, date.as_deref(), time.as_deref(), utc_offset)?;
-                    if s.altitude < 1.0 {
-                        bail!("the sun is down then ({:.0}° below the horizon); pick a daytime hour", -s.altitude);
-                    }
+                    daylight(s.altitude, model.hdri.is_some(), &mut sun_strength, &mut sky_strength);
                     sun_azimuth = Some(s.scene_azimuth);
                     sun_altitude = s.altitude;
                 }
@@ -134,16 +142,14 @@ impl Engine {
                 }
                 return Ok(json!({}));
             }
-            Command::AnimRender { path, start, end, fps, samples, bounces, mut sun_azimuth, mut sun_altitude, date, time, utc_offset, sun_strength, denoise, exposure, sky_strength, background, ground, ground_color, warmth, fixed_camera, opts } => {
+            Command::AnimRender { path, start, end, fps, samples, bounces, mut sun_azimuth, mut sun_altitude, date, time, utc_offset, mut sun_strength, denoise, exposure, mut sky_strength, background, ground, ground_color, warmth, fixed_camera, opts } => {
                 let model = self.model.clone();
                 if !model.anim.has_keys() {
                     bail!("{}", crate::anim::NOTHING_KEYED);
                 }
                 if date.is_some() || time.is_some() {
                     let s = sun_at(&model, date.as_deref(), time.as_deref(), utc_offset)?;
-                    if s.altitude < 1.0 {
-                        bail!("the sun is down then ({:.0}° below the horizon); pick a daytime hour", -s.altitude);
-                    }
+                    daylight(s.altitude, model.hdri.is_some(), &mut sun_strength, &mut sky_strength);
                     sun_azimuth = Some(s.scene_azimuth);
                     sun_altitude = s.altitude;
                 }
@@ -224,16 +230,14 @@ impl Engine {
     fn run_rendering_model(&mut self, cmd: Command) -> Result<Value> {
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
-            Command::Photoreal { out, samples, bounces, mut sun_azimuth, mut sun_altitude, sun_strength, denoise, exposure, sky_strength, background, ground, ground_color, warmth, date, time, utc_offset, progressive, last_pass, opts } => {
+            Command::Photoreal { out, samples, bounces, mut sun_azimuth, mut sun_altitude, mut sun_strength, denoise, exposure, mut sky_strength, background, ground, ground_color, warmth, date, time, utc_offset, progressive, last_pass, opts } => {
                 // laid out, the photoreal picture shows what the view shows (an owned copy: `self.pt` changes below)
                 let laid = self.display_override();
                 let model: &Model = laid.as_ref().unwrap_or(&self.model);
                 let mut sun_note = None;
                 if date.is_some() || time.is_some() {
                     let s = sun_at(model, date.as_deref(), time.as_deref(), utc_offset)?;
-                    if s.altitude < 1.0 {
-                        bail!("the sun is down then ({:.0}° below the horizon); pick a daytime hour", -s.altitude);
-                    }
+                    daylight(s.altitude, model.hdri.is_some(), &mut sun_strength, &mut sky_strength);
                     sun_azimuth = Some(s.scene_azimuth);
                     sun_altitude = s.altitude;
                     sun_note = Some(serde_json::to_value(&s)?);
@@ -360,5 +364,24 @@ impl Engine {
             }
             other => unreachable!("command routed to the wrong group: {other:?}"),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::daylight;
+
+    #[test]
+    fn twilight_fades_only_the_procedural_sky() {
+        let at = |altitude, hdri| {
+            let (mut sun, mut sky) = (2.0, 1.0);
+            daylight(altitude, hdri, &mut sun, &mut sky);
+            (sun, sky)
+        };
+        assert_eq!(at(30.0, false), (2.0, 1.0));
+        assert_eq!(at(0.0, false), (0.0, 1.0));
+        assert_eq!(at(-6.0, false), (0.0, 0.125));
+        assert_eq!(at(-30.0, false), (0.0, 1.0 / 64.0));
+        assert_eq!(at(-30.0, true), (0.0, 1.0));
     }
 }

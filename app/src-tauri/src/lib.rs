@@ -56,7 +56,7 @@ fn handoff_close(app: tauri::AppHandle) {
     let _ = app;
 }
 
-/// .sketchcraft and .layout files the system asked this app to open (a double-click in Explorer or Finder, "Open with", a second
+/// .sketchcraft, .layout and .skp files the system asked this app to open (a double-click in Explorer or Finder, "Open with", a second
 /// launch) that the page has not taken yet. The page opens them with File > Open's own path (#377).
 #[derive(Default)]
 struct OpenQueue(Mutex<Vec<String>>);
@@ -68,7 +68,7 @@ fn open_arg<I: IntoIterator<Item = String>>(args: I) -> Option<std::path::PathBu
 }
 
 fn is_openable_file(p: &std::path::Path) -> bool {
-    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("sketchcraft") || e.eq_ignore_ascii_case("layout")) && p.is_file()
+    p.extension().is_some_and(|e| ["sketchcraft", "layout", "skp"].iter().any(|k| e.eq_ignore_ascii_case(k))) && p.is_file()
 }
 
 /// Queue a file for the page and tell it to look (it also looks once when it starts, so an early file isn't lost).
@@ -553,8 +553,8 @@ mod tests {
     fn the_first_existing_open_argument_is_the_one_to_open() {
         let dir = std::env::temp_dir().join(format!("sc377-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (a, b, layout, other) = (dir.join("a.sketchcraft"), dir.join("B.SKETCHCRAFT"), dir.join("drawing.layout"), dir.join("c.txt"));
-        for f in [&a, &b, &layout, &other] {
+        let (a, b, layout, skp, other) = (dir.join("a.sketchcraft"), dir.join("B.SKETCHCRAFT"), dir.join("drawing.layout"), dir.join("House.SKP"), dir.join("c.txt"));
+        for f in [&a, &b, &layout, &skp, &other] {
             std::fs::write(f, "x").unwrap();
         }
         let s = |p: &std::path::Path| p.to_string_lossy().into_owned();
@@ -564,6 +564,7 @@ mod tests {
         assert_eq!(open_arg(argv(vec!["--x".into(), s(&other), s(&b), s(&a)])), Some(b.clone()));
         assert_eq!(open_arg(argv(vec![s(&a), s(&b)])), Some(a.clone()));
         assert_eq!(open_arg(argv(vec![s(&layout)])), Some(layout.clone()));
+        assert_eq!(open_arg(argv(vec![s(&skp)])), Some(skp.clone()));
         // the program's own name is never taken, even if it looks like a model
         assert_eq!(open_arg(vec![s(&a)]), None);
         std::fs::remove_dir_all(&dir).unwrap();

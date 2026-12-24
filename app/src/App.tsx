@@ -12,7 +12,7 @@ import { keyedAfter, type Edit } from "./animkey";
 import { TimeSlider } from "./timeslider";
 import { DopeSheetWindow, GraphEditorWindow } from "./dopesheet";
 import { ChannelBox, ChannelPanel, type PanelTab } from "./channelbox";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 import { Welcome, startWords, welcomeAtStart } from "./welcome";
 import { cleanLabel, cleanText } from "./pluginclean";
 import { glideOn, setGlide as saveGlide } from "./glide";
@@ -66,6 +66,7 @@ import { ArchPanel } from "./archpanel";
 import { FloorsPanel } from "./floorspanel";
 import { CamerasSection, PrevizPanel } from "./previzpanel";
 import { TagStyles } from "./tagstyles";
+import { readSceneRender, renderClock, type SceneRender } from "./renderlooks";
 import { RenderDialog } from "./renderdialog";
 import { LivePanel } from "./livepanel";
 import { liveAvailable } from "./viewport/live";
@@ -73,6 +74,8 @@ import { ShortcutSheet } from "./shortcuts";
 import { ShortcutEditor } from "./shortcutseditor";
 import { SpaceMouseDialog } from "./spacemousedialog";
 import { useSpaceMouseNav } from "./spacemousestore";
+import { previewOpen } from "./modelpreview";
+import { inOneStep, mayReplace } from "./startfresh";
 import { comboFromEvent, commandForCombo, isTypingTarget } from "./keymap";
 import { editTyped, isAndroidUA, isOpaqueKey, typedToken } from "./typedkeys";
 import { keymap, keyText, useKeymap } from "./keymapstore";
@@ -303,19 +306,28 @@ function ModelingApp() {
     }
   }, [styles.help]);
   const [section, setSection] = useState(false);
+  const renderSettings = useRef<SceneRender | undefined>(undefined);
+  const rememberRender = useCallback((settings: SceneRender) => { renderSettings.current = settings; }, []);
   /** what a scene remembers besides the camera: the style and the section cut */
   const sceneProps = () => {
     const sp = api.current?.sectionPlane();
     // Live render is a way of looking, not part of the model's style: a saved scene does not bring it back
     const { live: _live, liveQuality: _q, liveExposure: _x, liveEdges: _e, ...style } = styles;
-    return { style, section: sp ? [...sp.origin, ...sp.normal] : null };
+    const render = renderSettings.current;
+    return {
+      style: render ? { ...style, render: { ...render, hdri: scene?.hdri } } : style,
+      section: sp ? [...sp.origin, ...sp.normal] : null,
+      ...(render?.sunMode === "real" ? { sun_date: render.date, sun_time: renderClock(render.minutes) } : {}),
+    };
   };
   /** go to a scene: its tags, hidden things, style and section cut, then its camera */
   const showView = async (v: { name: string; eye: Vec3; target: Vec3; fov: number; photo?: string | null }) => {
     const r = await run({ cmd: "show_view", name: v.name });
     api.current?.goTo({ eye: v.eye, target: v.target, fov: v.fov, photo: v.photo ?? undefined });
     if (!r.ok || r.style == null) return; // a camera-only scene
-    setStyles((s) => styleForModel(s, r.style as Partial<Styles>));
+    const { render, ...style } = r.style as Partial<Styles> & { render?: unknown };
+    renderSettings.current = readSceneRender(render);
+    setStyles((s) => styleForModel(s, style));
     const sec = r.section as number[] | null | undefined;
     if (sec && sec.length === 6) api.current?.setSection([sec[0], sec[1], sec[2]], [sec[3], sec[4], sec[5]]);
     else {
@@ -576,21 +588,24 @@ function ModelingApp() {
   useEffect(() => { if (desktopFiles) void recents.load(); }, [desktopFiles, recents]);
 
   const runInner = useCallback(
-    async (cmd: Record<string, unknown>): Promise<Reply> => {
+    async (cmd: Record<string, unknown>, how?: { quiet?: boolean }): Promise<Reply> => {
       const started = performance.now();
       const r = await exec(cmd);
+      if (r.ok && (cmd.cmd === "new" || cmd.cmd === "open" || cmd.cmd === "restore_backup")) renderSettings.current = undefined;
       // A large scene can take seconds to redraw. Record a successful file operation first.
       if (!onMobileApp && !inWasm && r.ok && (cmd.cmd === "open" || cmd.cmd === "save") && typeof cmd.path === "string") await recents.add(cmd.path);
       const stepping = cmd.cmd === "undo" || cmd.cmd === "redo";
       // (a save refused because the file changed on disk is not an error to show: the caller asks what to do)
-      if (!r.ok && !r.conflict) say(r.error ?? trRef.current("app.didntWork"), true);
-      else if (stepping && typeof r.origin === "string" && r.origin !== "you") say(trRef.current(cmd.cmd === "undo" ? "app.undid" : "app.redid").replace("{origin}", () => String(r.origin)));
+      const quiet = how?.quiet === true;
+      if (!r.ok && !r.conflict) {
+        if (!quiet) say(r.error ?? trRef.current("app.didntWork"), true);
+      } else if (!quiet && stepping && typeof r.origin === "string" && r.origin !== "you") say(trRef.current(cmd.cmd === "undo" ? "app.undid" : "app.redid").replace("{origin}", () => String(r.origin)));
       else if (r.save_error) say(trRef.current("app.cantSave").replace("{error}", () => String(String(r.save_error))), true);
       else if (Array.isArray(r.skipped_pictures) && r.skipped_pictures.length) say(skippedText(r.skipped_pictures as string[], trRef.current), true);
       else if (groupRepairOf(r)) say(groupRepairNotice(trRef.current, groupRepairOf(r)!, cmd.cmd === "insert_file" ? "part" : cmd.cmd === "restore_backup" ? "backup" : "file"), true);
       await refresh();
       // a slow one (a big model's) says it ran: the picture changes late, and nothing else shows that the key was taken (#559)
-      if (r.ok && stepping && !r.save_error && (typeof r.origin !== "string" || r.origin === "you") && performance.now() - started > BUSY_AFTER_MS) say(trRef.current(cmd.cmd === "undo" ? "app.undone" : "app.redone"));
+      if (r.ok && !quiet && stepping && !r.save_error && (typeof r.origin !== "string" || r.origin === "you") && performance.now() - started > BUSY_AFTER_MS) say(trRef.current(cmd.cmd === "undo" ? "app.undone" : "app.redone"));
       return r;
     },
     [refresh, say, recents]
@@ -598,6 +613,8 @@ function ModelingApp() {
 
   // a command that takes more than a moment (a big model's undo, a group opened, a tag turned off) shows a small sign that it is working (#559)
   const [working, setWorking] = useState(0);
+  // a window's picture of the model; a new function for each scene, so the window takes it again when the model has changed
+  const pictureOf = useCallback((what: Sel) => api.current?.pictureOf(what, 900, 1040) ?? null, [scene]);
   const pendingActions = useRef(0);
   // The dialog captures its camera at mount. Don't capture the blank startup
   // view or the previous file while an open is still waiting for its scene.
@@ -631,9 +648,19 @@ function ModelingApp() {
     },
     []
   );
-  const run = useMemo(
-    () => inContext(() => sceneRef.current, (cmd): Promise<Reply> => withBusy(() => runInner(cmd))),
-    [withBusy, runInner],
+  const run = useCallback(
+    (cmd: Record<string, unknown>, how?: { quiet?: boolean }): Promise<Reply> => {
+      // while a window shows a preview its step is the newest one: a person's Undo or Redo (key, menu, button) waits, or it would move that step and not their own. The window's own take-back is quiet and checked by revision.
+      // another model in its place (a file opened from Finder, say) would keep the preview nobody applied one Undo away
+      if ((cmd.cmd === "new" || cmd.cmd === "open") && previewOpen()) {
+        say(trRef.current("preview.closeFirst"), true);
+        return Promise.resolve({ ok: false, error: trRef.current("preview.closeFirst") });
+      }
+      if ((cmd.cmd === "undo" || cmd.cmd === "redo") && !how?.quiet && cmd.if_rev === undefined && previewOpen()) return Promise.resolve({ ok: false, error: "Close the window first" });
+      const send = inContext(() => sceneRef.current, (local): Promise<Reply> => withBusy(() => runInner(local, how)));
+      return send(cmd);
+    },
+    [withBusy, runInner, say]
   );
 
   // dev builds: the UI tests drive the engine this page runs, then show its answer (the browser engine has no bridge
@@ -1395,6 +1422,13 @@ function ModelingApp() {
     const onKey = async (e: KeyboardEvent) => {
       if (isTypingTarget(e.target)) return;
       const combo = comboFromEvent(e);
+      // a window shows a preview (Simplify, Bend/Taper/Twist): the model under it isn't the person's until Apply, so no
+      // shortcut changes it (Undo would move the wrong step, New would keep a preview nobody applied). Escape is the window's.
+      if (previewOpen()) {
+        // (a plain key such as Space still presses the button it is on)
+        if (combo?.startsWith("Mod+") && (keymap.resolved().byCombo.get(combo) || combo === "Mod+Y")) e.preventDefault();
+        return;
+      }
       // SubD mode has its own keys (the viewport handles them); only Undo and Redo work from here
       if (api.current?.inCage()) {
         const id = combo ? keymap.resolved().byCombo.get(combo) : undefined;
@@ -2766,11 +2800,11 @@ function ModelingApp() {
               </div>
               {texturesPanel}
             </div>
-            <div className="sheet-actions">
+            <SheetFoot>
               <button className="btn primary" onClick={() => setShowDisplay(false)}>
-                {tr("cut.close")}
+                {tr("pos.done")}
               </button>
-            </div>
+            </SheetFoot>
           </Sheet>
         )}
         {showWelcome && (
@@ -2784,17 +2818,24 @@ function ModelingApp() {
             }}
             onClose={() => setShowWelcome(false)}
             onStart={async (s) => {
+              if (!(await mayReplace(scene, tr("replace.newTitle"), tr, askYesNo))) return;
               setShowWelcome(false);
-              await file.new();
-              await run({ cmd: "units", units: s.units });
+              // the new model, its units and its look are one undo step
+              await inOneStep(exec, async () => {
+                await file.new();
+                await run({ cmd: "units", units: s.units });
+              });
               setStyles((st) => ({ ...st, ...s.styles }));
               const w = startWords(s, tr);
               say(tr("app.newModelSay").replace("{name}", () => String(w.name.toLowerCase())).replace("{units}", () => String(w.units)));
             }}
-            onStarter={async (lines) => {
+            onStarter={async (name, lines) => {
+              if (!(await mayReplace(scene, tr("replace.startTitle").replace("{name}", () => name), tr, askYesNo))) return;
               setShowWelcome(false);
-              await file.new();
-              await runTemplate(lines);
+              await inOneStep(exec, async () => {
+                await file.new();
+                await runTemplate(lines);
+              });
             }}
             onExample={(name, data) => {
               setShowWelcome(false);
@@ -2916,10 +2957,20 @@ function ModelingApp() {
             )}
           </div>
         )}
-        <AskHost />
         {showRender && api.current && (
           <RenderDialog
+            initial={renderSettings.current}
+            remember={rememberRender}
+            saveScene={async () => {
+              const name = (await ask(tr("wsstrip.nameScene"), tr("wsstrip.sceneDefault").replace("{n}", () => String((scene?.views.length ?? 0) + 1))))?.trim();
+              if (name && api.current) {
+                if (scene?.views.some((v) => v.name === name) && !(await askYesNo(name, tr("save.overwrite"), tr("menu.save")))) return;
+                const r = await run({ cmd: "save_view", name, ...api.current.camera(), ...sceneProps() });
+                if (r.ok) say(tr("render.sceneSaved").replace("{name}", () => name));
+              }
+            }}
             camera={() => api.current!.camera()}
+            look={(aspect) => api.current?.captureFrame(960, Math.round(960 / aspect)) ?? null}
             aspect={(() => {
               const c = document.querySelector(".viewport canvas") as HTMLCanvasElement | null;
               return c && c.clientHeight ? c.clientWidth / c.clientHeight : 1.6;
@@ -2935,6 +2986,7 @@ function ModelingApp() {
             onRenderCraft={photocraftHere ? askRenderCraft : undefined}
           />
         )}
+        <AskHost />
         {subdividing && (
           <SubdivideDialog
             name={(subdividing.component ? selectable(scene!).instances.find((i) => i.id === subdividing.id)?.name : selectable(scene!).groups.find((g) => g.id === subdividing.id)?.name) || "this"}
@@ -2954,19 +3006,20 @@ function ModelingApp() {
             onClose={() => setJoint(null)}
           />
         )}
-        {showSimplify && <SimplifyDialog sel={sel} run={run} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setShowSimplify(false)} />}
+        {showSimplify && <SimplifyDialog sel={sel} run={run} look={pictureOf} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setShowSimplify(false)} />}
         {showRoundCorner && <RoundCornerDialog sel={sel} units={scene?.units || "m"} run={run} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setShowRoundCorner(false)} />}
         {showCutPlan && <CutPlanDialog sel={sel} units={scene?.units || "m"} run={run} onSay={say} onClose={() => setShowCutPlan(false)} />}
         {showPrintCheck && (
           <PrintCheckDialog
             sel={sel}
             run={run}
+            look={pictureOf}
             onFix={() => askFixModel(false)}
             onSelect={(s) => setSel({ ...EMPTY, ...s })}
             onClose={() => setShowPrintCheck(false)}
           />
         )}
-        {showDeform && <DeformDialog sel={sel} run={run} onSay={say} onClose={() => setShowDeform(false)} />}
+        {showDeform && <DeformDialog sel={sel} run={run} look={pictureOf} onSay={say} onClose={() => setShowDeform(false)} />}
         {importReport && <ImportReportDialog report={importReport} onClose={() => setImportReport(null)} />}
         {showAbout && <AboutDialog onClose={() => setShowAbout(false)} />}
         {showKeys && <ShortcutSheet onClose={() => setShowKeys(false)} onCustomize={() => (setShowKeys(false), setShowKeyEditor(true))} />}
