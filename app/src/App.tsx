@@ -2104,6 +2104,7 @@ function ModelingApp() {
       }
       layers={<Tags scene={scene} sel={sel} run={run} byTag={!!styles.byTag} setByTag={(on) => setStyles((s) => ({ ...s, byTag: on }))} />}
       component={<ComponentSettings scene={scene} sel={sel} run={run} help={false} />}
+      onToast={say}
     />
   );
   // Model and Animate: the right panel is the Channel Box (#412). The Classic tray and the Web layout keep the panels they had.

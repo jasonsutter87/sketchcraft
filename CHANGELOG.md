@@ -6,6 +6,33 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **A typed part size is the size you get.** Typing a number into a placement's `lenx`, `leny` or `lenz` now gives that
+  real length along its own axis, even when the placement was scaled before (a swapped table leg, say): the scale on
+  that axis goes back to 1. Saved models draw as they did.
+- **Resizing a turned part no longer skews it.** For a single component, Size shows and changes its dimensions along
+  its own axes. `scale` takes `local: true` for the same from plugins and agents.
+- **Resizing a part keeps it attached.** Inside a component or group, Size and Longest side hold still the face that
+  touches the rest, so a leg stays under its tabletop and a handle stays on its front. Where both faces of an axis
+  touch, the face against the neighbour with the larger face of its box holds (a leg between a foot pad and a tabletop
+  stays under the top). Where nothing touches, or both neighbours' largest faces are equal, the part keeps its middle,
+  and its bottom upright. A part that sits in no component or group resizes from its low corner as before. `scale` takes
+  `keep_contact: true` for the same from plugins and agents.
+- **Lengths typed with a comma or a unit are read.** Position, Size and the `lenx`, `leny` and `lenz` attributes take
+  `0,6`, `650,5`, `450mm`, `60cm` and `0.6m`; a bare number in those attributes is still metres. Text that can't be
+  read now shows a message and changes nothing, and `set_attrs` refuses such a length from plugins and agents too.
+  Escape in these fields no longer applies what you had typed.
+
+- **Size and Position land where you typed, whatever changed meanwhile.** The engine works them out from the model as
+  it is when they run, also after a plugin, a script or another program changed the part. Size on the flat side of
+  something flat now says why it can't. In an opened component that is turned, they follow the axes on screen. `scale`
+  takes `to: {axis: 0, 1, 2 or "longest", size}` instead of a factor, and `move` takes `to: {axis, value}` instead of
+  `by`.
+
+### Added
+- **Longest side.** Type one length under Size to set the longest side of what's picked; the other sides grow or shrink
+  in the same proportion.
+
 ## [0.3.25] - 2026-12-22
 
 The section cuts version: SketchUp files bring their section cuts with them, renders show what they are doing, and big

@@ -25,7 +25,7 @@
 use crate::model::{Definition, Instance, Model};
 use anyhow::{anyhow, bail, Result};
 use glam::{DMat4, DVec3};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 // ----- formulas -----------------------------------------------------------------
 
@@ -348,6 +348,41 @@ pub fn draw(root: &Model, inst: &Instance, def: Option<&Definition>, size: DVec3
     let color = attrs.get("material").and_then(|m| hex(m).or_else(|| root.find_material(m).map(|x| x.color)));
     let hidden = v.get("hidden").map_or(false, |h| *h != 0.0);
     Draw { placements, color, hidden, scope: v }
+}
+
+pub(crate) fn depends_on_parent(value: &str, attrs: &BTreeMap<String, String>) -> bool {
+    let mut visited = BTreeSet::new();
+    let mut pending = vec![value.to_ascii_lowercase()];
+
+    while let Some(formula) = pending.pop() {
+        if formula.contains("parent!") {
+            return true;
+        }
+
+        for name in formula.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '!'))) {
+            let Some(next) = attrs.get(name) else { continue };
+            if visited.insert(name.to_string()) {
+                pending.push(next.to_ascii_lowercase());
+            }
+        }
+    }
+
+    false
+}
+
+pub(crate) fn literal_length_axis(name: &str, value: &str) -> Option<usize> {
+    let axis = ["lenx", "leny", "lenz"].iter().position(|n| *n == name)?;
+    let number = value.parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0)?;
+    let read = eval(value, &|n| Err(anyhow!("no attribute {n}"))).ok()?;
+    (read == number).then_some(axis)
+}
+
+pub(crate) fn unscale_axis(inst: &mut Instance, axis: usize) {
+    let column = inst.transform.col_mut(axis);
+    let length = column.truncate().length();
+    if length > 1e-12 {
+        *column /= length;
+    }
 }
 
 /// One of a component's options (see the module notes).

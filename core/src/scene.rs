@@ -600,10 +600,7 @@ pub fn build_parts_with(root: &Model, ctx: Option<u32>, instancing: bool) -> (Va
 
     // editable faces: top level, or the definition being edited (in world space)
     let (m, t) = match ctx.and_then(|d| root.definitions.get(&d).map(|def| (d, def))) {
-        Some((d, def)) => {
-            let t = root.instances.values().find(|i| i.def == d).map(|i| i.transform).unwrap_or_default();
-            (&*def.model, t)
-        }
+        Some((d, def)) => (&*def.model, Model::shown_transform(root, Some(d))),
         None => (root, glam::DMat4::IDENTITY),
     };
     let mirrored = t.determinant() < 0.0;

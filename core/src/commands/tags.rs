@@ -454,6 +454,8 @@ impl Engine {
                 } else {
                     bail!("{id} is not a component placement or a component");
                 };
+                let mut typed = Vec::new();
+                let mut lengths = Vec::new();
                 for (k, v) in attrs {
                     let k = k.trim().to_ascii_lowercase();
                     if k.is_empty() || !k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
@@ -462,7 +464,16 @@ impl Engine {
                     if v.trim().is_empty() {
                         target.remove(&k);
                     } else {
+                        typed.extend(crate::dynamic::literal_length_axis(&k, v.trim()));
+                        if matches!(k.as_str(), "lenx" | "leny" | "lenz") {
+                            lengths.push(k.clone());
+                        }
                         target.insert(k, v.trim().to_string());
+                    }
+                }
+                if let Some(i) = m.instances.get_mut(&id) {
+                    for axis in typed {
+                        crate::dynamic::unscale_axis(i, axis);
                     }
                 }
                 // check every formula still works out
@@ -476,7 +487,8 @@ impl Engine {
                 };
                 let vals = crate::dynamic::resolve(&all, &Default::default());
                 for (k, v) in &all {
-                    if v.starts_with('=') && !vals.contains_key(k) && !v.contains("parent!") {
+                    let must_read = v.starts_with('=') || (inst.is_some() && lengths.contains(k));
+                    if must_read && !vals.contains_key(k) && !crate::dynamic::depends_on_parent(v, &all) {
                         let err = crate::dynamic::eval(v, &|n| vals.get(n).copied().ok_or_else(|| anyhow::anyhow!("no attribute {n}"))).err();
                         bail!("{k}: {}", err.map(|e| e.to_string()).unwrap_or_else(|| "can't be worked out".into()));
                     }

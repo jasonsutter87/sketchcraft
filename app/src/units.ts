@@ -21,6 +21,11 @@ export function parseLength(raw: string, units: Units | string): number {
   return typedLength(raw, units);
 }
 
+export function parseOneLength(raw: string, units: Units | string): number {
+  const oneComma = raw.split(",").length === 2 && !raw.includes(".");
+  return parseLength(oneComma ? raw.replace(/,(?=\d)/, ".") : raw, units);
+}
+
 /** Split typed text into lengths: "8,12", "8' 12'", "10'6\" 12'". */
 export function parseLengths(text: string, units: Units | string): number[] {
   return typedLengths(text, units);
