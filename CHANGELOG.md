@@ -48,6 +48,9 @@ build decks, fences, furniture, plants, tiles, panels, gears, bolts and boxes.
 - **Textures from newer SketchUp files come in at the right size.** Floor tiles, wood and photos in files from SketchUp
   2021 and later could show up many times too small, repeated over and over. They now use the size saved in the file,
   and sit where they were placed on each face. Thanks to Fenrir.
+- One odd picture size in a SketchUp file no longer stops the whole file from opening: that face just comes in without its picture, and the import report says so.
+- A SketchUp file that can't be opened from Finder, Open With or File > Open no longer leaves an empty window: the model you had comes back, and the message says why.
+- Opening or importing something that isn't an ordinary file (a folder, a device) now says so right away instead of freezing.
 
 ## [0.3.25] - 2026-12-22
 

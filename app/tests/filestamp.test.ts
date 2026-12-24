@@ -2,7 +2,7 @@
 // remembered file, and a late reply that must not land on another document.
 import { describe, expect, it } from "vitest";
 import type { Reply } from "../src/engine";
-import { autosaveFile, DocFile, fileName, readStoredStamp, replyStamp, samePath, saveOutcome, storedStamp, UNKNOWN } from "../src/filestamp";
+import { autosaveFile, DocFile, fileName, giveBackModel, readStoredStamp, replyStamp, samePath, saveOutcome, storedStamp, UNKNOWN } from "../src/filestamp";
 
 function memory() {
   const m = new Map<string, string>();
@@ -306,5 +306,39 @@ describe("the autosave of the document's own file", () => {
     const e = engine({ ok: true, stamp: "v2:6:6:6:6" });
     expect(await autosaveFile(d, gen, e.save)).toEqual({ saved: false, tell: null });
     expect(e.sent.length).toBe(0);
+  });
+});
+
+describe("a file that fails to open as a new model", () => {
+  it("gives the previous model back, with its file name and stamp", async () => {
+    const doc = new DocFile(true, null);
+    doc.replace("/models/house.sketchcraft", "stamp-1");
+    const swap = doc.detach();
+    expect(doc.path).toBeNull();
+    const sent: string[] = [];
+    const ok = await giveBackModel(async (c) => (sent.push(String(c.cmd)), { ok: true }), swap);
+    expect(ok).toBe(true);
+    expect(sent).toEqual(["undo"]);
+    expect(doc.path).toBe("/models/house.sketchcraft");
+    expect(doc.stamp).toBe("stamp-1");
+  });
+
+  it("leaves a window that another open has taken since alone", async () => {
+    const doc = new DocFile(true, null);
+    doc.replace("/models/house.sketchcraft", "stamp-1");
+    const swap = doc.detach();
+    doc.detach();
+    const sent: string[] = [];
+    expect(await giveBackModel(async (c) => (sent.push(String(c.cmd)), { ok: true }), swap)).toBe(false);
+    expect(sent).toEqual([]);
+    expect(doc.path).toBeNull();
+  });
+
+  it("does not claim the file when the engine had nothing to undo", async () => {
+    const doc = new DocFile(true, null);
+    doc.replace("/models/house.sketchcraft", "stamp-1");
+    const swap = doc.detach();
+    expect(await giveBackModel(async () => ({ ok: false }), swap)).toBe(false);
+    expect(doc.path).toBeNull();
   });
 });
