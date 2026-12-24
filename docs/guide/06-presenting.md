@@ -136,6 +136,10 @@ After each pass the progress bar shows how many samples have finished. **CPU** o
 device traced the latest pass. Hover over that label to see the total time the engine reported for this run.
 If you click **Stop**, the current pass may need to finish before the picture stops changing.
 
+If a section cut is on, the render is cut in the same place and the cut surfaces are filled, in Render, Render with Blender
+and videos. As in the view, only groups and components are filled. Pick a scene with a cut, or use **X**, before you open Render. A video made with Blender leaves the cut
+surfaces open.
+
 ### Night lighting and saved scenes
 
 **Real sun** covers the whole day. After sunset there is no direct sunlight. The plain sky dims through twilight,
@@ -237,7 +241,8 @@ apart, or along a path you drew, looking ahead or at something.
 
 The **Layout** tab (or **File › Open in Layout**) is a sheet of paper with views of your model on it: plans,
 elevations and 3D views, to scale. **+ Add page** adds another page of the same paper. The pages stay live: change the
-model and they follow, and your 3D model stays open, so switch back to **Model** any time.
+model and they follow, and your 3D model stays open, so switch back to **Model** any time. A 3D view starts in perspective:
+clear its **Perspective** box, or give it a scale, for a parallel view drawn to scale.
 
 **File › Make blueprint (PDF)** and **Drawing sheets (PDF)** lay out views at
 true scale with a title block. Plans, elevations, sections and parallel 3D views are

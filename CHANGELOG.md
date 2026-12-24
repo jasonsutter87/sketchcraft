@@ -9,6 +9,9 @@ What changed in each SketchCraft release, newest first. The format follows
 ### Added
 - **Night renders and lighting per scene.** Render after sunset with Real sun, or choose Night, Moonlight or Artificial
   lighting in More settings. Save a scene there to recall its camera, lighting, size and quality with the model.
+- **Sharp corners on curves.** While you edit a curve, pick a point and choose **Sharp corner**: the curve is straight
+  between two corners and bends through the other points.
+- **Perspective on or off for a Layout view.** A 3D view on a page has a **Perspective** box; off, it is parallel and to scale.
 - **Replace selected.** Select components, then right-click another one in the Library (one already in the model, a
   saved part or a built-in) to swap them in place, in one undo step. Each keeps its tag, its material and the name you
   gave it. A part inside a component keeps its top where it was. A part on its own in the model or in a group keeps its
@@ -18,6 +21,16 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Make unique on several parts.** The selected copies of a component now get one new component to share. If you
   select every copy, that component stays as it is.
 - **Make component from components.** Select components, alone or with faces and groups, to wrap them in a new one.
+
+### Fixed
+- **Renders show the section cut.** Photoreal pictures, videos and Blender renders are cut where the view is, with the cut
+  surfaces of groups and components filled (a Blender video leaves them open).
+  So is a perspective view on a Layout page.
+- **Parallel views stay parallel.** Scenes from a SketchUp file keep a parallel camera, a parallel scene is placed on a
+  Layout page to scale, and a parallel view renders without perspective.
+- **A curve that closes a shape makes a face,** as lines do, whichever is drawn first. Before, a shape with more than about
+  14 edges got none.
+- **Editing a welded outline keeps its straight sides.** Lines welded to a curve stay lines when you move the curve's points.
 
 ## [0.3.26] - 2026-12-23
 

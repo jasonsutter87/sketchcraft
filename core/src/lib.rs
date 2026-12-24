@@ -102,6 +102,7 @@ pub mod scanfit;
 pub mod scene;
 pub mod parts_layout;
 pub mod cnc;
+pub mod cutaway;
 pub mod cutplan;
 pub mod joinery;
 pub mod plugins;
