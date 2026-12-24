@@ -65,6 +65,7 @@ import { ArchPanel } from "./archpanel";
 import { FloorsPanel } from "./floorspanel";
 import { CamerasSection, PrevizPanel } from "./previzpanel";
 import { TagStyles } from "./tagstyles";
+import { readSceneRender, renderClock, type SceneRender } from "./renderlooks";
 import { RenderDialog } from "./renderdialog";
 import { LivePanel } from "./livepanel";
 import { liveAvailable } from "./viewport/live";
@@ -304,19 +305,28 @@ function ModelingApp() {
     }
   }, [styles.help]);
   const [section, setSection] = useState(false);
+  const renderSettings = useRef<SceneRender | undefined>(undefined);
+  const rememberRender = useCallback((settings: SceneRender) => { renderSettings.current = settings; }, []);
   /** what a scene remembers besides the camera: the style and the section cut */
   const sceneProps = () => {
     const sp = api.current?.sectionPlane();
     // Live render is a way of looking, not part of the model's style: a saved scene does not bring it back
     const { live: _live, liveQuality: _q, liveExposure: _x, liveEdges: _e, ...style } = styles;
-    return { style, section: sp ? [...sp.origin, ...sp.normal] : null };
+    const render = renderSettings.current;
+    return {
+      style: render ? { ...style, render: { ...render, hdri: scene?.hdri } } : style,
+      section: sp ? [...sp.origin, ...sp.normal] : null,
+      ...(render?.sunMode === "real" ? { sun_date: render.date, sun_time: renderClock(render.minutes) } : {}),
+    };
   };
   /** go to a scene: its tags, hidden things, style and section cut, then its camera */
   const showView = async (v: { name: string; eye: Vec3; target: Vec3; fov: number; photo?: string | null }) => {
     const r = await run({ cmd: "show_view", name: v.name });
     api.current?.goTo({ eye: v.eye, target: v.target, fov: v.fov, photo: v.photo ?? undefined });
     if (!r.ok || r.style == null) return; // a camera-only scene
-    setStyles((s) => styleForModel(s, r.style as Partial<Styles>));
+    const { render, ...style } = r.style as Partial<Styles> & { render?: unknown };
+    renderSettings.current = readSceneRender(render);
+    setStyles((s) => styleForModel(s, style));
     const sec = r.section as number[] | null | undefined;
     if (sec && sec.length === 6) api.current?.setSection([sec[0], sec[1], sec[2]], [sec[3], sec[4], sec[5]]);
     else {
@@ -580,6 +590,7 @@ function ModelingApp() {
     async (cmd: Record<string, unknown>, how?: { quiet?: boolean }): Promise<Reply> => {
       const started = performance.now();
       const r = await exec(cmd);
+      if (r.ok && (cmd.cmd === "new" || cmd.cmd === "open" || cmd.cmd === "restore_backup")) renderSettings.current = undefined;
       // A large scene can take seconds to redraw. Record a successful file operation first.
       if (!onMobileApp && !inWasm && r.ok && (cmd.cmd === "open" || cmd.cmd === "save") && typeof cmd.path === "string") await recents.add(cmd.path);
       const stepping = cmd.cmd === "undo" || cmd.cmd === "redo";
@@ -2934,9 +2945,18 @@ function ModelingApp() {
             )}
           </div>
         )}
-        <AskHost />
         {showRender && api.current && (
           <RenderDialog
+            initial={renderSettings.current}
+            remember={rememberRender}
+            saveScene={async () => {
+              const name = (await ask(tr("wsstrip.nameScene"), tr("wsstrip.sceneDefault").replace("{n}", () => String((scene?.views.length ?? 0) + 1))))?.trim();
+              if (name && api.current) {
+                if (scene?.views.some((v) => v.name === name) && !(await askYesNo(name, tr("save.overwrite"), tr("menu.save")))) return;
+                const r = await run({ cmd: "save_view", name, ...api.current.camera(), ...sceneProps() });
+                if (r.ok) say(tr("render.sceneSaved").replace("{name}", () => name));
+              }
+            }}
             camera={() => api.current!.camera()}
             look={(aspect) => api.current?.captureFrame(960, Math.round(960 / aspect)) ?? null}
             aspect={(() => {
@@ -2954,6 +2974,7 @@ function ModelingApp() {
             onRenderCraft={photocraftHere ? askRenderCraft : undefined}
           />
         )}
+        <AskHost />
         {subdividing && (
           <SubdivideDialog
             name={(subdividing.component ? scene?.instances.find((i) => i.id === subdividing.id)?.name : scene?.groups.find((g) => g.id === subdividing.id)?.name) || "this"}
