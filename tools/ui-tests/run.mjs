@@ -118,6 +118,7 @@ const SUITES = [
   ['feel-sheeter', 'tools/ui-tests/feel-sheeter.mjs', 300],
   ['feel-small-lengths', 'tools/ui-tests/feel-small-lengths.mjs', 300],
   ['select-scale-move', 'tools/ui-tests/select-scale-move.mjs', 240],
+  ['render-night', 'tools/ui-tests/render-night.mjs', 240],
   ['render-clean', 'tools/ui-tests/render-clean.mjs', 240],
   ['guide-snap-delete', 'tools/ui-tests/guide-snap-delete.mjs', 240],
   ['move-corner-hover', 'tools/ui-tests/move-corner-hover.mjs', 240],

@@ -143,41 +143,4 @@ await story('a Preview render comes out clean', async () => {
   await p.getByText('Remove grain').click();
 });
 
-await story('a night scene recalls the lighting, and midnight can be rendered', async () => {
-  const dlg = p.locator('.render-dlg');
-  const look = dlg.getByTestId('render-look');
-  for (const preset of ['night', 'lamps', 'moon']) {
-    await look.selectOption(preset);
-    check(await look.inputValue() === preset, 'applies ' + preset);
-  }
-  await p.getByTestId('preview-size').selectOption('512');
-  await dlg.getByTestId('render-save-scene').click();
-  await p.locator('.ask input').fill('Moonlit room');
-  await p.locator('.ask input').press('Enter');
-  await p.locator('.ask').waitFor({ state: 'hidden' });
-  await p.getByTestId('preview-size').selectOption('960');
-  await look.selectOption('night');
-  await dlg.getByText('Real sun', { exact: true }).click();
-  await dlg.locator('input[max="1425"]').press('Home');
-  await dlg.getByText(/sun is down/i).waitFor();
-  const size = dlg.locator('select').filter({ has: p.locator('option[value=custom]') }).first();
-  await size.selectOption('custom');
-  for (const input of await dlg.locator('input[type=number][max="4096"]').all()) await input.fill('80');
-  await dlg.getByRole('button', { name: 'Render again', exact: true }).click();
-  await p.waitForFunction(() => document.querySelector('.render-view img')?.naturalWidth === 80 && /^Done/.test(document.querySelector('.render-progress span')?.textContent ?? ''), null, { timeout: 30_000 });
-  check(true, 'Real sun at midnight produced a picture');
-  await p.keyboard.press('Escape');
-  for (const search of ['Moonlit room', 'Render…']) {
-    await p.keyboard.press('Shift+S');
-    await p.keyboard.type(search);
-    await wait(300);
-    await p.keyboard.press('Enter');
-    await wait(500);
-  }
-  await dlg.getByText('More settings').click();
-  check(await p.getByTestId('preview-size').inputValue() === '512', 'a scene restores the preview size');
-  check(await look.inputValue() === 'moon', 'the saved view restores Moonlight after another look and real time');
-  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/render-moonlight.png` });
-});
-
 await done();
