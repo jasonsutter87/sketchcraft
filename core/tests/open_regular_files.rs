@@ -79,5 +79,22 @@ fn a_link_to_an_ordinary_file_still_opens_and_a_file_past_the_limit_is_refused()
     std::fs::write(&big, vec![0u8; 5 << 20]).unwrap();
     assert!(sketchcraft::safety::read_regular(&big, 1 << 20).is_err());
     assert_eq!(sketchcraft::safety::read_regular(&big, 5 << 20).unwrap().len(), 5 << 20);
+    // drawings, scans and FBX files have no limit of ours: they are read whole
+    assert_eq!(sketchcraft::safety::read_regular_whole(&big).unwrap().len(), 5 << 20);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A drawing, a scan or an FBX file over the limits other formats have is read, not refused for its size.
+#[test]
+fn a_big_drawing_scan_or_fbx_is_not_refused_for_its_size() {
+    let d = scratch("big");
+    for (cmd, file) in [("import_dxf", "big.dxf"), ("import_cloud", "big.xyz"), ("import_fbx", "big.fbx")] {
+        let p = d.join(file);
+        // a sparse file just over 256 MB (and no real content)
+        std::fs::File::create(&p).unwrap().set_len((256 << 20) + 1).unwrap();
+        let r = sketchcraft::Engine::new().exec_json(&serde_json::json!({"cmd": cmd, "path": p.to_str().unwrap()}).to_string());
+        assert!(!r["error"].to_string().contains("MB"), "{cmd}: {r}");
+        std::fs::remove_file(&p).unwrap();
+    }
     let _ = std::fs::remove_dir_all(&d);
 }

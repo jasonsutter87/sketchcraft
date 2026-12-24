@@ -88,6 +88,17 @@ pub fn read_regular(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Read a whole regular file with no limit of ours, for formats that never had one (a scan or a drawing can be very big):
+/// as many bytes as the opened file says it has, so one that grows meanwhile can't keep the read going.
+pub fn read_regular_whole(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let f = open_regular(path)?;
+    let len = f.metadata()?.len();
+    let mut bytes = Vec::with_capacity(usize::try_from(len).unwrap_or(0).min(1 << 30));
+    f.take(len).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 /// `read_regular` as text (bad UTF-8 is an error, as with `read_to_string`).
 pub fn read_regular_string(path: &Path, max: u64) -> std::io::Result<String> {
     String::from_utf8(read_regular(path, max)?).map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "stream did not contain valid UTF-8"))

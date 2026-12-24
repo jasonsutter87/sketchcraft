@@ -219,7 +219,7 @@ impl Engine {
             Command::ImportDxf { path, text, units, at, name } => {
                 let text = match (text, &path) {
                     (Some(t), _) => t,
-                    (None, Some(p)) => String::from_utf8_lossy(&crate::safety::read_regular(std::path::Path::new(p), MAX_OBJ_BYTES)?).into_owned(),
+                    (None, Some(p)) => String::from_utf8_lossy(&crate::safety::read_regular_whole(std::path::Path::new(p))?).into_owned(),
                     _ => bail!("import_dxf needs a path or text"),
                 };
                 let label = name.or_else(|| path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| tidy_name(&s.to_string_lossy()))).unwrap_or_else(|| "DXF drawing".into());
@@ -231,7 +231,7 @@ impl Engine {
                 let tmp = scratch.path().to_path_buf();
                 let dxf = crate::dwg::to_dxf(std::path::Path::new(&path), &tmp);
                 let r = dxf.and_then(|d| {
-                    let text = String::from_utf8_lossy(&crate::safety::read_regular(&d, MAX_OBJ_BYTES)?).into_owned();
+                    let text = String::from_utf8_lossy(&crate::safety::read_regular_whole(&d)?).into_owned();
                     let label = std::path::Path::new(&path).file_stem().map(|s| tidy_name(&s.to_string_lossy())).unwrap_or_else(|| "DWG drawing".into());
                     crate::dxf::import(m, &text, &label, units.as_deref(), v3(at))
                 });
@@ -423,7 +423,7 @@ impl Engine {
                     "in" => 0.0254,
                     u => bail!("units must be m, cm, mm, ft or in (not {u})"),
                 };
-                let bytes = crate::safety::read_regular(std::path::Path::new(&path), MAX_OPEN_BYTES).map_err(|e| anyhow::anyhow!("can't read {path}: {e}"))?;
+                let bytes = crate::safety::read_regular_whole(std::path::Path::new(&path)).map_err(|e| anyhow::anyhow!("can't read {path}: {e}"))?;
                 let (c, shift) = crate::cloud::read(&path, &bytes, scale, max_points.clamp(1, 50_000_000))?;
                 let id = m.new_id();
                 let (count, colored) = (c.len(), !c.colors.is_empty());
@@ -475,7 +475,7 @@ impl Engine {
                 use base64::Engine as _;
                 let bytes = match (data, &path) {
                     (Some(b64), _) => base64::engine::general_purpose::STANDARD.decode(b64.trim())?,
-                    (None, Some(p)) => crate::safety::read_regular(std::path::Path::new(p), MAX_OBJ_BYTES)?,
+                    (None, Some(p)) => crate::safety::read_regular_whole(std::path::Path::new(p))?,
                     _ => bail!("import_fbx needs a path or data"),
                 };
                 let label = name.or_else(|| path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| tidy_name(&s.to_string_lossy()))).unwrap_or_else(|| "FBX model".into());
