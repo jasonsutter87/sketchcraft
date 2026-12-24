@@ -106,7 +106,7 @@ pub fn parse_model(text: &str, name: &str) -> Result<(Model, GroupRepair)> {
 pub fn load_file_reporting(path: &str) -> Result<(Model, GroupRepair)> {
     let p = Path::new(path);
     // a part, a library file or a thumbnail is read whole into memory by whoever opens the library panel: a smaller limit than a model
-    let len = std::fs::metadata(p)?.len();
+    let len = crate::safety::regular_len(p)?;
     if len > MAX_LIBRARY_BYTES {
         bail!("{} is {} MB; the library reads parts up to {} MB (open it as a model instead)", p.display(), len >> 20, MAX_LIBRARY_BYTES >> 20);
     }
@@ -116,17 +116,17 @@ pub fn load_file_reporting(path: &str) -> Result<(Model, GroupRepair)> {
     let mut repair = GroupRepair::default();
     match ext.as_str() {
         "sketchcraft" => {
-            let text = std::fs::read_to_string(p)?;
+            let text = crate::safety::read_regular_string(p, MAX_LIBRARY_BYTES)?;
             (m, repair) = parse_model(&text, &name)?;
         }
         "skp" => {
-            crate::skp::import(&mut m, &std::fs::read(p)?, DVec3::ZERO, &name)?;
+            crate::skp::import(&mut m, &crate::safety::read_regular(p, MAX_LIBRARY_BYTES)?, DVec3::ZERO, &name)?;
         }
         "fbx" => {
-            crate::fbx::import(&mut m, &std::fs::read(p)?, &name, DVec3::ZERO)?;
+            crate::fbx::import(&mut m, &crate::safety::read_regular(p, MAX_LIBRARY_BYTES)?, &name, DVec3::ZERO)?;
         }
         "obj" => {
-            crate::import::import_obj(&mut m, &std::fs::read_to_string(p)?, p.parent(), &name, true, 1.0, DVec3::ZERO)?;
+            crate::import::import_obj(&mut m, &crate::safety::read_regular_string(p, MAX_LIBRARY_BYTES)?, p.parent(), &name, true, 1.0, DVec3::ZERO)?;
         }
         _ => bail!("can't place .{ext} files (use {})", EXTS.join(", ")),
     }
@@ -203,11 +203,11 @@ pub fn import_model(root: &mut Model, src: Model, name: &str, at: DVec3) -> Resu
 /// Never a folder path (a model gets shared; the path would carry the person's folder names).
 pub fn source_key(path: &str) -> Result<String> {
     let p = Path::new(path);
-    let len = std::fs::metadata(p)?.len();
+    let len = crate::safety::regular_len(p)?;
     if len > MAX_LIBRARY_BYTES {
         bail!("{} is {} MB; the library reads parts up to {} MB (open it as a model instead)", p.display(), len >> 20, MAX_LIBRARY_BYTES >> 20);
     }
-    let hash = crate::safety::sha256_hex(&std::fs::read(p)?);
+    let hash = crate::safety::sha256_hex(&crate::safety::read_regular(p, MAX_LIBRARY_BYTES)?);
     let file = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     Ok(format!("{file}#{}", &hash[..32]))
 }
@@ -421,7 +421,7 @@ pub fn plan_add(dir: &Path, paths: &[String], collection: &str) -> Result<(PathB
         let name = src.file_name().context("no file name")?;
         plan.push((src.to_path_buf(), to.join(name)));
         if ext == "obj" {
-            if let Ok(text) = std::fs::read_to_string(src) {
+            if let Ok(text) = crate::safety::read_regular_string(src, crate::commands::MAX_OBJ_BYTES) {
                 for line in text.lines().filter(|l| l.starts_with("mtllib")) {
                     // the material file sits beside the OBJ: a bare file name, never a path out of its folder
                     let mtl = line[6..].trim();

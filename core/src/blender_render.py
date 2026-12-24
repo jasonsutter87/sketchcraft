@@ -151,7 +151,9 @@ if hdri:
     links.new(coords.outputs["Generated"], mapping.inputs["Vector"])
     links.new(mapping.outputs["Vector"], env.inputs["Vector"])
     links.new(env.outputs["Color"], background.inputs["Color"])
-    background.inputs["Strength"].default_value = float(hdri.get("strength", 1.0))  # (the sky strength is for the made-up sky)
+    # Keep the HDRI at its own strength after sunset. Artificial lighting turns off both outdoor sources.
+    lamps_only = cfg.get("sun_strength") == 0 and cfg.get("sky_strength") == 0
+    background.inputs["Strength"].default_value = 0.0 if lamps_only else float(hdri.get("strength", 1.0))
     if cfg.get("background"):
         # a plain backdrop where the camera sees the sky, the picture still lights the model
         light = nodes.new("ShaderNodeLightPath")

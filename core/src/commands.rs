@@ -1089,8 +1089,21 @@ impl Engine {
     }
 
     /// Run a command. A command that fails, panics, or leaves a non-finite
-    /// or absurd number in the model changes nothing (and costs no undo step).
+    /// or absurd number in the model changes nothing (and costs no undo step),
+    /// so it doesn't move the revision either.
     pub fn exec(&mut self, cmd: Command) -> Value {
+        // Edit, Close, Undo and Redo aren't put back from a copy when they fail: they keep counting as they did
+        let put_back = (cmd.mutates() || matches!(cmd, Command::Environment { .. })) && !matches!(cmd, Command::Edit { .. } | Command::Close);
+        let (revision, posed, laid_out) = (self.revision, self.anim_at.is_some(), self.laid_out.is_some());
+        let r = self.exec_counted(cmd);
+        // (a failed command can still have ended the posed or the laid-out view, which does change what is drawn)
+        if put_back && r["ok"] == false && posed == self.anim_at.is_some() && laid_out == self.laid_out.is_some() {
+            self.revision = revision;
+        }
+        r
+    }
+
+    fn exec_counted(&mut self, cmd: Command) -> Value {
         let is_env = matches!(cmd, Command::Environment { .. });
         // a model from a newer SketchCraft is only looked at: whatever would change it, or write it out as a model file, is refused
         if let Some(ro) = &self.read_only {
