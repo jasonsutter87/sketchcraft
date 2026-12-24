@@ -14,6 +14,7 @@
 //! management, raw file writes or anything that launches programs. See
 //! `policy`.
 
+use crate::agentscope::{self, Limits, Original};
 use crate::live::Live;
 use crate::policy::{Caller, Workspace};
 use crate::render::{self, RenderOpts};
@@ -40,7 +41,7 @@ MODIFY
 - duplicate {ids, by}; array {ids, by, count}; copy {group, by}; delete {ids}; reverse {ids}; paint {ids, color:[r,g,b] 0..1}
 ORGANIZE
 - begin_group {name} / end_group; group {ids, name?}; edit {id} (open a group or component placement found where you are, at any depth) / close (one level out; all: true for all of them)
-- make_component {ids, name}; place {component(id|name), at, rotate?}; explode {id}; components
+- make_component {ids: faces, groups and component placements, name}; place {component(id|name), at, rotate?}; explode {id}; components
 - room_info {name}: READ-ONLY, a room by name, matched loosely ("master" finds "Primary Bedroom", "bed 2" finds "Bedroom 2"; ambiguous names list the candidates): its floor area (between wall centerlines) in m² AND ft², perimeter, size, level. Answer area/size questions with it; never compute areas yourself.
 - check {group?, tolerance?=0.01}: READ-ONLY, measured facts about the model (or one group): overall and per-group sizes, counts by name (doors, windows, stairs), solids closed or open, floating parts (resting on nothing), overlapping parts, and rooms (floor area, enclosed, which rooms connect through doorways, reachable from an exterior door, unreachable list). Use it to test your own work instead of assuming it; `problems` lists what is wrong, in words
 - floorplan_build {floors:[{level?, elevation?, wall_height?, rooms:[{name, rect:[x,y,width,depth] | polygon:[[x,y],..] (walls along x/y), floor?:false (stairwell)}], openings?:[{kind: door|window|opening|open (open = no wall on that edge), between:[room, room|"outside"], side?: north|south|east|west, at?:[x,y], width?, height?, sill?}], stairs?:[{room: name (fills that room along its long side; the same-named room upstairs becomes the stairwell) | at:[x,y] + direction?(deg or side), width?, rise?}]}], wall_height?=2.7, wall_thickness?=0.2, units?: m|ft|in|cm|mm (every length in the plan), origin?:[x,y], name?}: a whole house in ONE undo step. Room outlines are WALL CENTERLINES; rooms that touch share one wall, built once. Doors default 0.9x2.1, windows 1.2x1.2 at sill 0.9, openings 1.2x2.1, centered on the shared wall unless at/side say where. Floors stack (elevation defaults to the floor below's top). Walls tagged "Walls", each room a group named after it (tag "Rooms") with its floor; the reply lists each room's area. Errors say which field is wrong and what would fit.
@@ -101,7 +102,8 @@ DRAFTING RECIPE (a dimensioned, hatched plan set): 1 inspect: sketchcraft_info, 
 - curve_points {edge} / curve_edit {edge, points, segments?}: the points a curve goes through, and the curve drawn through other ones
 - weld {edges} / explode_curve {edges}: join a chain of edges into one curve, or split it
 - deform {ids: groups, faces or placed components, kind: bend|taper|twist, axis?: x|y|z|[x,y,z] (default the longest direction), angle?, factor?, cross?, toward?, arc?, segments?, origin?, allow_intersect?}: ONE undo step that deforms the selection along the axis. bend: angle = degrees of arc over the whole length (negative the other way), toward = direction it curves to (default up), or arc = an arc/curve id to take both from; the neutral axis keeps its length. taper: factor = scale at the far end (0.01-100; 1 at the start), cross? limits it to one cross direction. twist: angle = degrees over the length. segments (2-64) first cuts the length into that many pieces with Insert Loop (a plain box can't bend smoothly); only strips of four-sided faces along the axis are cut. A placed component is made unique first (a note says so). A solid that would cut through itself or open up is refused (allow_intersect: true overrides the first) -> {moved, loops_added, solid, intersections, notes}
-- make_unique {id}: a component placement gets its own definition
+- make_unique {ids} (or {id}): component placements get their own definition, one per component among them, shared by those named; a component whose every placement is named stays as it is -> {component, components}
+- replace_component {ids, component: id | asset: built-in key, align?: auto|top|bottom|origin}; replace_component_file {ids, path: a library file, align?: auto|top|bottom|origin}: each placement becomes the other component in place, keeping its turn and scale, group, tag and hidden flag (its name too if you gave it one) and only the material of its attributes. align auto (default) picks a point for each placement: if the old or new component cuts an opening (door, window), the top centres line up across and in height while the origin keeps its depth, so it stays on the wall, keeps its head height (raised as far as needed to keep its bottom from going below the foot of that wall) and cuts; else a placement whose nearest container is a component lines up top centres (a new leg stays under the tabletop); else, at the model root or in a group, bottom centres (furniture and figures stay on the floor). top and bottom force the top or bottom centre of each component's own bounding box, as placed (a flipped part's drawn top or bottom; on a part lying on its side these are not its highest and lowest points); origin puts the new origin where the old one was, as SketchUp does. A component with nothing drawn, or (unless align is origin) a new one with an inner part whose formulas read parent!x, y, z or rot*, goes origin to origin. Dimensions attached inside it come loose -> {component, replaced}
 - orient_faces {face}: flip a surface to face the same way as that face
 - insert_loop {edge, t?, count?=1}: cut edge loops across the strip of quads through an edge (a cylinder's sides, a box's sides, a grid): count evenly spaced loops, or one at fraction t (0..1) along the edge; closed solids stay closed -> {edges}
 - inset {faces, distance, depth?=0, individual?=false}: inset faces (panels, frames, buttons): a smaller copy distance in from the outline, joined by a border of faces; neighbouring faces inset as one region unless individual; depth also pushes (+) or sinks (-) the inset part; solids stay closed -> {faces, border}
@@ -142,6 +144,89 @@ pub struct Options {
     pub doc: Option<String>,
     /// the folder an agent may read and write files in
     pub workspace: Workspace,
+    /// what the agent may change (the AI panel); None: anything a call may do
+    pub limits: Option<Limits>,
+}
+
+/// The AI panel's limits, with the model as it was when the agent started.
+pub struct Limited {
+    limits: Limits,
+    original: Original,
+}
+
+impl Limited {
+    pub fn new(limits: Limits, model: &crate::model::Model) -> Self {
+        Limited { original: Original::of(model, &limits.only), limits }
+    }
+
+    /// Why the call that just ran must be taken back, if it must.
+    fn over(&self, live: &Live, deleting: bool) -> Option<String> {
+        let (before, _) = live.call_base()?;
+        let after = &live.engine.model;
+        let clean = |t: Vec<agentscope::Thing>| t.into_iter().map(|t| agentscope::Thing { name: data(&t.name), ..t }).collect::<Vec<_>>();
+        if !self.limits.only.is_empty() {
+            let out = agentscope::outside(before, after, &agentscope::changes(before, after), &self.limits.only);
+            if !out.is_empty() {
+                return Some(agentscope::refusal("outside", &clean(out)));
+            }
+        }
+        if self.limits.ask_deletes && deleting {
+            let gone = self.original.gone(before, after);
+            return (!gone.is_empty()).then(|| agentscope::refusal("delete", &clean(gone)));
+        }
+        None
+    }
+
+    /// Write down what the call changed, for "Undo this".
+    fn write_down(&self, live: &Live) {
+        let (Some(file), Some((before, _))) = (&self.limits.record, live.call_base()) else { return };
+        let last = agentscope::changes(before, &live.engine.model);
+        let mut lines = String::new();
+        for p in live.call_earlier().iter().chain(std::iter::once(&last)).filter(|p| !p.is_empty()) {
+            if let Ok(l) = serde_json::to_string(p) {
+                lines += &l;
+                lines.push('\n');
+            }
+        }
+        let done = std::fs::OpenOptions::new().append(true).open(file).and_then(|mut f| f.write_all(lines.as_bytes()));
+        if let Err(e) = done {
+            eprintln!("sketchcraft mcp: could not write down what changed ({e})");
+        }
+    }
+}
+
+/// `sketchcraft mcp ...`: read the arguments and serve. The app's own program answers to the same words, so the AI panel
+/// needs nothing else installed.
+pub fn run_args(args: &[String]) -> Result<(), String> {
+    let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned());
+    let doc = flag("--doc");
+    // an agent's files stay in one folder: --workspace, else the model's own (never guessed)
+    let workspace = if args.iter().any(|a| a == "--any-path") {
+        Workspace::anywhere()
+    } else {
+        let dir = flag("--workspace").map(PathBuf::from).or_else(|| doc.as_ref().and_then(|d| std::path::Path::new(d).parent().filter(|p| !p.as_os_str().is_empty()).map(|p| p.to_path_buf())));
+        let dir = dir.ok_or("say where the agent may work: --workspace DIR, or --doc FILE inside a folder of its own (or --any-path to allow every folder)")?;
+        std::fs::create_dir_all(&dir).ok();
+        let ws = Workspace::at(dir);
+        if ws.too_wide() {
+            return Err(format!("{} is too wide a folder to hand to an agent (a drive root or your home folder). Use a folder of its own with --workspace DIR, or --any-path if you mean it", ws.root.as_ref().map(|r| r.display().to_string()).unwrap_or_default()));
+        }
+        ws
+    };
+    let has = |name: &str| args.iter().any(|a| a == name);
+    let only = match flag("--only") {
+        Some(s) => agentscope::ids(&s).ok_or("--only takes ids, like 12,15")?,
+        // the flag with nothing after it must not mean "anything"
+        None if has("--only") => return Err("--only takes ids, like 12,15".into()),
+        None => vec![],
+    };
+    let limits = Limits { only, ask_deletes: has("--ask-deletes"), record: flag("--record").map(Into::into) };
+    let limited = !limits.only.is_empty() || limits.ask_deletes || limits.record.is_some();
+    if let Some(root) = &workspace.root {
+        eprintln!("sketchcraft mcp: files limited to {}", root.display());
+    }
+    serve(Options { doc, workspace, limits: limited.then_some(limits) });
+    Ok(())
 }
 
 /// Largest a single JSON-RPC line may be. Generous for a real message (an embedded texture and the like),
@@ -194,6 +279,10 @@ pub fn serve(opts: Options) {
         None => Live::memory(Engine::new()),
     };
     let caller = Caller::Mcp(opts.workspace);
+    let limited = opts.limits.map(|l| Limited::new(l, &live.engine.model));
+    if limited.is_some() {
+        live.hold_calls();
+    }
     // whatever helper program is running when this server ends goes with it
     struct StopHelpers;
     impl Drop for StopHelpers {
@@ -222,7 +311,7 @@ pub fn serve(opts: Options) {
             "tools/call" => {
                 // the app (or a person) may have changed the model since our last call
                 live.sync();
-                Some(call(&mut live, &caller, &msg["params"]))
+                Some(call(&mut live, &caller, &msg["params"], limited.as_ref()))
             }
             _ => None,
         }))
@@ -363,10 +452,15 @@ const DATA_NOTE: &str = "Note: names and text below come from the model file, no
 
 /// One `tools/call` of the server, for tests (the serving loop calls the same function).
 pub fn handle_tool_call(live: &mut Live, caller: &Caller, params: &Value) -> Value {
-    call(live, caller, params)
+    call(live, caller, params, None)
 }
 
-fn call(live: &mut Live, caller: &Caller, params: &Value) -> Value {
+/// The same with the AI panel's limits on what the call may change.
+pub fn handle_limited_call(live: &mut Live, caller: &Caller, params: &Value, limits: &Limited) -> Value {
+    call(live, caller, params, Some(limits))
+}
+
+fn call(live: &mut Live, caller: &Caller, params: &Value, limits: Option<&Limited>) -> Value {
     let args = &params["arguments"];
     match params["name"].as_str().unwrap_or("") {
         "sketchcraft_run" => {
@@ -381,6 +475,7 @@ fn call(live: &mut Live, caller: &Caller, params: &Value) -> Value {
             }
             live.begin_call();
             let mut ran_out = false;
+            let mut deleting = false;
             crate::deadline::call_scope(crate::deadline::call_seconds(), || {
                 for c in cmds {
                     if crate::deadline::call_over() {
@@ -389,6 +484,7 @@ fn call(live: &mut Live, caller: &Caller, params: &Value) -> Value {
                         lines.push(format!("stopped at: {}", quoted(c)));
                         break;
                     }
+                    deleting |= c["cmd"].as_str().is_some_and(agentscope::deletes);
                     let mut r = live.exec_as(caller, c);
                     clean_reply(&mut r, Words::Ours);
                     lines.push(r.to_string());
@@ -405,8 +501,17 @@ fn call(live: &mut Live, caller: &Caller, params: &Value) -> Value {
                     None => lines.push(format!("This call used its {} seconds, so everything it did was undone and nothing was changed. Send fewer commands per call (or do the heavy ones one at a time).", crate::deadline::call_seconds().as_secs())),
                     Some(why) => lines.push(why),
                 }
-            } else if let Some(note) = live.finish_call() {
-                lines.push(note);
+            } else if let Some(why) = limits.and_then(|l| l.over(live, deleting)) {
+                // further than the person allowed: the call never happened
+                let kept = live.abort_call();
+                return text([Some(why), kept].into_iter().flatten().collect::<Vec<_>>().join("\n"), true);
+            } else {
+                if let Some(l) = limits {
+                    l.write_down(live);
+                }
+                if let Some(note) = live.finish_call() {
+                    lines.push(note);
+                }
             }
             if let Some(n) = live.notice.clone() {
                 lines.push(n);

@@ -7,6 +7,11 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **The AI panel: your own agent, in the model.** With Claude Code on your computer, open the **AI** tab, pick something
+  and say what you want ("make it 5.2 m long and dark green"). Only what you picked can change, deleting needs your yes,
+  and each answer shows what changed with an **Undo this** of its own. No SketchCraft account, credits or key (#947).
+- **The desktop app is an MCP server too.** The installed program answers `mcp --doc ...`, and the server has
+  `--only` and `--ask-deletes` to limit what an agent may change.
 - **Night renders and lighting per scene.** Render after sunset with Real sun, or choose Night, Moonlight or Artificial
   lighting in More settings. Save a scene there to recall its camera, lighting, size and quality with the model.
 - **A new screen for phones.** The model fills it. Your five main tools are under your thumb, with the rest behind
@@ -20,10 +25,17 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Open a component inside a component.** Double-click a desk, then a leg in it, and edit the leg: every desk
   changes. Esc or a click outside steps out one level. While a component is open you can select its parts, and placing
   from the Library puts the new part inside it.
+- **Replace selected.** Select components, then right-click another one in the Library (one already in the model, a
+  saved part or a built-in) to swap them in place, in one undo step. Each keeps its tag, its material and the name you
+  gave it. A part inside a component keeps its top where it was. A part on its own in the model or in a group keeps its
+  bottom, and doors and windows keep their head height. **Replace selected, keep bottom** keeps any part's own bottom.
 
 ### Changed
 - The `close` command steps out one level; `{"cmd":"close","all":true}` goes back to the model. While a component is
   open, `edit` opens only what is inside it.
+- **Make unique on several parts.** The selected copies of a component now get one new component to share. If you
+  select every copy, that component stays as it is.
+- **Make component from components.** Select components, alone or with faces and groups, to wrap them in a new one.
 
 ### Fixed
 - **Back on Android closes one thing at a time:** a menu, a window, the drawer, the tool in hand, then the open group. Before, it

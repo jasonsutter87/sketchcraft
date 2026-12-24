@@ -95,9 +95,8 @@ import { savedSettings, store } from "./skins";
 import { PROFILE_IDS, railingCommand, railingSummary, sweepCommand, sweepSummary } from "./assemblies";
 import { AssemblyOptions } from "./assemblyui";
 import { PRESET_NAME_KEY, STYLE_KEY, STYLE_PRESETS, chosenStyle, presetOf, readChosenStyle, startingStyles, styleForModel } from "./styledefaults";
-import { AiPanel } from "./aibox";
+import { aiHere, AiPanel } from "./aipanel";
 import { panelTabs, readSideTab, shownTab, SIDE_TAB_KEY, stepTab, type SideTab } from "./sidetabs";
-import { labsAi } from "./labs";
 import { useLook } from "./uselook";
 import { CommandPalette, type Command } from "./palette";
 import { useHeaderFit } from "./headerfit";
@@ -605,7 +604,7 @@ function ModelingApp() {
       } else if (!quiet && stepping && typeof r.origin === "string" && r.origin !== "you") say(trRef.current(cmd.cmd === "undo" ? "app.undid" : "app.redid").replace("{origin}", () => String(r.origin)));
       else if (r.save_error) say(trRef.current("app.cantSave").replace("{error}", () => String(String(r.save_error))), true);
       else if (Array.isArray(r.skipped_pictures) && r.skipped_pictures.length) say(skippedText(r.skipped_pictures as string[], trRef.current), true);
-      else if (groupRepairOf(r)) say(groupRepairNotice(trRef.current, groupRepairOf(r)!, cmd.cmd === "insert_file" ? "part" : cmd.cmd === "restore_backup" ? "backup" : "file"), true);
+      else if (groupRepairOf(r)) say(groupRepairNotice(trRef.current, groupRepairOf(r)!, cmd.cmd === "insert_file" || cmd.cmd === "replace_component_file" ? "part" : cmd.cmd === "restore_backup" ? "backup" : "file"), true);
       await refresh();
       // a slow one (a big model's) says it ran: the picture changes late, and nothing else shows that the key was taken (#559)
       if (r.ok && !quiet && stepping && !r.save_error && (typeof r.origin !== "string" || r.origin === "you") && performance.now() - started > BUSY_AFTER_MS) say(trRef.current(cmd.cmd === "undo" ? "app.undone" : "app.redone"));
@@ -1410,9 +1409,9 @@ function ModelingApp() {
     if (op === "dissolve") say(tr("mesh.dissolved").replace("{n}", () => String(r.dissolved ?? 0)).replace("{left}", () => String(r.left ?? 0)));
     else say(tr("mesh.merged").replace("{n}", () => String(r.merged ?? 0)));
   };
-  /** Make Component (SketchUp's G) from the selected faces and groups */
+  /** Make Component (SketchUp's G) from the selected faces, groups and components */
   const makeComponent = async () => {
-    const ids = [...sel.faces, ...sel.groups];
+    const ids = [...sel.faces, ...sel.groups, ...sel.instances];
     if (!ids.length) return say(tr("app.selectFirst").replace("{key}", () => String(keyText("edit.makecomponent") || tr("palette.makeComponent"))), true);
     const name = await ask(tr("dialog.componentName"), tr("context.componentDefault"), undefined, "dialog.componentName");
     if (name) {
@@ -1913,14 +1912,14 @@ function ModelingApp() {
   const merged = oneSide;
   const panelW = usePanelWidths();
   const tabLabel = (t: SideTab) => (t === "outliner" ? tr("menu.outliner") : t === "library" ? tr("menu.library") : t === "pages" ? tr("app.pages") : t === "floors" ? tr("arch.floorsTab") : t === "properties" ? tr("tab.properties") : t === "ai" ? tr("tab.ai") : tr("app.views"));
-  // SketchCraft AI is in labs (labs.ts): hidden unless switched on
-  const aiOn = labsAi();
+  // it runs a program on the computer: not in a browser, not on a phone
+  const aiOn = aiHere();
   const tabs = panelTabs(wsId, phoneUi ? "side" : layout, aiOn);
   const curTab = shownTab(tab, tabs);
   // the tray takes the place of the left panel (Components, Scenes and the Outliner are in it)
   const trayLeft = trayShown(layout, tray) && !inLayout && !phoneUi;
   const showSide = phoneUi ? drawer : !trayLeft && (ws.showLeft || (merged && ws.showRight));
-  // the top-bar SketchCraft AI button: show the side panel on its AI tab
+  // the top-bar AI button: show the side panel on its AI tab
   const openAi = () => {
     // the Classic tray takes the side panel's place: put it away, or the AI tab is picked in a panel that can't show
     if (trayLeft) setTray(false);
@@ -2040,6 +2039,7 @@ function ModelingApp() {
       run={run}
       onToast={say}
       onWarehouse={() => setShowWarehouse(true)}
+      selected={sel.instances}
       place={(k) => {
         setPlacing(k);
         setTool(k ? "place" : "select");
@@ -2096,12 +2096,12 @@ function ModelingApp() {
           {tr("menu.group")}
         </button>
       )}
-      {(sel.faces.length > 0 || sel.groups.length > 0) && (
+      {(sel.faces.length > 0 || sel.groups.length > 0 || sel.instances.length > 0) && (
         <button
           className="btn small"
           onClick={async () => {
             const name = await ask(tr("dialog.componentName"), tr("context.componentDefault"), undefined, "dialog.componentName");
-            if (name) run({ cmd: "make_component", ids: [...sel.faces, ...sel.groups], name }).then(() => setSel(EMPTY));
+            if (name) run({ cmd: "make_component", ids: [...sel.faces, ...sel.groups, ...sel.instances], name }).then(() => setSel(EMPTY));
           }}
         >
           {tr("app.makeComponent")}
@@ -2375,9 +2375,9 @@ function ModelingApp() {
           </button>
         ))}
       </div>
-      <div id="side-tabpanel" role="tabpanel" aria-labelledby={`side-tab-${curTab}`} className={curTab === "properties" ? "inspector-body" : "section grow"}>
+      <div id="side-tabpanel" role="tabpanel" aria-labelledby={`side-tab-${curTab}`} className={curTab === "properties" ? "inspector-body" : curTab === "ai" ? "section grow ai-tab" : "section grow"}>
         {curTab === "properties" && inspector}
-        {curTab === "ai" && <AiPanel scene={scene} run={run} refresh={refresh} say={say} importFile={importFile} />}
+        {curTab === "ai" && <AiPanel scene={scene} sel={sel} refresh={refresh} />}
         {curTab === "pages" && <PagesPanel L={L} />}
         {curTab === "outliner" && outlinerEl}
         {scene && curTab === "library" && (
@@ -2561,8 +2561,8 @@ function ModelingApp() {
               {tr("learn.title")}{lessonsDone().length === 0 && <i className="learn-dot" aria-label={tr("app.new")} />}
             </button>
             {aiOn && (
-              <button className="btn small ghost ai-btn" data-testid="ai-btn" title={tr("app.aiTip")} onClick={openAi}>
-                <span className="ai-long">SketchCraft </span>AI
+              <button className="btn small ghost ai-btn" data-testid="ai-btn" title={tr("ai.tip")} onClick={openAi}>
+                {tr("tab.ai")}
               </button>
             )}
             <button className="btn small ghost skin-btn" title={tr("app.themesTip")} onClick={() => setShowSkins(true)}>
@@ -2683,7 +2683,7 @@ function ModelingApp() {
                 ))}
               </select>
               {aiOn && (
-                <button className="su-icon" data-testid="ai-btn" onClick={openAi} title={tr("app.aiTip2")} aria-label="SketchCraft AI">
+                <button className="su-icon" data-testid="ai-btn" onClick={openAi} title={tr("ai.tip")} aria-label={tr("tab.ai")}>
                   {RAIL_ICONS.ai()}
                 </button>
               )}

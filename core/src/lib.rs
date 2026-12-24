@@ -5,6 +5,7 @@
 //! all drive exactly the same thing.
 
 pub mod anim;
+pub mod agentscope;
 pub mod anchors;
 pub mod bigfix;
 pub mod clock;
@@ -19,6 +20,7 @@ pub mod assets;
 pub mod builders;
 pub mod assemblies;
 pub mod recipe;
+pub mod replace;
 pub mod loft;
 pub mod doorwin;
 pub mod callouts;

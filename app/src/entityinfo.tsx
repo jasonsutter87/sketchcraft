@@ -6,8 +6,6 @@ import { selIds, type Sel } from "./selection";
 import { formatLength } from "./units";
 import { LineStyleControls } from "./linestyle";
 import { formatArea, formatVolume, type Run } from "./panelkit";
-import { aiName } from "./ai";
-import { labsAi } from "./labs";
 import { OpeningSettings, PartSettings } from "./partsettings";
 import { useLocale } from "./locale";
 import { changedAttrs, lengthAttr, lengthAttrs, refusedLength } from "./partsize";
@@ -268,8 +266,7 @@ function guessIfc(name: string): string {
   return "IfcBuildingElementProxy";
 }
 
-/** Name: one group or component is renamed; loose faces are grouped under the name (so they can be named at all).
- *  Under it, the name SketchCraft AI knows it by. */
+/** Name: one group or component is renamed; loose faces are grouped under the name (so they can be named at all). */
 function NameField({ scene, sel, run }: { scene: Scene; sel: Sel; run: Run }) {
   const { t } = useLocale();
   const groups = scene.groups.filter((g) => sel.groups.includes(g.id));
@@ -286,7 +283,6 @@ function NameField({ scene, sel, run }: { scene: Scene; sel: Sel; run: Run }) {
     if (one) await run({ cmd: "rename", id: one.id, name: n });
     else await run({ cmd: "group", ids: sel.faces, name: n });
   };
-  const ai = aiName(name);
   return (
     <label className="field" data-testid="entity-name">
       <span>{t("entity.name")}</span>
@@ -301,7 +297,6 @@ function NameField({ scene, sel, run }: { scene: Scene; sel: Sel; run: Run }) {
         }}
         data-testid="entity-name-input"
       />
-      {ai && labsAi() && <span className="muted small" data-testid="entity-ai-name">{t("entity.aiCalls").replace("{name}", () => String(ai))}</span>}
     </label>
   );
 }
