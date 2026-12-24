@@ -42,6 +42,7 @@ impl Model {
         if seen.len() != edges.len() {
             bail!("those edges aren't connected end to end");
         }
+        self.mark_weld_corners(&uses);
         let id = self.new_id();
         for e in edges {
             self.edges.get_mut(&e).unwrap().curve = Some(id);

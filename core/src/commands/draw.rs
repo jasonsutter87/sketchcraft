@@ -160,9 +160,9 @@ impl Engine {
                 json!({"edges": r.edges, "faces": r.faces, "face": r.faces.last(), "curve": r.curve, "points": r.points})
             }
             Command::CurvePoints { edge } => serde_json::to_value(m.curve_points(edge)?)?,
-            Command::CurveEdit { edge, points, segments } => {
+            Command::CurveEdit { edge, points, corners, segments } => {
                 let most = if untrusted { crate::policy::MAX_CURVE_EDGES_UNTRUSTED } else { crate::curves::MAX_CURVE_EDGES };
-                let r = m.curve_edit(edge, &points.into_iter().map(v3).collect::<Vec<_>>(), segments, most)?;
+                let r = m.curve_edit(edge, &points.into_iter().map(v3).collect::<Vec<_>>(), corners.as_deref(), segments, most)?;
                 json!({"curve": r.curve, "edges": r.edges, "points": r.points})
             }
             Command::MakeFaces { ids, open_holes } => {

@@ -1078,7 +1078,7 @@ export default function Viewport(props: Props) {
     const s = sceneNow();
     const out = s.editing == null ? null : new THREE.Matrix4().fromArray(s.editTransform);
     const points = (r.points as Vec3[]).map((p) => (out ? (arr(V(p).applyMatrix4(out)) as Vec3) : p));
-    return { points, closed: !!r.closed, segments: r.segments as number, curve: r.curve as number, drawn: !!r.drawn };
+    return { points, closed: !!r.closed, corners: (r.corners as boolean[] | undefined) ?? points.map(() => false), segments: r.segments as number, curve: r.curve as number, drawn: !!r.drawn };
   }
   /** Show a curve's points to drag. `drawn`: only when it was drawn through points (not an arc, a circle or welded lines). */
   async function enterCurve(edge: number, drawn = false): Promise<boolean> {

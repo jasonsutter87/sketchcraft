@@ -709,7 +709,7 @@ impl Model {
                         let to = def.edges.get_mut(&id).unwrap();
                         to.soft |= e.soft;
                         to.curve = curve;
-                        to.knots = if to.a == a { e.knots } else { (e.knots & 1) << 1 | e.knots >> 1 };
+                        to.knots = if to.a == a { e.knots } else { (e.knots & 5) << 1 | (e.knots & 10) >> 1 };
                     }
                 }
             }

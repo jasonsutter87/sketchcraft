@@ -1,0 +1,110 @@
+//! Photoreal pictures are cut where the section plane cuts the view (#942).
+use serde_json::{json, Value};
+use sketchcraft::Engine;
+
+fn ok(e: &mut Engine, v: Value) -> Value {
+    let r = e.exec_json(&v.to_string());
+    assert_eq!(r["ok"], true, "{v}: {r}");
+    r
+}
+/// the middle pixel of a photoreal picture straight at the front of the box
+fn middle(e: &mut Engine, extra: Value) -> [u8; 3] {
+    let mut cmd = json!({"cmd": "photoreal", "camera": {"eye": [0, -12, 1], "target": [0, 0, 1], "fov": 30}, "width": 64, "height": 48, "samples": 24, "ground": false, "denoise": false});
+    cmd.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    let r = ok(e, cmd);
+    use base64::Engine as _;
+    let png = base64::engine::general_purpose::STANDARD.decode(r["data"].as_str().unwrap().split(',').nth(1).unwrap()).unwrap();
+    image::load_from_memory(&png).unwrap().to_rgb8().get_pixel(32, 24).0
+}
+/// (a group: as in the view, the cut of loose faces has no fill)
+fn red_box() -> Engine {
+    let mut e = Engine::new();
+    ok(&mut e, json!({"cmd": "begin_group", "name": "Box"}));
+    let f = ok(&mut e, json!({"cmd": "rect", "from": [-2, -2, 0], "to": [2, 2, 0]}))["face"].clone();
+    ok(&mut e, json!({"cmd": "pushpull", "face": f, "distance": 2}));
+    let ids: Vec<u64> = e.model.faces.keys().map(|k| *k as u64).collect();
+    ok(&mut e, json!({"cmd": "paint", "ids": ids, "color": [0.9, 0.05, 0.05]}));
+    ok(&mut e, json!({"cmd": "end_group"}));
+    e
+}
+fn red(p: [u8; 3]) -> bool {
+    p[0] as i32 > p[2] as i32 + 60
+}
+
+#[test]
+fn a_photoreal_picture_shows_the_cut_and_its_fill() {
+    let mut e = red_box();
+    assert!(red(middle(&mut e, json!({}))));
+    // cut through the middle, keeping the back: the cut surface is the dark fill, not the red paint
+    let cut = middle(&mut e, json!({"clip": [0, 0, 0, 0, 1, 0]}));
+    assert!(!red(cut) && cut[0] < 200, "{cut:?}");
+    // the other side kept: the front as it was
+    assert!(red(middle(&mut e, json!({"clip": [0, 0, 0, 0, -1, 0]}))));
+    // all of it cut away: the sky. A plane with no direction cuts nothing
+    assert!(!red(middle(&mut e, json!({"clip": [0, 5, 0, 0, 1, 0]}))));
+    assert!(red(middle(&mut e, json!({"clip": [0, 5, 0, 0, 0, 0]}))));
+}
+
+#[test]
+fn a_quick_picture_in_perspective_fills_its_cut_too() {
+    // (what a perspective view on a Layout page is drawn with)
+    let e = red_box();
+    let mid = |e: &Engine, clip, blueprint| {
+        let camera = Some(sketchcraft::render::CameraSpec { eye: [0.0, -12.0, 1.0], target: [0.0, 0.0, 1.0], fov: 30.0 });
+        sketchcraft::render::render(&e.model, &sketchcraft::render::RenderOpts { width: 64, height: 48, camera, grid: false, clip, blueprint, ..Default::default() }).get_pixel(32, 24).0
+    };
+    let cut = Some([0.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+    assert!(red(mid(&e, None, false)));
+    let dark = mid(&e, cut, false);
+    assert!(!red(dark) && dark[0] < 100, "{dark:?}");
+    // on a blueprint the fill is pale
+    assert!(mid(&e, cut, true)[0] > mid(&e, None, true)[0]);
+}
+
+#[test]
+fn a_picture_built_up_in_passes_starts_again_when_the_cut_changes() {
+    let mut e = red_box();
+    let one = json!({"progressive": true, "samples": 8});
+    assert!(red(middle(&mut e, one.clone())));
+    let mut cut = one;
+    cut["clip"] = json!([0, 0, 0, 0, 1, 0]);
+    assert!(!red(middle(&mut e, cut)));
+}
+
+#[test]
+fn a_parallel_scene_is_placed_on_a_page_in_parallel_with_its_cut() {
+    let mut e = red_box();
+    let cam = json!({"cmd": "save_view", "eye": [0, -10, 1], "target": [0, 0, 1], "fov": 40, "section": [0, 0, 0, 0, 1, 0]});
+    let sheet = ok(&mut e, json!({"cmd": "sheet_add"}))["sheet"].clone();
+    // 7.28 m tall in a 100 mm frame: 1:72.8, so 1:100
+    for (name, parallel, scale) in [("Flat", true, 100.0), ("Deep", false, 100.0), ("Set", true, 25.0)] {
+        let mut c = cam.clone();
+        c["name"] = json!(name);
+        c["style"] = json!({"parallel": parallel});
+        ok(&mut e, c);
+        let mut add = json!({"cmd": "viewport_add", "sheet": sheet, "from_view": name, "rect_mm": [10, 10, 150, 100]});
+        if name == "Set" {
+            add["scale"] = json!(25);
+        }
+        let id = ok(&mut e, add)["viewport"].as_u64().unwrap() as u32;
+        let v = serde_json::to_value(&e.model.sheet_items[&id]).unwrap();
+        assert_eq!((&v["view"]["parallel"], &v["scale"], &v["scene"]), (&json!(parallel), &json!(scale), &json!(name)));
+    }
+}
+
+#[test]
+fn a_parallel_scene_comes_back_parallel_from_a_sketchup_file() {
+    let mut e = red_box();
+    for (name, parallel) in [("Flat", true), ("Deep", false)] {
+        ok(&mut e, json!({"cmd": "save_view", "name": name, "eye": [0, -10, 1], "target": [0, 0, 1], "fov": 40, "style": {"parallel": parallel}}));
+    }
+    let dir = std::env::temp_dir().join(format!("sc-parallel-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("scenes.skp");
+    ok(&mut e, json!({"cmd": "export_skp", "path": path}));
+    let mut back = Engine::new();
+    ok(&mut back, json!({"cmd": "import_skp", "path": path}));
+    std::fs::remove_dir_all(&dir).ok();
+    let got: Vec<_> = back.model.views.iter().map(|v| (v.name.clone(), v.style.clone().unwrap()["parallel"].clone(), (v.fov * 1e6).round() / 1e6)).collect();
+    assert_eq!(got, [("Flat".to_string(), json!(true), 40.0), ("Deep".to_string(), json!(false), 40.0)]);
+}

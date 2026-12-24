@@ -9,10 +9,21 @@ What changed in each SketchCraft release, newest first. The format follows
 ### Added
 - **Night renders and lighting per scene.** Render after sunset with Real sun, or choose Night, Moonlight or Artificial
   lighting in More settings. Save a scene there to recall its camera, lighting, size and quality with the model.
+- **Sharp corners on curves.** While you edit a curve, pick a point and choose **Sharp corner**: the curve is straight
+  between two corners and bends through the other points.
+- **Perspective on or off for a Layout view.** A 3D view on a page has a **Perspective** box; off, it is parallel and to scale.
 - **Longest side.** Type one length under Size to set the longest side of what's picked; the other sides grow or shrink
   in the same proportion.
 
 ### Fixed
+- **Renders show the section cut.** Photoreal pictures, videos and Blender renders are cut where the view is, with the cut
+  surfaces of groups and components filled (a Blender video leaves them open).
+  So is a perspective view on a Layout page.
+- **Parallel views stay parallel.** Scenes from a SketchUp file keep a parallel camera, a parallel scene is placed on a
+  Layout page to scale, and a parallel view renders without perspective.
+- **A curve that closes a shape makes a face,** as lines do, whichever is drawn first. Before, a shape with more than about
+  14 edges got none.
+- **Editing a welded outline keeps its straight sides.** Lines welded to a curve stay lines when you move the curve's points.
 - **A typed part size is the size you get.** Typing a number into a placement's `lenx`, `leny` or `lenz` now gives that
   real length along its own axis, even when the placement was scaled before (a swapped table leg, say): the scale on
   that axis goes back to 1. Saved models draw as they did.
