@@ -5,6 +5,7 @@
 //! all drive exactly the same thing.
 
 pub mod anim;
+pub mod agentscope;
 pub mod anchors;
 pub mod bigfix;
 pub mod clock;

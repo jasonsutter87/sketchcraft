@@ -95,9 +95,8 @@ import { savedSettings, store } from "./skins";
 import { PROFILE_IDS, railingCommand, railingSummary, sweepCommand, sweepSummary } from "./assemblies";
 import { AssemblyOptions } from "./assemblyui";
 import { PRESET_NAME_KEY, STYLE_KEY, STYLE_PRESETS, chosenStyle, presetOf, readChosenStyle, startingStyles, styleForModel } from "./styledefaults";
-import { AiPanel } from "./aibox";
+import { aiHere, AiPanel } from "./aipanel";
 import { panelTabs, readSideTab, shownTab, SIDE_TAB_KEY, stepTab, type SideTab } from "./sidetabs";
-import { labsAi } from "./labs";
 import { useLook } from "./uselook";
 import { CommandPalette, type Command } from "./palette";
 import { useHeaderFit } from "./headerfit";
@@ -1913,14 +1912,14 @@ function ModelingApp() {
   const merged = oneSide;
   const panelW = usePanelWidths();
   const tabLabel = (t: SideTab) => (t === "outliner" ? tr("menu.outliner") : t === "library" ? tr("menu.library") : t === "pages" ? tr("app.pages") : t === "floors" ? tr("arch.floorsTab") : t === "properties" ? tr("tab.properties") : t === "ai" ? tr("tab.ai") : tr("app.views"));
-  // SketchCraft AI is in labs (labs.ts): hidden unless switched on
-  const aiOn = labsAi();
+  // it runs a program on the computer: not in a browser, not on a phone
+  const aiOn = aiHere();
   const tabs = panelTabs(wsId, phoneUi ? "side" : layout, aiOn);
   const curTab = shownTab(tab, tabs);
   // the tray takes the place of the left panel (Components, Scenes and the Outliner are in it)
   const trayLeft = trayShown(layout, tray) && !inLayout && !phoneUi;
   const showSide = phoneUi ? drawer : !trayLeft && (ws.showLeft || (merged && ws.showRight));
-  // the top-bar SketchCraft AI button: show the side panel on its AI tab
+  // the top-bar AI button: show the side panel on its AI tab
   const openAi = () => {
     // the Classic tray takes the side panel's place: put it away, or the AI tab is picked in a panel that can't show
     if (trayLeft) setTray(false);
@@ -2375,9 +2374,9 @@ function ModelingApp() {
           </button>
         ))}
       </div>
-      <div id="side-tabpanel" role="tabpanel" aria-labelledby={`side-tab-${curTab}`} className={curTab === "properties" ? "inspector-body" : "section grow"}>
+      <div id="side-tabpanel" role="tabpanel" aria-labelledby={`side-tab-${curTab}`} className={curTab === "properties" ? "inspector-body" : curTab === "ai" ? "section grow ai-tab" : "section grow"}>
         {curTab === "properties" && inspector}
-        {curTab === "ai" && <AiPanel scene={scene} run={run} refresh={refresh} say={say} importFile={importFile} />}
+        {curTab === "ai" && <AiPanel scene={scene} sel={sel} refresh={refresh} />}
         {curTab === "pages" && <PagesPanel L={L} />}
         {curTab === "outliner" && outlinerEl}
         {scene && curTab === "library" && (
@@ -2561,8 +2560,8 @@ function ModelingApp() {
               {tr("learn.title")}{lessonsDone().length === 0 && <i className="learn-dot" aria-label={tr("app.new")} />}
             </button>
             {aiOn && (
-              <button className="btn small ghost ai-btn" data-testid="ai-btn" title={tr("app.aiTip")} onClick={openAi}>
-                <span className="ai-long">SketchCraft </span>AI
+              <button className="btn small ghost ai-btn" data-testid="ai-btn" title={tr("ai.tip")} onClick={openAi}>
+                {tr("tab.ai")}
               </button>
             )}
             <button className="btn small ghost skin-btn" title={tr("app.themesTip")} onClick={() => setShowSkins(true)}>
@@ -2683,7 +2682,7 @@ function ModelingApp() {
                 ))}
               </select>
               {aiOn && (
-                <button className="su-icon" data-testid="ai-btn" onClick={openAi} title={tr("app.aiTip2")} aria-label="SketchCraft AI">
+                <button className="su-icon" data-testid="ai-btn" onClick={openAi} title={tr("ai.tip")} aria-label={tr("tab.ai")}>
                   {RAIL_ICONS.ai()}
                 </button>
               )}
