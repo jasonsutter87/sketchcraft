@@ -1474,7 +1474,7 @@ export default function Viewport(props: Props) {
       }
       pg.setAttribute("position", new THREE.Float32BufferAttribute(op, 3));
       pg.setAttribute("normal", new THREE.BufferAttribute(averagedNormals(s.positions), 3));
-      const outline = new THREE.Mesh(pg, profileMaterial(bg.line, 2.2, clip));
+      const outline = new THREE.Mesh(pg, profileMaterial(bg.line, 2.2, clip, baseOffset));
       outline.raycast = () => {}; // not pickable
       skipAO(outline); // an outline is not a surface: in the AO pass it would speckle every profile
       T.model.add(outline);

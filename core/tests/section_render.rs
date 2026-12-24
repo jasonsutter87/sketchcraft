@@ -108,3 +108,96 @@ fn a_parallel_scene_comes_back_parallel_from_a_sketchup_file() {
     let got: Vec<_> = back.model.views.iter().map(|v| (v.name.clone(), v.style.clone().unwrap()["parallel"].clone(), (v.fov * 1e6).round() / 1e6)).collect();
     assert_eq!(got, [("Flat".to_string(), json!(true), 40.0), ("Deep".to_string(), json!(false), 40.0)]);
 }
+
+/// the area of the cut's dark fill, as the 3D view gets it
+fn filled(e: &mut Engine) -> f64 {
+    let r = ok(e, json!({"cmd": "section", "origin": [0, 0, 0], "normal": [0, 1, 0]}));
+    let f: Vec<f64> = r["fill"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+    f.chunks_exact(9).map(|t| ((t[3] - t[0]) * (t[8] - t[2]) - (t[6] - t[0]) * (t[5] - t[2])).abs() / 2.0).sum()
+}
+fn bar(e: &mut Engine, x: [f64; 2], z: [f64; 2]) {
+    let f = ok(e, json!({"cmd": "rect", "from": [x[0], -1, z[0]], "to": [x[1], 1, z[0]]}))["face"].clone();
+    ok(e, json!({"cmd": "pushpull", "face": f, "distance": z[1] - z[0]}));
+}
+
+#[test]
+fn a_beam_that_crosses_a_post_is_filled_and_is_no_hole_in_it() {
+    // one part, two boxes that go through each other, as a frame from a SketchUp file has them (#942)
+    use sketchcraft::components::WFace;
+    use glam::DVec3;
+    let mut faces: Vec<WFace> = vec![];
+    let mut e = Engine::new();
+    ok(&mut e, json!({"cmd": "begin_group", "name": "Post"}));
+    bar(&mut e, [0.0, 0.2], [0.0, 2.4]);
+    ok(&mut e, json!({"cmd": "end_group"}));
+    ok(&mut e, json!({"cmd": "begin_group", "name": "Beam"}));
+    bar(&mut e, [0.05, 9.0], [2.0, 2.3]);
+    ok(&mut e, json!({"cmd": "end_group"}));
+    let all = e.model.world_faces();
+    let owner = all[0].cut;
+    faces.extend(all.into_iter().map(|mut f| {
+        f.cut = owner;
+        f
+    }));
+    let cut = e.model.section_of(&faces, DVec3::ZERO, DVec3::Y, &e.model.drafting).unwrap();
+    assert_eq!(cut.regions.len(), 2);
+    assert!(cut.regions.iter().all(|r| r.holes.is_empty()));
+    let caps = sketchcraft::cutaway::caps(&e.model, &faces, (DVec3::ZERO, DVec3::Y));
+    let area: f64 = caps.iter().flat_map(|c| &c.tris).map(|t| (t[1] - t[0]).cross(t[2] - t[0]).length() / 2.0).sum();
+    assert!((area - (0.2 * 2.4 + 8.95 * 0.3)).abs() < 1e-6, "{area}");
+}
+
+#[test]
+fn a_hole_in_a_cut_stays_open() {
+    let mut e = Engine::new();
+    ok(&mut e, json!({"cmd": "begin_group", "name": "Tube"}));
+    bar(&mut e, [0.0, 2.0], [0.0, 2.0]);
+    bar(&mut e, [0.5, 1.5], [0.5, 1.5]);
+    ok(&mut e, json!({"cmd": "end_group"}));
+    let a = filled(&mut e);
+    assert!((a - 3.0).abs() < 1e-6, "{a}");
+}
+
+#[test]
+fn a_cut_outline_that_touches_or_crosses_itself_is_filled_inside_only() {
+    use glam::DVec3;
+    let p = |x: f64, z: f64| DVec3::new(x, 0.0, z);
+    let fill = |r: &[DVec3], holes: &[Vec<DVec3>]| {
+        let both = [DVec3::Y, -DVec3::Y].map(|n| {
+            let t = sketchcraft::geom::fill(r, holes, n);
+            assert!(t.iter().all(|t| (t[1] - t[0]).cross(t[2] - t[0]).dot(n) > 0.0));
+            t.iter().map(|t| (t[1] - t[0]).cross(t[2] - t[0]).length() / 2.0).sum::<f64>()
+        });
+        assert!((both[0] - both[1]).abs() < 1e-9, "{both:?}");
+        both[0]
+    };
+    // a stair stringer from the file in #942: the triangulator filled 0.62 m² of it
+    let stair = [
+        (15.635630, 10.197338), (15.610230, 10.197338), (15.610230, 9.679813), (15.610230, 9.590913), (15.635630, 9.590913), (17.404740, 7.821803),
+        (17.386780, 7.803842), (17.368819, 7.821803), (15.680531, 9.510091), (15.617670, 9.572953), (15.635630, 9.590913),
+    ]
+    .map(|(x, z)| p(x, z));
+    let a = fill(&stair, &[]);
+    assert!(a > 0.05 && a < 0.1, "{a}");
+    // a bow tie: its two wings
+    let a = fill(&[p(0.0, 0.0), p(2.0, 2.0), p(2.0, 0.0), p(0.0, 2.0)], &[]);
+    assert!((a - 2.0).abs() < 1e-9, "{a}");
+    // an ordinary outline with a hole is as it was
+    let sq = |a: f64, b: f64| vec![p(a, a), p(b, a), p(b, b), p(a, b)];
+    assert!((fill(&sq(0.0, 3.0), &[sq(1.0, 2.0)]) - 8.0).abs() < 1e-9);
+    // nothing to fill, or a broken point: no panic
+    assert_eq!(sketchcraft::geom::fill(&[p(0.0, 0.0), p(1.0, 0.0), p(2.0, 0.0), p(1.0, 0.0)], &[], DVec3::Y).len(), 0);
+    sketchcraft::geom::fill(&[p(0.0, 0.0), p(f64::NAN, 0.0), p(2.0, 1.0), p(1.0, 0.0)], &[], DVec3::Y);
+}
+
+#[test]
+fn a_face_lying_in_the_cut_does_not_show_through_its_fill() {
+    // a red board whose face lies in the plane, across the cut of a red box
+    let mut e = red_box();
+    ok(&mut e, json!({"cmd": "begin_group", "name": "Board"}));
+    let f = ok(&mut e, json!({"cmd": "polygon", "points": [[-1, 0, 0.2], [1, 0, 0.2], [1, 0, 1.8], [-1, 0, 1.8]]}))["face"].clone();
+    ok(&mut e, json!({"cmd": "paint", "ids": [f], "color": [0.9, 0.05, 0.05]}));
+    ok(&mut e, json!({"cmd": "end_group"}));
+    let p = middle(&mut e, json!({"clip": [0, 0, 0, 0, 1, 0]}));
+    assert!(!red(p), "{p:?}");
+}

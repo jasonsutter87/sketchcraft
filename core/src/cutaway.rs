@@ -13,6 +13,9 @@ const POCHE: [f32; 3] = [0x3a as f32 / 255.0, 0x3d as f32 / 255.0, 0x4a as f32 /
 /// Under a hatch: paper. (The hatch's lines are the drawing's; a photoreal picture has none.)
 const PAPER: [f32; 3] = [0.97, 0.97, 0.96];
 
+/// How far (m) the fill stands out from the cut, as in the 3D view: a face lying in the plane doesn't show through it.
+const LIFT: f64 = 0.002;
+
 /// Triangles of one colour.
 pub struct Cap {
     pub color: [f32; 3],
@@ -40,7 +43,7 @@ pub fn caps(m: &Model, faces: &[WFace], (o, d): (DVec3, DVec3)) -> Vec<Cap> {
             _ => POCHE,
         };
         // seen from the side that was cut away
-        let tris = crate::geom::triangulate(&r.outer, &r.holes, -d);
+        let tris: Vec<[DVec3; 3]> = crate::geom::fill(&r.outer, &r.holes, -d).into_iter().map(|t| t.map(|p| p - d * LIFT)).collect();
         match out.iter_mut().find(|c| c.color == color) {
             Some(c) => c.tris.extend(tris),
             None => out.push(Cap { color, tris }),
