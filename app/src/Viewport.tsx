@@ -3537,6 +3537,34 @@ export default function Viewport(props: Props) {
     setCamera,
     setSun,
     captureFrame,
+    pictureOf: (sel, w, h) => {
+      const T = t.current;
+      if (!T || !live.current.scene) return null;
+      const owners = sel && ownersOf(sel);
+      const b = modelBox(owners?.size ? owners : undefined);
+      const c = b.getCenter(new THREE.Vector3());
+      // the narrow side of the picture has to hold it too
+      const fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(T.persp.fov) / 2) * Math.min(1, w / h)));
+      const dist = fitDistance(fitRadius(b.getSize(new THREE.Vector3())), fov) * 0.82;
+      const dir = T.camera.position.clone().sub(T.controls.target).normalize();
+      const was = { camera: T.camera, object: T.controls.object, at: T.persp.position.clone(), turn: T.persp.quaternion.clone(), target: T.controls.target.clone() };
+      try {
+        T.camera = T.persp;
+        T.controls.object = T.persp;
+        T.controls.target.copy(c);
+        T.persp.position.copy(c).addScaledVector(dir, dist);
+        T.persp.lookAt(c);
+        syncPerspectiveNear(dist);
+        return captureFrame(w, h);
+      } finally {
+        T.camera = was.camera;
+        T.controls.object = was.object;
+        T.controls.target.copy(was.target);
+        T.persp.position.copy(was.at);
+        T.persp.quaternion.copy(was.turn);
+        syncPerspectiveNear(was.at.distanceTo(was.target));
+      }
+    },
     liveStats: () => {
       const L = liveRef.current;
       const ls = live.current.styles;
