@@ -452,9 +452,11 @@ function detailOf(o) {
     lobes: [0, 1, 3][i],
     // how many clumps of leaves per metre of crown radius, roughly
     clumps: [10, 22, 60][i],
-    orders: [2, 3, 3][i],
-    limbs: [6, 8, 12][i],
-    subs: [2, 2, 3][i],
+    orders: [2, 3, 4][i],
+    limbs: [6, 9, 13][i],
+    subs: [2, 3, 3][i],
+    // leaf cards: how many, for a crown of any size
+    cards: [0, 1300, 4500][i],
     rings: [10, 16, 28][i],
     bump: [0.18, 0.2, 0.22][i],
   };
@@ -658,6 +660,59 @@ function foliage(tips, P, D, o, cols, rnd, spec) {
   return { parts, centres };
 }
 
+
+// ---- leaf cards (Medium and Detailed) --------------------------------------------------------------------------------
+
+/**
+ * A crown made of many small flat leaf cards (two triangles each, painted both sides) set along the outer twigs, so there are
+ * gaps between them to see branches and sky through. Three greens by how lit a card is. Answers { parts, centres }.
+ */
+function cardFoliage(g, P, D, o, cols, rnd, spec) {
+  const mk = (name, c, back) => newPart(name, material(name, c, 0.85), { twoSided: true, backMaterial: material(name + " underside", mix(c, back, 0.3), 0.85) });
+  const parts = [mk("Leaves (light)", cols[0], [0.85, 0.95, 0.55]), mk("Leaves", cols[1], [0.7, 0.85, 0.45]), mk("Leaves (shade)", cols[2], [0.5, 0.65, 0.35])];
+  const h = P.H - P.zBase;
+  const anchors = [];
+  const maxOrder = Math.max(...g.branches.map((b) => b.order));
+  for (const b of g.branches) {
+    if (b.trunk || b.order < Math.max(1, maxOrder - (spec.deep ?? 1))) continue;
+    const n = b.pts.length;
+    for (let i = Math.floor(n * spec.from); i < n; i++) {
+      const w = spec.weightTip ? 1 + 3 * (i / (n - 1)) : 1;
+      for (let k = 0; k < Math.round(w); k++) anchors.push(b.pts[i]);
+    }
+  }
+  const centres = [];
+  if (!anchors.length) return { parts, centres };
+  const size = spec.size;
+  for (let j = 0; j < spec.cards; j++) {
+    const a = anchors[Math.floor(rnd() * anchors.length)];
+    const r = size * spec.spread;
+    let c = [a[0] + (rnd() - 0.5) * 2 * r, a[1] + (rnd() - 0.5) * 2 * r, a[2] + (rnd() - 0.5) * 2 * r * 0.8];
+    if (rnd() < (spec.fill ?? 0)) {
+      // a card in the crown's outer shell, so the outline is round whatever the branches did
+      const z = lerp(P.zBase + h * 0.1, P.H - size * 0.4, Math.pow(rnd(), 0.85));
+      const w = P.R * P.profile(clamp((z - P.zBase) / h, 0, 1)) * between(rnd, 0.55, 0.98);
+      const an = rnd() * 6.28;
+      c = [P.cx + Math.cos(an) * w, P.cy + Math.sin(an) * w, z];
+    }
+    if (c[2] < 0.05 || c[2] > P.H * 1.02) continue;
+    const hz = clamp((c[2] - P.zBase) / h, 0, 1);
+    const out = clamp(Math.hypot(c[0] - P.cx, c[1] - P.cy) / Math.max(P.R, 0.1), 0, 1);
+    const lit = hz * 0.55 + out * 0.3 + (rnd() - 0.5) * 0.5;
+    const part = parts[lit > 0.55 ? 0 : lit > 0.3 ? 1 : 2];
+    const nrm = norm([rnd() - 0.5, rnd() - 0.5, rnd() - 0.5 + (spec.up ?? 0.45)]);
+    let t1 = cross(nrm, [rnd() - 0.5, rnd() - 0.5, rnd() - 0.5]);
+    if (len(t1) < 1e-4) t1 = [1, 0, 0];
+    t1 = norm(t1);
+    const t2 = cross(nrm, t1);
+    const L = size * between(rnd, 0.7, 1.25), W = L * spec.wide;
+    const p = [add(c, mul(t1, L)), add(c, mul(t2, W * 0.5)), add(c, mul(t1, -L * 0.45)), add(c, mul(t2, -W * 0.5))].map(round6);
+    part.faces.push([p[0], p[1], p[2]], [p[0], p[2], p[3]]);
+    if (j % 6 === 0) centres.push([c, size]);
+  }
+  return { parts, centres };
+}
+
 /** Little flowers (octahedra) scattered on the outside of the leaf clumps. */
 function flowersOn(centres, o, rnd, D, count) {
   const hexc = FLOWER[o.flowers];
@@ -785,7 +840,15 @@ function deciduous(o, H, S, D, rnd, type) {
     parts.push(marks);
   }
   let centres = [];
-  if (!win) {
+  if (!win && D.i > 0) {
+    const willow = type === "willow";
+    const cards = Math.round(D.cards * (willow ? 0.3 : type === "birch" ? 0.65 : type === "pine" ? 0.8 : 1));
+    // a leaf is about a fiftieth of the tree's height; a card stands for a few of them
+    const f = cardFoliage(g, P, D, o, cols, rnd, { cards, size: H * (willow ? 0.022 : type === "birch" ? 0.03 : 0.036) * (D.i === 1 ? 1.5 : 1), spread: 1.6, from: willow ? 0.5 : 0.3, wide: willow ? 0.28 : 0.75, weightTip: true, deep: 1, up: willow ? -0.2 : 0.45, fill: willow ? 0.25 : 0.4 });
+    parts.push(...f.parts);
+    centres = f.centres;
+    if (willow) willowStrands(parts, g, P, D, o, cols, rnd);
+  } else if (!win) {
     const n = Math.round(type === "willow" ? [14, 24, 36][D.i] : type === "birch" ? [12, 22, 30][D.i] : [13, 24, 32][D.i]);
     const f = foliage(g.tips, P, D, o, cols, rnd, {
       n,
@@ -804,31 +867,38 @@ function deciduous(o, H, S, D, rnd, type) {
   return { parts };
 }
 
-/** Willow: long curtains of leafy strands hanging from all along the branches. */
+/** Willow: curtains of fine leafy strands hanging from the arching branches, thinning to a point. */
 function willowStrands(parts, g, P, D, o, cols, rnd) {
-  const part = newPart("Hanging strands", material("Willow strands", mix(cols[0], cols[1], 0.35), 0.85), { twoSided: true, backMaterial: material("Willow strands underside", mix(cols[0], [0.9, 0.95, 0.6], 0.35), 0.85) });
-  const count = [80, 190, 380][D.i];
-  const segs = [3, 5, 7][D.i];
-  // where a strand can hang from: along the outer branches, nearer the ends the better
+  const part = newPart("Hanging strands", material("Willow strands", mix(cols[0], cols[1], 0.5), 0.85), { twoSided: true, backMaterial: material("Willow strands underside", mix(cols[0], [0.9, 0.95, 0.6], 0.4), 0.85) });
+  const count = [60, 160, 420][D.i];
+  const segs = [3, 6, 9][D.i];
+  // where a strand can hang from: along the outer, arching parts of the branches
   const spots = [];
   for (const b of g.branches) {
     if (b.trunk || b.order < 1) continue;
-    for (let i = 1; i < b.pts.length; i++) if (b.pts[i][2] > P.H * 0.3) spots.push(b.pts[i]);
+    const n = b.pts.length;
+    for (let i = Math.floor(n * 0.35); i < n; i++) if (b.pts[i][2] > P.H * 0.3) spots.push(b.pts[i]);
   }
   if (!spots.length) return;
   for (let j = 0; j < count; j++) {
     const top = spots[Math.floor(rnd() * spots.length)];
-    const drop = clamp(top[2] - P.H * between(rnd, 0.06, 0.3), 0.3, P.H * 0.8);
+    const floorZ = P.H * between(rnd, 0.04, 0.2);
+    const drop = Math.max(0.3, (top[2] - floorZ) * between(rnd, 0.6, 1));
     const sa = rnd() * 6.28;
-    const sway = between(rnd, 0.02, 0.07) * drop;
+    const out = norm([top[0] - P.cx, top[1] - P.cy, 0.0001]);
+    const sway = between(rnd, 0.02, 0.09) * drop;
     const pts = [];
     for (let i = 0; i <= segs; i++) {
       const s = i / segs;
-      pts.push(round6([top[0] + Math.cos(sa) * sway * s * s + (rnd() - 0.5) * 0.02, top[1] + Math.sin(sa) * sway * s * s + (rnd() - 0.5) * 0.02, top[2] - drop * s]));
+      // leaves off the branch first go out a little, then straight down, with a gentle wave
+      pts.push(round6([top[0] + out[0] * 0.12 * Math.sin(s * 2.4) * P.R * 0.2 + Math.cos(sa) * sway * Math.sin(s * 5 + j) * s, top[1] + out[1] * 0.12 * Math.sin(s * 2.4) * P.R * 0.2 + Math.sin(sa) * sway * Math.sin(s * 5 + j) * s, top[2] - drop * s]));
     }
-    const wmax = (0.08 + P.H * 0.008) * between(rnd, 0.8, 1.4);
-    const w = pts.map((_, i) => (i === segs ? 0 : wmax * (1 - 0.55 * (i / segs)) * (i === 0 ? 0.4 : 1)));
-    ribbon(part, pts, w, [Math.cos(sa + 1.57 + rnd()), Math.sin(sa + 1.57 + rnd()), 0]);
+    const wmax = (0.03 + P.H * 0.0042) * between(rnd, 0.75, 1.25);
+    const w = pts.map((_, i) => {
+      const s = i / segs;
+      return i === segs ? 0 : wmax * Math.pow(1 - s * 0.9, 0.8) * (i === 0 ? 0.35 : i % 2 ? 1 : 0.5);
+    });
+    ribbon(part, pts, w, [Math.cos(sa + 1.57), Math.sin(sa + 1.57), 0]);
   }
   parts.push(part);
 }

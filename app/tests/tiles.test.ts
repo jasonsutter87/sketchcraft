@@ -35,9 +35,31 @@ describe("Tile and paving patterns: the working-out", () => {
         const area = p.tiles.reduce((n: number, t: any) => n + shoelace(t.ring), 0);
         // (a sliver under 0.2% of a tile is not worth cutting, so a hair can be missing)
         expect(Math.abs(area - regionArea(shape)) / regionArea(shape), `${pattern} on ${name}`).toBeLessThan(0.0015);
+        // nothing pokes out of the outline: the corners of a tile never leave the face's box (all the shapes but the dented one fill their box on the left and bottom edges)
+        const fr = lib.faceFrame(face(shape));
+        const box = [Math.min(...fr.outer.map((q: number[]) => q[0])), Math.max(...fr.outer.map((q: number[]) => q[0])), Math.min(...fr.outer.map((q: number[]) => q[1])), Math.max(...fr.outer.map((q: number[]) => q[1]))];
+        for (const t of p.tiles) for (const q of t.ring) {
+          expect(q[0], `${pattern} on ${name}`).toBeGreaterThan(box[0] - 1e-6);
+          expect(q[0], `${pattern} on ${name}`).toBeLessThan(box[1] + 1e-6);
+          expect(q[1], `${pattern} on ${name}`).toBeGreaterThan(box[2] - 1e-6);
+          expect(q[1], `${pattern} on ${name}`).toBeLessThan(box[3] + 1e-6);
+        }
         // no tile corner sits inside a hole
         for (const t of p.tiles) for (const q of t.ring) for (const h of lib.faceFrame(face(shape)).inner) expect(insidePoly(q, h, 1e-6), `${pattern} on ${name}`).toBe(false);
       }
+    }
+  });
+
+  it("cuts the tiles whose corners sit exactly on the outline, as a hexagon centred on the edge does", () => {
+    // hexagons 0.3 across start with a column of centres on the left edge, each touching it at two corners
+    const sq = { outer: [[0, 0, 0], [3.2, 0, 0], [3.2, 3.2, 0], [0, 3.2, 0]], inner: [] };
+    for (const start of ["Lower left corner", "Centre", "Upper right corner"]) {
+      const p = lib.planFace(face(sq), { ...base, pattern: "Hexagon", length: 0.3, joint: 0.008, start });
+      const xs = p.tiles.flatMap((t: any) => t.ring.map((q: number[]) => q[0]));
+      expect(Math.min(...xs), start).toBeGreaterThan(-1e-9);
+      expect(Math.max(...xs), start).toBeLessThan(3.2 + 1e-9);
+      const a = p.tiles.reduce((n: number, t: any) => n + shoelace(t.ring), 0);
+      expect(a / 10.24, start).toBeGreaterThan(0.85);
     }
   });
 

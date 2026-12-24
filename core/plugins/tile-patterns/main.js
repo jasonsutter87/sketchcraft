@@ -58,7 +58,7 @@ sketchcraft.command("tile-pattern", async (ctx) => {
     pattern: "Grid",
     length: 0,
     width: 0,
-    joint: 0.005,
+    joint: 0.008,
     thickness: 0.012,
     rotation: 0,
     start: STARTS[0],
@@ -166,7 +166,7 @@ sketchcraft.command("tile-sample", async (ctx) => {
   const hole = await ctx.run({ cmd: "polygon", points: ring(1.6, 3.4, 0.6, 24) });
   if (hole.ok) await ctx.run({ cmd: "delete", ids: [hole.face] });
   const faces = await readFaces(ctx, [patio.face]);
-  const o = { pattern: "Herringbone", length: 0, width: 0, joint: 0.005, thickness: 0.02, rotation: 0, start: STARTS[0], shiftX: 0, shiftY: 0, offset: "Half", angle: 45, palette: "Terracotta", colours: 3, mix: "Random", c1: "", c2: "", c3: "", jointColour: "", paintFace: true, direction: DIRECTIONS[0], seed: 4 };
+  const o = { pattern: "Herringbone", length: 0, width: 0, joint: 0.008, thickness: 0.02, rotation: 0, start: STARTS[0], shiftX: 0, shiftY: 0, offset: "Half", angle: 45, palette: "Terracotta", colours: 3, mix: "Random", c1: "", c2: "", c3: "", jointColour: "", paintFace: true, direction: DIRECTIONS[0], seed: 4 };
   const plan = planFaces(faces, o);
   if (plan.error) return ctx.toast(plan.error);
   const made = await buildPlan(ctx, plan, o);
@@ -828,6 +828,8 @@ function planFace(f, o) {
       }
       if (crosses) break;
     }
+    // a tile whose corner is outside also crosses the outline (an edge passing exactly through two corners only touches it)
+    if (!crosses && !full.every((q) => inRegion(q, rings) || onOutline(q, rings))) crosses = true;
     const a0 = area2(full);
     const colour = colourOf(t);
     if (!crosses) {
@@ -864,6 +866,18 @@ function planFace(f, o) {
   if (!out.length) return { error: "No tiles fit on that face with these settings. Try smaller tiles or a smaller joint." };
   if (whole + cut > MAX_TILES) return { error: `That is ${(whole + cut).toLocaleString("en-US")} tiles; the most is ${MAX_TILES.toLocaleString("en-US")}. Use bigger tiles, or tile a smaller face.` };
   return { tiles: out, frame: fr, whole, cut, pieces, usedArea, allArea, lost, perColour, note };
+}
+
+/** Is the point on an edge of one of the outlines (to a hair)? */
+function onOutline(p, rings) {
+  for (const ring of rings)
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+      if (Math.hypot(a[0] + dx * t - p[0], a[1] + dy * t - p[1]) < 1e-7) return true;
+    }
+  return false;
 }
 
 const fmtMm = (m) => `${parseFloat((m * 1000).toFixed(1))} mm`;

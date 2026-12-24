@@ -66,8 +66,40 @@ describe("Trees and plants: the working-out", () => {
     expect(hedge.height).toBeLessThan(2.05);
   });
 
+  it("makes Medium and Detailed crowns of many small leaf cards you can see through, and a willow of thin hanging strands", () => {
+    for (const kind of ["Broadleaf tree", "Birch", "Willow"]) {
+      for (const detail of ["Medium", "Detailed"]) {
+        const plant = grow({ kind, detail, height: 8, spread: 6 });
+        const leaves = plant.parts.filter((p: any) => /^Leaves/.test(p.name));
+        const cards = leaves.reduce((n: number, p: any) => n + p.faces.length / 2, 0);
+        expect(leaves.every((p: any) => p.twoSided), `${kind} ${detail}`).toBe(true);
+        expect(cards, `${kind} ${detail}`).toBeGreaterThan(detail === "Medium" ? 200 : 1000);
+        // a card is small: nothing like a solid clump (under a metre across on an 8 m tree)
+        for (const p of leaves) for (const f of p.faces) {
+          const xs = f.map((q: number[]) => q[0]), ys = f.map((q: number[]) => q[1]), zs = f.map((q: number[]) => q[2]);
+          expect(Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), Math.max(...zs) - Math.min(...zs))).toBeLessThan(1.0);
+        }
+        // the branches reach well into the crown
+        const bark = plant.parts.find((p: any) => p.name === "Trunk and branches");
+        const near = bark.faces.flat().filter((q: number[]) => q[2] > 4 && Math.hypot(q[0], q[1]) > 1).length;
+        expect(near, `${kind} ${detail}`).toBeGreaterThan(40);
+      }
+    }
+    const willow = grow({ kind: "Willow", detail: "Medium", height: 8, spread: 8 });
+    const strands = willow.parts.find((p: any) => p.name === "Hanging strands");
+    expect(strands.twoSided).toBe(true);
+    // strands hang a long way and are narrow, and they start up in the crown
+    const zs = strands.faces.flat().map((q: number[]) => q[2]);
+    expect(Math.max(...zs)).toBeGreaterThan(4);
+    expect(Math.min(...zs)).toBeLessThan(1.5);
+    for (const f of strands.faces.slice(0, 200)) {
+      const xs = f.map((q: number[]) => q[0]), ys = f.map((q: number[]) => q[1]);
+      expect(Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys))).toBeLessThan(0.5);
+    }
+  });
+
   it("is finer at a higher detail, with the triangle count kept sensible", () => {
-    const limits: Record<string, number[]> = { "Broadleaf tree": [1500, 7500, 20000], Conifer: [300, 7000, 20000], Palm: [1500, 4000, 8000], Birch: [2000, 8000, 22000], Willow: [2500, 9000, 22000], Shrub: [1600, 7000, 18000], Hedge: [400, 6000, 12000], "Grass clump": [200, 1500, 4000], "Potted plant": [1800, 5000, 12000] };
+    const limits: Record<string, number[]> = { "Broadleaf tree": [1500, 6500, 25000], Conifer: [300, 7000, 20000], Palm: [1500, 4000, 8000], Birch: [2000, 6500, 25000], Willow: [2500, 6500, 25000], Shrub: [1600, 7000, 18000], Hedge: [400, 6000, 12000], "Grass clump": [200, 1500, 4000], "Potted plant": [1800, 5000, 12000] };
     for (const kind of KINDS) {
       const n = DETAILS.map((detail) => grow({ kind, detail }).triangles);
       expect(n[0], kind).toBeLessThan(n[1]);
@@ -226,5 +258,5 @@ describe.skipIf(!bin)("Trees and plants in the engine", () => {
     await p.commands["plants-sample"](p.ctx());
     expect(p.toasts.at(-1)).toMatch(/^9 plants, [\d,]+ triangles/);
     expect(await instances()).toHaveLength(9);
-  });
+  }, 120000);
 });
