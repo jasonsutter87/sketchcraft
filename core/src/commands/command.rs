@@ -106,10 +106,13 @@ pub enum Command {
     CurvePoints { edge: Id },
     /// Draw the curve `edge` belongs to through these points instead (all of them, in order): move, add or leave out some
     /// of what `curve_points` gave. What is joined to the curve follows, and the faces it bounds stay. `segments`: edges
-    /// from one point to the next (as it was).
+    /// from one point to the next (as it was). `corners`: true for each point that is a sharp corner; the curve is
+    /// straight from one corner to the next (left out: the corners it had).
     CurveEdit {
         edge: Id,
         points: Vec<[f64; 3]>,
+        #[serde(default)]
+        corners: Option<Vec<bool>>,
         #[serde(default)]
         segments: Option<usize>,
     },
@@ -491,7 +494,10 @@ pub enum Command {
     ComponentFaceMe { id: Id, on: bool },
     /// Open a group, or a component's definition through one of its placements; `close` to finish.
     Edit { id: Id },
-    Close,
+    Close {
+        #[serde(default)]
+        all: bool,
+    },
     /// Turn a component placement back into plain geometry.
     Explode { id: Id },
     /// List the component library.
@@ -2272,8 +2278,28 @@ pub enum Command {
     ExplodeCurve { edges: Vec<Id> },
     /// Bend, taper or twist a selection along an axis (see `deform`).
     Deform(crate::deform::Spec),
-    /// Give one placement of a shared component its own definition.
-    MakeUnique { id: Id },
+    /// Give placements of shared components their own definitions.
+    MakeUnique {
+        #[serde(default)]
+        id: Option<Id>,
+        #[serde(default)]
+        ids: Vec<Id>,
+    },
+    ReplaceComponent {
+        ids: Vec<Id>,
+        #[serde(default)]
+        component: Option<Id>,
+        #[serde(default)]
+        asset: Option<String>,
+        #[serde(default)]
+        align: crate::replace::Align,
+    },
+    ReplaceComponentFile {
+        ids: Vec<Id>,
+        path: String,
+        #[serde(default)]
+        align: crate::replace::Align,
+    },
     /// Flip a surface's faces to face the same way as `face`.
     OrientFaces { face: Id },
     /// 3D text from outlines (the app traces the font): `rings` in meters in the

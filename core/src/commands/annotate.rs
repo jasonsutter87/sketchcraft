@@ -162,6 +162,17 @@ impl Engine {
             Command::ShowView { name } => {
                 let v = m.views.iter().find(|v| v.name == name).cloned().ok_or_else(|| anyhow::anyhow!("no view {name}"))?;
                 m.apply_view(&v);
+                // Scenes share one image. Never apply an old scene's dials to a replacement HDRI.
+                if let (Some(h), Some(saved)) = (&mut m.hdri, v.style.as_ref().and_then(|s| s.pointer("/render/hdri"))) {
+                    if saved["id"].as_str() == Some(crate::scene::hdri_id(&h.data).as_str()) {
+                        if let Some(angle) = saved["rotation"].as_f64() {
+                            h.rotation = angle.rem_euclid(360.0) as f32;
+                        }
+                        if let Some(strength) = saved["strength"].as_f64() {
+                            h.strength = (strength as f32).clamp(0.0, crate::hdri::MAX_STRENGTH);
+                        }
+                    }
+                }
                 serde_json::to_value(&v)?
             }
             Command::SceneState { sun_date, sun_time, active_tag, set_tag } => {

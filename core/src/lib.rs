@@ -5,6 +5,7 @@
 //! all drive exactly the same thing.
 
 pub mod anim;
+pub mod agentscope;
 pub mod anchors;
 pub mod bigfix;
 pub mod clock;
@@ -19,6 +20,7 @@ pub mod assets;
 pub mod builders;
 pub mod assemblies;
 pub mod recipe;
+pub mod replace;
 pub mod loft;
 pub mod doorwin;
 pub mod callouts;
@@ -36,6 +38,7 @@ pub mod scad;
 pub mod drafting;
 pub mod draft;
 pub mod dynamic;
+pub mod editing;
 pub mod dwg;
 pub mod dxf;
 pub mod edges;
@@ -101,6 +104,7 @@ pub mod scanfit;
 pub mod scene;
 pub mod parts_layout;
 pub mod cnc;
+pub mod cutaway;
 pub mod cutplan;
 pub mod joinery;
 pub mod plugins;

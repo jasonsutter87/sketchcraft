@@ -1030,7 +1030,7 @@ fn add_scenes(m: &mut Model, file: &SkpFile, placements: &HashMap<u32, Id>, cuts
         let named = sc.cuts.as_deref().unwrap_or_default();
         let section = named.iter().find_map(|id| cuts.get(id).copied());
         cutting_parts += named.iter().any(|id| !cuts.contains_key(id)) as usize;
-        m.views.push(crate::model::View { name, eye: (at + c.eye * INCH).to_array(), target: (at + c.target * INCH).to_array(), fov: c.fov, photo: None, style: None, tags, hidden, section, only: None, axes: None, sun: None, active_tag: None });
+        m.views.push(crate::model::View { name, eye: (at + c.eye * INCH).to_array(), target: (at + c.target * INCH).to_array(), fov: c.fov, photo: None, style: Some(serde_json::json!({"parallel": !c.perspective})), tags, hidden, section, only: None, axes: None, sun: None, active_tag: None });
         n += 1;
     }
     (n, untagged, partly_hidden, cutting_parts)
@@ -2838,6 +2838,7 @@ fn fill(m: &mut Model, e: &Entities, file: &SkpFile, inherit: Option<u32>) -> us
     }
     let group = m.active_group;
     let mut mesh = crate::mesh::Mesh::new(m, group);
+    let mut unplaced = 0usize;
     for f in &e.faces {
         let outer: Vec<DVec3> = f.outer.iter().map(|p| *p * INCH).collect();
         let holes: Vec<Vec<DVec3>> = f.holes.iter().map(|h| h.iter().map(|p| *p * INCH).collect()).collect();
@@ -2849,13 +2850,23 @@ fn fill(m: &mut Model, e: &Entities, file: &SkpFile, inherit: Option<u32>) -> us
         match mat.and_then(|k| file.textures.get(&k)).map(|t| (t.tile, t.tile * t.aspect)) {
             Some(tile) => {
                 let map = texture_map(f.normal, if own { f.map } else { None }, tile);
-                mesh.face_with(&outer, &holes, key, Some(&map), f.hidden);
+                // one odd size or mapping (a picture tile a few microns wide) would put an absurd number in the model
+                // and refuse the whole file: that face keeps its material and loses only its picture's placement
+                if outer.iter().chain(holes.iter().flatten()).all(|p| map(*p).iter().all(|u| crate::model::sane32(*u))) {
+                    mesh.face_with(&outer, &holes, key, Some(&map), f.hidden);
+                } else {
+                    unplaced += 1;
+                    mesh.face_with(&outer, &holes, key, None, f.hidden);
+                }
             }
             None => mesh.face_with(&outer, &holes, key, None, f.hidden),
         }
     }
     for l in &e.lines {
         mesh.line_flagged(l.a * INCH, l.b * INCH, l.soft, l.hidden);
+    }
+    if unplaced > 0 {
+        crate::safety::note_skipped(&format!("the picture on {unplaced} face{}", if unplaced == 1 { "" } else { "s" }), "had a size or placement too extreme to use, so the face keeps its material without the picture");
     }
     mesh.finish().0
 }

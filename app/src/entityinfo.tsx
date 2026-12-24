@@ -6,8 +6,6 @@ import { selIds, type Sel } from "./selection";
 import { formatLength } from "./units";
 import { LineStyleControls } from "./linestyle";
 import { formatArea, formatVolume, type Run } from "./panelkit";
-import { aiName } from "./ai";
-import { labsAi } from "./labs";
 import { OpeningSettings, PartSettings } from "./partsettings";
 import { useLocale } from "./locale";
 import { TagSelect } from "./tagselect";
@@ -124,11 +122,11 @@ export function ComponentSettings({ scene, sel, run, help = true }: { scene: Sce
         return (
           <>
           <label className="field check" title={t("entity.faceMeTip")}>
-            <input type="checkbox" checked={!!insts[0].faceMe} onChange={(e) => run({ cmd: "component_face_me", id: comp.id, on: e.target.checked })} />
+            <input type="checkbox" checked={!!insts[0].faceMe} onChange={(e) => run({ cmd: "component_face_me", id: insts[0].id, on: e.target.checked })} />
             <span>{t("entity.faceMe")}</span>
           </label>
           <label className="field check" title={t("entity.cutsTip")}>
-            <input type="checkbox" checked={!!comp.cuts} onChange={(e) => run({ cmd: "component_cuts", id: comp.id, cuts: e.target.checked })} />
+            <input type="checkbox" checked={!!comp.cuts} onChange={(e) => run({ cmd: "component_cuts", id: insts[0].id, cuts: e.target.checked })} />
             <span>{t("entity.cuts")}</span>
           </label>
           </>
@@ -257,8 +255,7 @@ function guessIfc(name: string): string {
   return "IfcBuildingElementProxy";
 }
 
-/** Name: one group or component is renamed; loose faces are grouped under the name (so they can be named at all).
- *  Under it, the name SketchCraft AI knows it by. */
+/** Name: one group or component is renamed; loose faces are grouped under the name (so they can be named at all). */
 function NameField({ scene, sel, run }: { scene: Scene; sel: Sel; run: Run }) {
   const { t } = useLocale();
   const groups = scene.groups.filter((g) => sel.groups.includes(g.id));
@@ -275,7 +272,6 @@ function NameField({ scene, sel, run }: { scene: Scene; sel: Sel; run: Run }) {
     if (one) await run({ cmd: "rename", id: one.id, name: n });
     else await run({ cmd: "group", ids: sel.faces, name: n });
   };
-  const ai = aiName(name);
   return (
     <label className="field" data-testid="entity-name">
       <span>{t("entity.name")}</span>
@@ -290,7 +286,6 @@ function NameField({ scene, sel, run }: { scene: Scene; sel: Sel; run: Run }) {
         }}
         data-testid="entity-name-input"
       />
-      {ai && labsAi() && <span className="muted small" data-testid="entity-ai-name">{t("entity.aiCalls").replace("{name}", () => String(ai))}</span>}
     </label>
   );
 }

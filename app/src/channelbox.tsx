@@ -31,14 +31,14 @@ const centre = (b: Box): V3 => [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1])
 
 export type PanelTab = "channels" | "attributes" | "outliner" | "script";
 
-/** the tabs; the Attributes and Outliner contents are the app's own panels, passed in. Script is there while the Scripts dock is open (#786) */
-export function ChannelPanel({ attributes, outliner, script, children, tab: wanted, setTab }: { script?: ReactNode; attributes: ReactNode; outliner: ReactNode; children: ReactNode; tab: PanelTab; setTab: (t: PanelTab) => void }) {
+/** the tabs; the Attributes and Outliner contents are the app's own panels, passed in. The phone's drawer has an Outliner of its own and passes none. Script is there while the Scripts dock is open (#786) */
+export function ChannelPanel({ attributes, outliner, script, children, tab: wanted, setTab }: { script?: ReactNode; attributes: ReactNode; outliner?: ReactNode; children: ReactNode; tab: PanelTab; setTab: (t: PanelTab) => void }) {
   const { t } = useLocale();
-  const tab = wanted === "script" && !script ? "channels" : wanted;
+  const tab = (wanted === "script" && !script) || (wanted === "outliner" && !outliner) ? "channels" : wanted;
   const tabs: [PanelTab, string][] = [
     ["channels", "cb.tab.channels"],
     ["attributes", "cb.tab.attributes"],
-    ["outliner", "menu.outliner"],
+    ...(outliner ? [["outliner", "menu.outliner"] as [PanelTab, string]] : []),
     ...(script ? [["script", "scripts.tab"] as [PanelTab, string]] : []),
   ];
   return (
@@ -97,7 +97,7 @@ function Num({ label, value, show, parse, commit, state, unit, tip, testid, onMe
 
 const common = (xs: number[]): number | null => (xs.length && xs.every((x) => Math.abs(x - xs[0]) < 1e-6) ? xs[0] : null);
 
-export function ChannelBox({ scene, sel, run, api, animate, onToast, onGraph, onDisplay, refresh }: { refresh: () => Promise<void>; scene: Scene; sel: Sel; run: Run; api: React.MutableRefObject<ViewportApi | null>; /** the Animate workspace: the animation's channels at the playhead */ animate: boolean; onToast: (t: string, bad?: boolean) => void; onGraph: () => void; onDisplay: () => void }) {
+export function ChannelBox({ scene, sel, run, member, api, animate, onToast, onGraph, onDisplay, refresh }: { refresh: () => Promise<void>; scene: Scene; sel: Sel; run: Run; member: Run; api: React.MutableRefObject<ViewportApi | null>; /** the Animate workspace: the animation's channels at the playhead */ animate: boolean; onToast: (t: string, bad?: boolean) => void; onGraph: () => void; onDisplay: () => void }) {
   const { t } = useLocale();
   const a = useAnim();
   const units = scene.units || "m";
@@ -167,7 +167,7 @@ export function ChannelBox({ scene, sel, run, api, animate, onToast, onGraph, on
   const batch = async (cmds: Record<string, unknown>[]) => {
     if (cmds.length === 1) return void (await run(cmds[0]));
     const b = await exec({ cmd: "begin_batch" });
-    for (const c of cmds) await exec(c);
+    for (const c of cmds) await member(c);
     await run(b.ok && typeof b.batch === "number" ? { cmd: "end_batch", id: b.batch } : { cmd: "end_batch" });
   };
   const commit = async (c: ObjectChannel, v: number) => {
