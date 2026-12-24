@@ -147,18 +147,56 @@ pub fn ready_to_place(m: &mut Model, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn same_part(a: &Definition, b: &Definition) -> bool {
-    let Some(source) = a.source.as_deref() else { return false };
-    b.source.as_deref() == Some(source)
-        && a.cuts == b.cuts
-        && a.face_me == b.face_me
-        && (!source.starts_with("builtin:") || a.model.instances.is_empty() && serde_json::to_vec(&*a.model).ok() == serde_json::to_vec(&*b.model).ok())
+#[derive(Default)]
+struct Shapes {
+    numbers: HashMap<String, Id>,
+    last: Id,
+}
+
+impl Shapes {
+    fn of(&mut self, id: Id, definitions: &BTreeMap<Id, Definition>, known: &mut HashMap<Id, Id>, depth: usize) -> Id {
+        if let Some(&shape) = known.get(&id) {
+            return shape;
+        }
+
+        let unmatched = self.next();
+        let Some(def) = definitions.get(&id) else { return unmatched };
+        if depth > crate::nesting::MAX_NEST {
+            return unmatched;
+        }
+        known.insert(id, unmatched);
+
+        let mut model = (*def.model).clone();
+        model.next_id = 0;
+        model.active_group = None;
+        model.materials.clear();
+        model.definitions.clear();
+        for instance in model.instances.values_mut() {
+            instance.def = self.of(instance.def, definitions, known, depth + 1);
+        }
+
+        let content = (&model, &def.source, &def.attrs, def.cuts, def.face_me, &def.cut);
+        let Ok(bytes) = serde_json::to_vec(&content) else { return unmatched };
+        let next = self.next();
+        let shape = *self.numbers.entry(crate::safety::sha256_hex(&bytes)).or_insert(next);
+        known.insert(id, shape);
+
+        shape
+    }
+
+    fn next(&mut self) -> Id {
+        self.last += 1;
+        self.last
+    }
 }
 
 fn place_parts(root: &mut Model, src: &Model) -> (HashMap<Id, Id>, BTreeMap<Id, Id>) {
     let mut map = HashMap::new();
     let mut fresh: BTreeMap<Id, Id> = BTreeMap::new();
     let mut by_source: HashMap<String, Vec<Id>> = HashMap::new();
+    let mut shapes = Shapes::default();
+    let mut in_root = HashMap::new();
+    let mut in_src = HashMap::new();
 
     for (&id, def) in &root.definitions {
         if let Some(source) = &def.source {
@@ -168,12 +206,13 @@ fn place_parts(root: &mut Model, src: &Model) -> (HashMap<Id, Id>, BTreeMap<Id, 
 
     for (&old, def) in &src.definitions {
         let found = def.source.as_ref().and_then(|source| by_source.get(source)).and_then(|ids| {
+            let shape = shapes.of(old, &src.definitions, &mut in_src, 0);
             ids.iter().copied().find(|id| {
                 let candidate = match fresh.get(id) {
-                    Some(from) => &src.definitions[from],
-                    None => &root.definitions[id],
+                    Some(&from) => shapes.of(from, &src.definitions, &mut in_src, 0),
+                    None => shapes.of(*id, &root.definitions, &mut in_root, 0),
                 };
-                same_part(def, candidate)
+                candidate == shape
             })
         });
 
@@ -212,7 +251,7 @@ fn needed_parts(src: &Model, map: &HashMap<Id, Id>, fresh: &BTreeMap<Id, Id>) ->
 }
 
 /// Move a loaded model into `root` as one component; its own components come along under new ids,
-/// except those `root` already has from the same source. Returns the new component.
+/// except those `root` already has from the same source with the same geometry. Returns the new component.
 pub fn adopt(root: &mut Model, mut src: Model, name: &str, source: Option<String>) -> Id {
     let (map, fresh) = place_parts(root, &src);
     let needed = needed_parts(&src, &map, &fresh);

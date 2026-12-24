@@ -42,6 +42,25 @@ fn furniture_file(dir: &std::path::Path, name: &str, part: &str, x: f64) -> Stri
     save(&mut e, dir, name)
 }
 
+fn edited_furniture_file(dir: &std::path::Path, name: &str, part: &str) -> String {
+    let mut e = Engine::new();
+    let (part_inst, _) = insert(&mut e, part, 0.0);
+    ok(&mut e, json!({"cmd": "edit", "id": part_inst}));
+    square(&mut e, 2.0);
+    ok(&mut e, json!({"cmd": "close"}));
+    square(&mut e, 4.0);
+    save(&mut e, dir, name)
+}
+
+fn import(e: &mut Engine, path: &str, x: f64) -> u32 {
+    let r = ok(e, json!({"cmd": "import_sketchcraft", "path": path, "at": [x, 0, 0]}));
+    r["component"].as_u64().unwrap() as u32
+}
+
+fn faces_of(e: &Engine, def: u32) -> usize {
+    e.model.definitions[&def].model.faces.len()
+}
+
 fn named(e: &Engine, name: &str) -> Vec<u32> {
     e.model.definitions.iter().filter(|(_, d)| d.name == name).map(|(&id, _)| id).collect()
 }
@@ -77,7 +96,7 @@ fn two_files_with_the_same_leg_share_one_definition_and_an_edited_leg_stays_shar
 }
 
 #[test]
-fn an_edited_leg_is_reused_by_a_later_insert_and_import() {
+fn an_edited_leg_is_reused_by_a_later_insert_but_not_by_a_file_that_carries_the_original() {
     let dir = scratch("edited");
     let leg = part_file(&dir, "leg");
     let desk = furniture_file(&dir, "desk", &leg, 3.0);
@@ -90,13 +109,90 @@ fn an_edited_leg_is_reused_by_a_later_insert_and_import() {
     ok(&mut e, json!({"cmd": "close"}));
 
     let (_, desk_def) = insert(&mut e, &desk, 10.0);
-    let imported = ok(&mut e, json!({"cmd": "import_sketchcraft", "path": ret, "at": [20, 0, 0]}));
-    let return_def = imported["component"].as_u64().unwrap() as u32;
+    let return_def = import(&mut e, &ret, 20.0);
+    let (_, again) = insert(&mut e, &leg, 30.0);
 
-    assert_eq!(named(&e, "leg"), [leg_def]);
-    assert_eq!(parts_of(&e, desk_def), [leg_def]);
-    assert_eq!(parts_of(&e, return_def), [leg_def]);
-    assert_eq!(e.model.definitions[&leg_def].model.faces.len(), 2, "the edit is kept");
+    assert_eq!(again, leg_def);
+    assert_eq!(faces_of(&e, leg_def), 2, "the edit is kept");
+    let original = parts_of(&e, desk_def);
+    assert_ne!(original, [leg_def]);
+    assert_eq!(parts_of(&e, return_def), original);
+    assert_eq!(faces_of(&e, original[0]), 1);
+    assert_eq!(named(&e, "leg").len(), 2);
+}
+
+#[test]
+fn a_desk_with_an_edited_leg_keeps_it_beside_the_unedited_leg() {
+    let dir = scratch("desk-edited");
+    let leg = part_file(&dir, "leg");
+    let desk = edited_furniture_file(&dir, "desk", &leg);
+
+    let mut e = Engine::new();
+    let (_, leg_def) = insert(&mut e, &leg, 0.0);
+    let desk_def = import(&mut e, &desk, 10.0);
+
+    assert_eq!(named(&e, "leg").len(), 2);
+    assert_eq!(faces_of(&e, leg_def), 1);
+    let own = parts_of(&e, desk_def);
+    assert_ne!(own, [leg_def]);
+    assert_eq!(faces_of(&e, own[0]), 2);
+}
+
+#[test]
+fn a_desk_with_the_original_leg_leaves_the_edited_leg_alone() {
+    let dir = scratch("model-edited");
+    let leg = part_file(&dir, "leg");
+    let desk = furniture_file(&dir, "desk", &leg, 3.0);
+
+    let mut e = Engine::new();
+    let (leg_inst, leg_def) = insert(&mut e, &leg, 0.0);
+    ok(&mut e, json!({"cmd": "edit", "id": leg_inst}));
+    square(&mut e, 2.0);
+    ok(&mut e, json!({"cmd": "close"}));
+    let desk_def = import(&mut e, &desk, 10.0);
+
+    assert_eq!(named(&e, "leg").len(), 2);
+    assert_eq!(faces_of(&e, leg_def), 2);
+    let own = parts_of(&e, desk_def);
+    assert_ne!(own, [leg_def]);
+    assert_eq!(faces_of(&e, own[0]), 1);
+}
+
+#[test]
+fn a_desk_imported_twice_shares_its_edited_leg() {
+    let dir = scratch("twice");
+    let leg = part_file(&dir, "leg");
+    let desk = edited_furniture_file(&dir, "desk", &leg);
+
+    let mut e = Engine::new();
+    let first = import(&mut e, &desk, 0.0);
+    let second = import(&mut e, &desk, 10.0);
+
+    assert_eq!(named(&e, "leg").len(), 1);
+    assert_eq!(parts_of(&e, first), parts_of(&e, second));
+}
+
+#[test]
+fn a_leg_with_an_edited_component_inside_is_not_shared() {
+    let dir = scratch("inside");
+    let mut e = Engine::new();
+    let face = square(&mut e, 0.0);
+    ok(&mut e, json!({"cmd": "make_component", "ids": [face], "name": "foot"}));
+    let leg = save(&mut e, &dir, "leg");
+    let desk = furniture_file(&dir, "desk", &leg, 3.0);
+    let mut e = Engine::new();
+    insert(&mut e, &leg, 0.0);
+    let foot = named(&e, "foot")[0];
+    let model = std::sync::Arc::make_mut(&mut e.model.definitions.get_mut(&foot).unwrap().model);
+    model.vertices.values_mut().for_each(|v| v.p.x *= 2.0);
+    let widened = save(&mut e, &dir, "widened");
+
+    let mut e = Engine::new();
+    insert(&mut e, &desk, 0.0);
+    insert(&mut e, &widened, 10.0);
+
+    assert_eq!(named(&e, "leg").len(), 2);
+    assert_eq!(named(&e, "foot").len(), 2);
 }
 
 #[test]
@@ -235,28 +331,9 @@ fn built_in_parts_are_shared_only_when_their_geometry_is_the_same() {
 }
 
 #[test]
-fn a_file_whose_parts_would_contain_themselves_once_shared_is_refused() {
+fn a_part_holding_another_from_the_same_source_is_not_merged_into_itself() {
     let dir = scratch("loop");
-    let desk = looping_file(&dir);
-
-    let mut e = Engine::new();
-    let r = e.exec_json(&json!({"cmd": "insert_file", "path": desk, "at": [0, 0, 0]}).to_string());
-    assert_eq!(r["ok"], false, "{r}");
-    assert!(e.model.definitions.is_empty() && e.model.instances.is_empty());
-}
-
-#[test]
-fn a_file_whose_parts_would_contain_themselves_once_shared_has_no_thumbnail() {
-    let dir = scratch("loop-thumb");
-    let desk = looping_file(&dir);
-
-    let mut e = Engine::new();
-    let r = e.exec_json(&json!({"cmd": "thumbnail", "path": desk}).to_string());
-    assert_eq!(r["ok"], false, "{r}");
-}
-
-fn looping_file(dir: &std::path::Path) -> String {
-    let leg = part_file(dir, "leg");
+    let leg = part_file(&dir, "leg");
     let mut e = Engine::new();
     let (_, leg_def) = insert(&mut e, &leg, 0.0);
     let inner = e.model.definitions[&leg_def].clone();
@@ -266,7 +343,14 @@ fn looping_file(dir: &std::path::Path) -> String {
     let instance = e.model.place(id, [3.0, 0.0, 0.0].into(), 0.0, None).unwrap();
     let placed = e.model.instances.remove(&instance).unwrap();
     std::sync::Arc::make_mut(&mut e.model.definitions.get_mut(&leg_def).unwrap().model).instances.insert(instance, placed);
-    save(&mut e, dir, "desk")
+    let desk = save(&mut e, &dir, "desk");
+
+    let mut e = Engine::new();
+    insert(&mut e, &desk, 0.0);
+    ok(&mut e, json!({"cmd": "thumbnail", "path": desk}));
+
+    assert_eq!(named(&e, "leg").len(), 2);
+    assert!(e.model.check_nesting(sketchcraft::nesting::MAX_EXPANDED).is_ok());
 }
 
 #[test]
