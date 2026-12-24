@@ -238,6 +238,63 @@ describe.skipIf(!bin)("Finger-joint boxes", () => {
     expect(dxf).toContain("INSIDE"); // the slots the divider's fingers go through
   }, 60000);
 
+  /** make a box with a spy on the commands sent to the engine */
+  const spied = async (o: object) => {
+    await engine.run({ cmd: "new" });
+    const sent: { cmd: string; name?: string; data?: string }[] = [];
+    const spy = { ...engine, run: (c: { cmd: string }) => (sent.push(c), engine.run(c)) } as Engine;
+    const p = loadPlugin("fingerbox", spy);
+    await p.commands["box"](p.ctx([a(o)]));
+    return { p, sent };
+  };
+  const materialOf = async () => Object.fromEntries(((await engine.run({ cmd: "parts" })).parts as { name: string; material: string }[]).map((x) => [x.name, x.material]));
+
+  it("woods carry a grain picture, acrylic, MDF and cardboard do not", async () => {
+    for (const [material, grain] of [["Birch plywood", true], ["Oak", true], ["Walnut", true], ["MDF", false], ["Black acrylic", false], ["White acrylic", false], ["Cardboard", false]] as const) {
+      const { p, sent } = await spied({ material, make: "Both" });
+      expect(p.toasts.at(-1), material).toMatch(/^Made /);
+      const textures = sent.filter((c) => c.cmd === "texture");
+      if (grain) {
+        expect(textures.length, material).toBeGreaterThan(0);
+        for (const t of textures) expect(t.data, material).toMatch(/^data:image\/png;base64,/);
+        // the faces are painted with that material
+        expect(Object.values(await materialOf()).every((m) => /^Box (birch plywood|oak|walnut)/.test(m)), material).toBe(true);
+      } else expect(textures.length, material).toBe(0);
+    }
+  }, 120000);
+
+  it("a second wood goes on the left and right walls and the dividers along; each part keeps its true material", async () => {
+    await make({ second: "Walnut", across: 1, along: 1 });
+    expect(await materialOf()).toEqual({
+      Bottom: "Box birch plywood", Front: "Box birch plywood", Back: "Box birch plywood", Lid: "Box birch plywood", "Divider across 1": "Box birch plywood",
+      Left: "Box walnut", Right: "Box walnut", "Divider along 1": "Box walnut",
+    });
+    await make({ second: "Black acrylic", make: "Flat parts" });
+    const m = await materialOf();
+    expect(m.Left).toBe("Box black acrylic");
+    expect(m.Front).toBe("Box birch plywood");
+    await make({ across: 1 });
+    expect(new Set(Object.values(await materialOf()))).toEqual(new Set(["Box birch plywood"]));
+    const bad = await make({ second: "Teak" });
+    expect(bad.toasts.at(-1)).toMatch(/Pick a second wood/);
+    expect((await engine.run({ cmd: "info" })).faces).toBe(0);
+  }, 60000);
+
+  it("the whole run is one undo step", async () => {
+    await engine.run({ cmd: "new" });
+    await engine.run({ cmd: "begin_batch" });
+    const p = loadPlugin("fingerbox", engine);
+    await p.commands["box"](p.ctx([a({ second: "Walnut", make: "Both", across: 1 })]));
+    await engine.run({ cmd: "end_batch" });
+    expect(p.toasts.at(-1)).toMatch(/^Made /);
+    expect((await engine.run({ cmd: "info" })).faces).toBeGreaterThan(100);
+    await engine.run({ cmd: "undo" });
+    const info = await engine.run({ cmd: "info" });
+    expect(info.faces).toBe(0);
+    expect(info.groups.length).toBe(0);
+  }, 60000);
+
+
   it("refuses bad input with a clear message and leaves the model alone", async () => {
     const bad: [object, RegExp][] = [
       [{ thickness: 0.05 }, /sheet thickness must be between/],

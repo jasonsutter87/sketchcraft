@@ -19,14 +19,20 @@ const MIN_T = 0.0005;
 const MAX_T = 0.025;
 const PLAY = 0.0003; // the play a sliding lid has in its grooves, in meters
 
+// Sheet materials: [material name, color, roughness, grain seed]. A wood has a grain picture (made here, no files, no network);
+// the acrylics, the MDF and the cardboard are plain colour.
 const MATERIALS = {
-  "Birch plywood": ["Box birch plywood", [0.82, 0.68, 0.48], 0.6],
-  MDF: ["Box MDF", [0.6, 0.47, 0.34], 0.8],
-  Walnut: ["Box walnut", [0.36, 0.24, 0.16], 0.5],
-  "Black acrylic": ["Box black acrylic", [0.07, 0.07, 0.08], 0.15],
-  "White acrylic": ["Box white acrylic", [0.93, 0.93, 0.92], 0.15],
-  Cardboard: ["Box cardboard", [0.72, 0.57, 0.38], 0.9],
+  "Birch plywood": ["Box birch plywood", [0.86, 0.7, 0.48], 0.6, 5],
+  Oak: ["Box oak", [0.72, 0.55, 0.36], 0.6, 11],
+  Walnut: ["Box walnut", [0.38, 0.25, 0.16], 0.5, 9],
+  MDF: ["Box MDF", [0.6, 0.47, 0.34], 0.8, 0],
+  "Black acrylic": ["Box black acrylic", [0.07, 0.07, 0.08], 0.15, 0],
+  "White acrylic": ["Box white acrylic", [0.93, 0.93, 0.92], 0.15, 0],
+  Cardboard: ["Box cardboard", [0.72, 0.57, 0.38], 0.9, 0],
 };
+const SAME = "Same as the first";
+// the walls that take the second wood: the left and right walls and the dividers along
+const SECOND = new Set(["Left", "Right"]);
 
 const snap = (v) => Math.round(v * 1e9) / 1e9;
 const mm = (m) => `${+(m * 1000).toFixed(2)} mm`;
@@ -420,6 +426,100 @@ const runWith = (ctx) => async (cmd) => {
   return r;
 };
 
+// ---- wood grain ----------------------------------------------------------------------------------------------------
+
+/** a PNG (RGB, 8 bit) from pixels, written with stored (uncompressed) blocks so it needs no zlib */
+function pngDataUrl(w, h, rgb) {
+  const crcT = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (bytes) => {
+    let c = 0xffffffff;
+    for (const b of bytes) c = crcT[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const be = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+  const chunk = (type, data) => {
+    const t = [...type].map((c) => c.charCodeAt(0));
+    return [...be(data.length), ...t, ...data, ...be(crc([...t, ...data]))];
+  };
+  const raw = new Uint8Array((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) raw.set(rgb.subarray(y * w * 3, (y + 1) * w * 3), y * (w * 3 + 1) + 1);
+  const z = [0x78, 0x01];
+  for (let i = 0; i < raw.length; i += 65535) {
+    const part = raw.subarray(i, Math.min(i + 65535, raw.length));
+    const last = i + 65535 >= raw.length ? 1 : 0;
+    z.push(last, part.length & 255, part.length >> 8, ~part.length & 255, (~part.length >> 8) & 255);
+    for (const b of part) z.push(b);
+  }
+  let [a, b] = [1, 0];
+  for (const v of raw) (a = (a + v) % 65521, b = (b + a) % 65521);
+  z.push(...be(((b << 16) | a) >>> 0));
+  const png = [137, 80, 78, 71, 13, 10, 26, 10, ...chunk("IHDR", [...be(w), ...be(h), 8, 2, 0, 0, 0]), ...chunk("IDAT", z), ...chunk("IEND", [])];
+  let s = "";
+  for (let i = 0; i < png.length; i += 3) {
+    const [x, y, q] = [png[i], png[i + 1], png[i + 2]];
+    const t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    s += t[x >> 2] + t[((x & 3) << 4) | ((y ?? 0) >> 4)] + (i + 1 < png.length ? t[(((y ?? 0) & 15) << 2) | ((q ?? 0) >> 6)] : "=") + (i + 2 < png.length ? t[(q ?? 0) & 63] : "=");
+  }
+  return "data:image/png;base64," + s;
+}
+
+/** wood grain along x (along y when `up`): tinted by `base` [r, g, b]; the picture is 4:1 and tiles; `size` is its height */
+function woodPicture(size, base, seed, up) {
+  const [w, h] = [size * 4, size];
+  const hash = (x, y) => {
+    let n = (x * 374761393 + y * 668265263 + seed * 2246822519) | 0;
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  };
+  // value noise that repeats every `px` cells across and `py` down
+  const noise = (x, y, px, py) => {
+    const [fx, fy] = [Math.floor(x), Math.floor(y)];
+    const [tx, ty] = [x - fx, y - fy];
+    const [sx, sy] = [tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)];
+    const v = (i, j) => hash((((fx + i) % px) + px) % px, (((fy + j) % py) + py) % py);
+    return v(0, 0) * (1 - sx) * (1 - sy) + v(1, 0) * sx * (1 - sy) + v(0, 1) * (1 - sx) * sy + v(1, 1) * sx * sy;
+  };
+  const rgb = new Uint8Array(w * h * 3);
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      const [u, v] = [i / w, j / h];
+      // u runs along the fibres, v across them
+      const wob = noise(u * 2, v * 2, 2, 2) * 0.1 + noise(u * 4, v * 3, 4, 3) * 0.03;
+      const fine = noise(u * 8, (v + wob) * 90, 8, 90) * 0.5 + noise(u * 16, (v + wob) * 180, 16, 180) * 0.3 + noise(u * 3, (v + wob) * 36, 3, 36) * 0.3;
+      const ring = 0.5 + 0.5 * Math.sin((v + wob * 1.5) * Math.PI * 2 * 3 + noise(u * 2, v * 3, 2, 3) * 3);
+      const pore = noise(u * 48, v * 150, 48, 150) > 0.86 ? 0.9 : 1;
+      const t = (0.75 * fine + 0.25 * ring) * pore;
+      const k = 0.8 + 0.36 * t;
+      const o = (up ? i * h + j : j * w + i) * 3;
+      for (let c = 0; c < 3; c++) rgb[o + c] = Math.max(0, Math.min(255, Math.round(base[c] * 255 * k)));
+    }
+  }
+  return up ? pngDataUrl(h, w, rgb) : pngDataUrl(w, h, rgb);
+}
+
+/** which way a part's grain runs: along its length. `size` is the part's size in the model; a flat part (lid, bottom) lies across x */
+function grainUp(size) {
+  const flat = size[2] < 0.08 && size[0] > 0.1 && size[1] > 0.1;
+  return flat ? size[0] >= size[1] : size[2] > 1.6 * Math.max(size[0], size[1]);
+}
+
+/** make a sheet material the first time it is wanted; woods get a grain picture, `up` turns it to run up and down */
+async function sheetMaterial(run, key, up, made) {
+  const [base, color, rough, seed] = MATERIALS[key];
+  const tex = seed > 0;
+  const name = tex && up ? `${base} (grain up)` : base;
+  if (!made.has(name)) {
+    if (tex) await run({ cmd: "texture", name, data: woodPicture(128, color, seed, up), width: up ? 0.3 : 1.2, height: up ? 1.2 : 0.3, color });
+    await run({ cmd: "material", name, color, roughness: rough, metalness: 0 });
+    made.add(name);
+  }
+  return name;
+}
+
 // ---- the command --------------------------------------------------------------------------------------------------
 
 const LIDS = ["Closed", "Open top", "Sliding lid"];
@@ -435,6 +535,8 @@ function validate(a) {
     if (!(Number.isInteger(a[k]) && a[k] >= 0 && a[k] <= 9)) throw new Error("Dividers must be a whole number from 0 to 9.");
   }
   if (!LIDS.includes(a.lid)) throw new Error("Pick a lid.");
+  if (!MATERIALS[a.material]) throw new Error("Pick a material.");
+  if (a.second !== SAME && !MATERIALS[a.second]) throw new Error("Pick a second wood from the list, or the same as the first.");
   for (const k of ["width", "depth", "height"]) if (!(a[k] > 0)) throw new Error(`The ${k} must be more than zero.`);
   if (a.lid === "Sliding lid" && a.thickness < 0.002) throw new Error("A sliding lid needs sheet at least 2 mm thick for its grooves.");
 }
@@ -465,6 +567,7 @@ sketchcraft.command("box", async (ctx) => {
       { id: "along", label: "Dividers along", type: "number", value: 0, min: 0, max: 9, hint: "Parallel to the sides" },
       { id: "make", label: "Make", type: "choice", options: ["Assembled", "Flat parts", "Both"], value: "Assembled", section: "Output", hint: "Flat parts are laid out on the ground, ready for the Cut plan or a DXF export" },
       { id: "material", label: "Material", type: "choice", options: Object.keys(MATERIALS), value: "Birch plywood" },
+      { id: "second", label: "Second wood", type: "choice", options: [SAME, ...Object.keys(MATERIALS)], value: SAME, hint: "Makes the left and right walls and the dividers along from this sheet instead, so the fingers show. Each part keeps its own material in the Cut plan" },
     ],
   });
   if (!a) return;
@@ -478,8 +581,12 @@ sketchcraft.command("box", async (ctx) => {
     const model = plan({ t, ...size, finger: a.finger, lid: a.lid, across: a.across, along: a.along });
     const shapes = model.plates.map((p) => shapeOf(p, model.claims));
     ctx.progress("Making the box…");
-    const [matName, color, rough] = MATERIALS[a.material];
-    await run({ cmd: "material", name: matName, color, roughness: rough, metalness: 0 });
+    const made = new Set();
+    /** paint a part with its sheet: the second wood for the left and right walls and the dividers along */
+    const dress = async (p, id, size) => {
+      const key = a.second !== SAME && (SECOND.has(p.name) || p.name.startsWith("Divider along")) ? a.second : a.material;
+      await run({ cmd: "paint", ids: [id], material: await sheetMaterial(run, key, grainUp(size), made) });
+    };
     /** the groove of a sliding lid's wall, as a rectangle on the wall's inside face: a is y, b is z, c across the wall */
     const grooveOf = (p, c, flip) => {
       if (!p.groove || !model.slide) return null;
@@ -501,7 +608,7 @@ sketchcraft.command("box", async (ctx) => {
           return w;
         };
         const id = await buildPart(run, p.name, partSpec(shapes[p.id], t), T, grooveOf(p, p.groove === "left" ? t : 0, false));
-        await run({ cmd: "paint", ids: [id], material: matName });
+        await dress(p, id, [p.box[1] - p.box[0], p.box[3] - p.box[2], p.box[5] - p.box[4]]);
       }
       await run({ cmd: "end_group" });
       open = false;
@@ -533,7 +640,7 @@ sketchcraft.command("box", async (ctx) => {
         const dx = x - Math.min(...xs);
         const dy = y - Math.min(...ys);
         const id = await buildPart(run, p.name, partSpec(sh, t), (q) => [q[0] + dx, q[1] + dy, q[2]], grooveOf(p, t, flip));
-        await run({ cmd: "paint", ids: [id], material: matName });
+        await dress(p, id, [w, h, t]);
         x += w + gap;
         rowH = Math.max(rowH, h);
       }
