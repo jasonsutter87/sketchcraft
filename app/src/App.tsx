@@ -11,7 +11,7 @@ import { keyedAfter, type Edit } from "./animkey";
 import { TimeSlider } from "./timeslider";
 import { DopeSheetWindow, GraphEditorWindow } from "./dopesheet";
 import { ChannelBox, ChannelPanel, type PanelTab } from "./channelbox";
-import { Sheet, SheetHead } from "./sheet";
+import { Sheet, SheetFoot, SheetHead } from "./sheet";
 import { Welcome, startWords, welcomeAtStart } from "./welcome";
 import { cleanLabel, cleanText } from "./pluginclean";
 import { glideOn, setGlide as saveGlide } from "./glide";
@@ -575,21 +575,23 @@ function ModelingApp() {
   useEffect(() => { if (desktopFiles) void recents.load(); }, [desktopFiles, recents]);
 
   const runInner = useCallback(
-    async (cmd: Record<string, unknown>): Promise<Reply> => {
+    async (cmd: Record<string, unknown>, how?: { quiet?: boolean }): Promise<Reply> => {
       const started = performance.now();
       const r = await exec(cmd);
       // A large scene can take seconds to redraw. Record a successful file operation first.
       if (!onMobileApp && !inWasm && r.ok && (cmd.cmd === "open" || cmd.cmd === "save") && typeof cmd.path === "string") await recents.add(cmd.path);
       const stepping = cmd.cmd === "undo" || cmd.cmd === "redo";
       // (a save refused because the file changed on disk is not an error to show: the caller asks what to do)
-      if (!r.ok && !r.conflict) say(r.error ?? trRef.current("app.didntWork"), true);
-      else if (stepping && typeof r.origin === "string" && r.origin !== "you") say(trRef.current(cmd.cmd === "undo" ? "app.undid" : "app.redid").replace("{origin}", () => String(r.origin)));
+      const quiet = how?.quiet === true;
+      if (!r.ok && !r.conflict) {
+        if (!quiet) say(r.error ?? trRef.current("app.didntWork"), true);
+      } else if (!quiet && stepping && typeof r.origin === "string" && r.origin !== "you") say(trRef.current(cmd.cmd === "undo" ? "app.undid" : "app.redid").replace("{origin}", () => String(r.origin)));
       else if (r.save_error) say(trRef.current("app.cantSave").replace("{error}", () => String(String(r.save_error))), true);
       else if (Array.isArray(r.skipped_pictures) && r.skipped_pictures.length) say(skippedText(r.skipped_pictures as string[], trRef.current), true);
       else if (groupRepairOf(r)) say(groupRepairNotice(trRef.current, groupRepairOf(r)!, cmd.cmd === "insert_file" ? "part" : cmd.cmd === "restore_backup" ? "backup" : "file"), true);
       await refresh();
       // a slow one (a big model's) says it ran: the picture changes late, and nothing else shows that the key was taken (#559)
-      if (r.ok && stepping && !r.save_error && (typeof r.origin !== "string" || r.origin === "you") && performance.now() - started > BUSY_AFTER_MS) say(trRef.current(cmd.cmd === "undo" ? "app.undone" : "app.redone"));
+      if (r.ok && !quiet && stepping && !r.save_error && (typeof r.origin !== "string" || r.origin === "you") && performance.now() - started > BUSY_AFTER_MS) say(trRef.current(cmd.cmd === "undo" ? "app.undone" : "app.redone"));
       return r;
     },
     [refresh, say, recents]
@@ -597,6 +599,8 @@ function ModelingApp() {
 
   // a command that takes more than a moment (a big model's undo, a group opened, a tag turned off) shows a small sign that it is working (#559)
   const [working, setWorking] = useState(0);
+  // a window's picture of the model; a new function for each scene, so the window takes it again when the model has changed
+  const pictureOf = useCallback((what: Sel) => api.current?.pictureOf(what, 900, 1040) ?? null, [scene]);
   const pendingActions = useRef(0);
   // The dialog captures its camera at mount. Don't capture the blank startup
   // view or the previous file while an open is still waiting for its scene.
@@ -630,7 +634,7 @@ function ModelingApp() {
     },
     []
   );
-  const run = useCallback((cmd: Record<string, unknown>): Promise<Reply> => withBusy(() => runInner(cmd)), [withBusy, runInner]);
+  const run = useCallback((cmd: Record<string, unknown>, how?: { quiet?: boolean }): Promise<Reply> => withBusy(() => runInner(cmd, how)), [withBusy, runInner]);
 
   // dev builds: the UI tests drive the engine this page runs, then show its answer (the browser engine has no bridge
   // for them to call; tools/demos/lib.mjs, SKETCHCRAFT_ENGINE=wasm)
@@ -2751,11 +2755,11 @@ function ModelingApp() {
               </div>
               {texturesPanel}
             </div>
-            <div className="sheet-actions">
+            <SheetFoot>
               <button className="btn primary" onClick={() => setShowDisplay(false)}>
-                {tr("cut.close")}
+                {tr("pos.done")}
               </button>
-            </div>
+            </SheetFoot>
           </Sheet>
         )}
         {showWelcome && (
@@ -2906,6 +2910,7 @@ function ModelingApp() {
         {showRender && api.current && (
           <RenderDialog
             camera={() => api.current!.camera()}
+            look={(aspect) => api.current?.captureFrame(960, Math.round(960 / aspect)) ?? null}
             aspect={(() => {
               const c = document.querySelector(".viewport canvas") as HTMLCanvasElement | null;
               return c && c.clientHeight ? c.clientWidth / c.clientHeight : 1.6;
@@ -2940,19 +2945,20 @@ function ModelingApp() {
             onClose={() => setJoint(null)}
           />
         )}
-        {showSimplify && <SimplifyDialog sel={sel} run={run} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setShowSimplify(false)} />}
+        {showSimplify && <SimplifyDialog sel={sel} run={run} look={pictureOf} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setShowSimplify(false)} />}
         {showRoundCorner && <RoundCornerDialog sel={sel} units={scene?.units || "m"} run={run} onSay={say} onDone={() => setSel(EMPTY)} onClose={() => setShowRoundCorner(false)} />}
         {showCutPlan && <CutPlanDialog sel={sel} units={scene?.units || "m"} run={run} onSay={say} onClose={() => setShowCutPlan(false)} />}
         {showPrintCheck && (
           <PrintCheckDialog
             sel={sel}
             run={run}
+            look={pictureOf}
             onFix={() => askFixModel(false)}
             onSelect={(s) => setSel({ ...EMPTY, ...s })}
             onClose={() => setShowPrintCheck(false)}
           />
         )}
-        {showDeform && <DeformDialog sel={sel} run={run} onSay={say} onClose={() => setShowDeform(false)} />}
+        {showDeform && <DeformDialog sel={sel} run={run} look={pictureOf} onSay={say} onClose={() => setShowDeform(false)} />}
         {importReport && <ImportReportDialog report={importReport} onClose={() => setImportReport(null)} />}
         {showAbout && <AboutDialog onClose={() => setShowAbout(false)} />}
         {showKeys && <ShortcutSheet onClose={() => setShowKeys(false)} onCustomize={() => (setShowKeys(false), setShowKeyEditor(true))} />}

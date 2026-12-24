@@ -17,11 +17,33 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Panels and lattices plugin (a download).** Fill a selected flat face with a real cut-through panel: honeycomb, Voronoi, louvres (a frame with
   tilted slats), slats, round or slot holes, diamond lattice or a Moorish-style star pattern. Choose the border width, bar thickness and depth.
   The panel is one closed solid, ready for 3D printing, and the openings are cut to the border.
+- **Deck builder, a plugin you can download.** Type a size, or pick a flat face, and get a deck with its framing: boards (size, gap,
+  direction, an optional picture-frame border), joists, a beam, posts and footings, stairs and a railing with balusters or
+  cable, at the height above the ground you choose. Every part is named for what it is and its lumber size, so Quantities and
+  Cut list count them. The framing is a drawing aid: check your local building code.
+- **Fences and gates, a plugin you can download.** Pick edges for the path (or type a length) and choose picket, privacy,
+  horizontal slat, post and rail, wrought iron or mesh. Posts stand at corners and equal spacing, the fence follows sloping ground
+  (raked or stepped), and a single or double gate goes where you say, with heavier posts, a braced frame, hinges and a latch.
+- **Furniture, a plugin you can download.** Build a dining table, coffee table, side table, desk, bench, bed or chair in a
+  Shaker, mid-century or modern style, in oak, walnut, ash, cherry or paint. Sizes start at what suits people (a dining table
+  75 cm high, a chair seat 46 cm, a queen mattress 152 x 203 cm) and you can type your own. Edges are really rounded, a desk
+  gets drawers with fronts, sides, backs and bottoms, a bed gets slats, pillows and a blanket, woods carry a grain, and every
+  part is named so Quantities and Cut list count them.
 - **Drop a SketchUp file on the window.** A `.skp` dragged in from your files is imported into the model you have open.
   On a Mac, SketchCraft is also listed under **Open With** for `.skp` files; SketchUp stays the default if you have it.
   Thanks to Fenrir.
 
+### Changed
+- **Windows with your model in them.** Simplify, Print check, Bend / Taper / Twist and Render now show your model beside
+  the settings, and Simplify and Bend / Taper / Twist change it as you try things. Every window has one ✕ in its corner
+  and its actions along the bottom, the main one last. On a phone, windows come up from the bottom.
+- **A new welcome screen.** Pictures of the starter models, rendered in SketchCraft, with the one you point at shown
+  large. Each look is one card, in feet or metres depending on your language and region; Units changes it.
+- **Learn shows each lesson.** Lessons have their demo playing on the card.
+- **Settings has a list of its sections** on the left.
+
 ### Fixed
+- Leaving Play or the Animate workspace while the animation runs always puts the model back as it was drawn; now and then it stayed posed.
 - **Textures from newer SketchUp files come in at the right size.** Floor tiles, wood and photos in files from SketchUp
   2021 and later could show up many times too small, repeated over and over. They now use the size saved in the file,
   and sit where they were placed on each face. Thanks to Fenrir.
