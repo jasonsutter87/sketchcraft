@@ -3105,6 +3105,7 @@ export default {
   "library.placeIt": "Click, then click in the model to place it.",
   "library.replaceSelected": "Replace selected",
   "library.replaceSelectedBottom": "Replace selected, keep bottom",
+  "library.replaceSelectedBottomTip": "Keeps the part's own bottom where it was. On a part lying on its side, that is not its lowest point.",
   "library.starter": "Starter",
   "library.placeNamed": "Place {name}: click in the model",
   "library.figuresTip": "People, cyclists and flat cars for a sense of size along paths and streets",

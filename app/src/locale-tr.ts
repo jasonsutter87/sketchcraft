@@ -3106,6 +3106,7 @@ export default {
   "library.placeIt": "Yerleştirmek için tıklayın, sonra modelde tıklayın.",
   "library.replaceSelected": "Seçilenleri değiştir",
   "library.replaceSelectedBottom": "Seçilenleri değiştir, tabanı koru",
+  "library.replaceSelectedBottomTip": "Parçanın kendi tabanını olduğu yerde tutar. Yan yatmış bir parçada bu, en alçak noktası değildir.",
   "library.starter": "Başlangıç",
   "library.placeNamed": "{name} yerleştir: modelde tıklayın",
   "library.figuresTip": "Yollar ve sokaklar boyunca boyut hissi için insanlar, bisikletliler ve düz arabalar",

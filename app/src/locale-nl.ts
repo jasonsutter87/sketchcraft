@@ -3106,6 +3106,7 @@ export default {
   "library.placeIt": "Klik en klik dan in het model om het te plaatsen.",
   "library.replaceSelected": "Selectie vervangen",
   "library.replaceSelectedBottom": "Selectie vervangen, onderkant behouden",
+  "library.replaceSelectedBottomTip": "Houdt de eigen onderkant van het onderdeel op zijn plek. Bij een onderdeel dat op zijn zij ligt, is dat niet het laagste punt.",
   "library.starter": "Start",
   "library.placeNamed": "{name} plaatsen: klik in het model",
   "library.figuresTip": "Mensen, fietsers en platte auto's voor gevoel van schaal langs paden en straten",

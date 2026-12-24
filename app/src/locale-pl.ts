@@ -3106,6 +3106,7 @@ export default {
   "library.placeIt": "Kliknij, potem kliknij w modelu, aby go umieścić.",
   "library.replaceSelected": "Zastąp zaznaczone",
   "library.replaceSelectedBottom": "Zastąp zaznaczone, zachowaj spód",
+  "library.replaceSelectedBottomTip": "Zachowuje położenie własnego spodu części. W części leżącej na boku nie jest to jej najniższy punkt.",
   "library.starter": "Początkowe",
   "library.placeNamed": "Umieść {name}: kliknij w modelu",
   "library.figuresTip": "Ludzie, rowerzyści i płaskie samochody dla poczucia rozmiaru wzdłuż ścieżek i ulic",

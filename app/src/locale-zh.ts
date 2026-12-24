@@ -3106,6 +3106,7 @@ export default {
   "library.placeIt": "点击后，再在模型中点击即可放置。",
   "library.replaceSelected": "替换所选项",
   "library.replaceSelectedBottom": "替换所选项（保持底部）",
+  "library.replaceSelectedBottomTip": "保持部件自身的底部在原位。对于侧躺的部件，那里并不是它的最低点。",
   "library.starter": "入门",
   "library.placeNamed": "放置 {name}：在模型中点击",
   "library.figuresTip": "人物、骑行者和平面汽车，用于在道路和街道旁体现尺度感",

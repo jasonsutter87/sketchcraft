@@ -3106,6 +3106,7 @@ export default {
   "library.placeIt": "Klik, lalu klik di model untuk menempatkannya.",
   "library.replaceSelected": "Ganti yang dipilih",
   "library.replaceSelectedBottom": "Ganti yang dipilih, pertahankan alas",
+  "library.replaceSelectedBottomTip": "Mempertahankan alas milik komponen di tempatnya. Pada komponen yang rebah, itu bukan titik terendahnya.",
   "library.starter": "Starter",
   "library.placeNamed": "Tempatkan {name}: klik di model",
   "library.figuresTip": "Orang, pesepeda, dan mobil datar untuk gambaran ukuran di sepanjang jalur dan jalan",

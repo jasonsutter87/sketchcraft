@@ -18,7 +18,7 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Replace selected.** Select components, then right-click another one in the Library (one already in the model, a
   saved part or a built-in) to swap them in place, in one undo step. Each keeps its tag, its material and the name you
   gave it. A part inside a component keeps its top where it was. A part on its own in the model or in a group keeps its
-  bottom, and doors and windows keep their head height. **Replace selected, keep bottom** keeps the bottom of any part.
+  bottom, and doors and windows keep their head height. **Replace selected, keep bottom** keeps any part's own bottom.
 
 ### Changed
 - The `close` command steps out one level; `{"cmd":"close","all":true}` goes back to the model. While a component is

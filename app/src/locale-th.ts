@@ -3106,6 +3106,7 @@ export default {
   "library.placeIt": "คลิก แล้วคลิกในโมเดลเพื่อวาง",
   "library.replaceSelected": "แทนที่รายการที่เลือก",
   "library.replaceSelectedBottom": "แทนที่รายการที่เลือก โดยคงด้านล่าง",
+  "library.replaceSelectedBottomTip": "คงด้านล่างของชิ้นส่วนเองไว้ที่เดิม สำหรับชิ้นส่วนที่นอนตะแคง จุดนั้นไม่ใช่จุดต่ำสุดของมัน",
   "library.starter": "เริ่มต้น",
   "library.placeNamed": "วาง {name}: คลิกในโมเดล",
   "library.figuresTip": "คน นักปั่นจักรยาน และรถยนต์แบบแบน ให้เห็นขนาดตามทางเดินและถนน",

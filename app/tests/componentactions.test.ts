@@ -51,6 +51,7 @@ describe("Replace selected", () => {
     for (const item of items) item.run?.();
 
     expect(items.map((item) => item.labelId)).toEqual(["library.replaceSelected", "library.replaceSelectedBottom"]);
+    expect(items.map((item) => item.tipId)).toEqual([undefined, "library.replaceSelectedBottomTip"]);
     expect(sent).toEqual([
       { cmd: "replace_component", ids: [1], component: 7 },
       { cmd: "replace_component", ids: [1], component: 7, align: "bottom" },

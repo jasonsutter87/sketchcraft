@@ -3106,6 +3106,7 @@ export default {
   "library.placeIt": "Cliquez, puis cliquez dans le modèle pour le placer.",
   "library.replaceSelected": "Remplacer la sélection",
   "library.replaceSelectedBottom": "Remplacer la sélection, garder la base",
+  "library.replaceSelectedBottomTip": "Garde en place la base propre à la pièce. Sur une pièce couchée sur le côté, ce n'est pas son point le plus bas.",
   "library.starter": "Démarrage",
   "library.placeNamed": "Placer {name} : cliquez dans le modèle",
   "library.figuresTip": "Personnes, cyclistes et voitures plates pour donner l'échelle le long des chemins et des rues",

@@ -24,6 +24,11 @@ export function replaceItems(tile: string, ids: number[], run: (command: Record<
   const command = replaceCommand(tile, ids);
   return [
     { label: "Replace selected", labelId: "library.replaceSelected", run: () => void run(command) },
-    { label: "Replace selected, keep bottom", labelId: "library.replaceSelectedBottom", run: () => void run({ ...command, align: "bottom" }) },
+    {
+      label: "Replace selected, keep bottom",
+      labelId: "library.replaceSelectedBottom",
+      tipId: "library.replaceSelectedBottomTip",
+      run: () => void run({ ...command, align: "bottom" }),
+    },
   ];
 }

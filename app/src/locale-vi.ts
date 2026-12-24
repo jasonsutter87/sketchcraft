@@ -3106,6 +3106,7 @@ export default {
   "library.placeIt": "Nhấp, rồi nhấp trong mô hình để đặt nó.",
   "library.replaceSelected": "Thay thế mục đã chọn",
   "library.replaceSelectedBottom": "Thay thế mục đã chọn, giữ đáy",
+  "library.replaceSelectedBottomTip": "Giữ nguyên vị trí đáy của chính bộ phận. Với bộ phận nằm nghiêng, đó không phải điểm thấp nhất của nó.",
   "library.starter": "Mẫu khởi đầu",
   "library.placeNamed": "Đặt {name}: nhấp trong mô hình",
   "library.figuresTip": "Người, người đi xe đạp và xe hơi phẳng để có cảm giác kích thước dọc lối đi và đường phố",

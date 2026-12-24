@@ -18,7 +18,8 @@ Checked items are in `main`.
   which puts the new part's origin on the old one's, Replace lines the parts up by shape: doors and windows keep their
   place on the wall and their head height (never reaching below the wall's foot), parts inside a component keep their top centre, and parts on their
   own in the model or in a group keep their bottom centre. The `replace_component` commands take `align: "top"` or `"bottom"` to
-  force one, or `"origin"` for SketchUp's behaviour
+  force one (the part's own top or bottom, which on a part lying on its side is not its highest or lowest point), or
+  `"origin"` for SketchUp's behaviour
 - [x] **Solid Tools**: outer shell, union, intersect, subtract, trim, split; solid check and volume
 - [x] **Intersect Faces** (with model / with selection)
 - [x] **Sandbox**: from contours, from scratch, smoove, stamp, drape, flip edge

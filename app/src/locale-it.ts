@@ -3106,6 +3106,7 @@ export default {
   "library.placeIt": "Clicca, poi clicca nel modello per posizionarlo.",
   "library.replaceSelected": "Sostituisci selezionati",
   "library.replaceSelectedBottom": "Sostituisci selezionati, mantieni la base",
+  "library.replaceSelectedBottomTip": "Mantiene dov'era la base propria del pezzo. In un pezzo coricato su un fianco non è il suo punto più basso.",
   "library.starter": "Iniziali",
   "library.placeNamed": "Posiziona {name}: clicca nel modello",
   "library.figuresTip": "Persone, ciclisti e auto piatte per dare un senso di scala lungo percorsi e strade",

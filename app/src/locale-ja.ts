@@ -3106,6 +3106,7 @@ export default {
   "library.placeIt": "クリックしてからモデル内をクリックすると配置できます。",
   "library.replaceSelected": "選択したものを置き換える",
   "library.replaceSelectedBottom": "選択したものを置き換える（底面を固定）",
+  "library.replaceSelectedBottomTip": "部品自身の底面の位置を保ちます。横倒しの部品では、そこは最も低い点ではありません。",
   "library.starter": "スターター",
   "library.placeNamed": "{name} を配置: モデル内をクリック",
   "library.figuresTip": "通路や道路沿いのスケール感を出すための人物、自転車、平面の車",

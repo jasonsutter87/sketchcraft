@@ -3106,6 +3106,7 @@ export default {
   "library.placeIt": "클릭한 다음 모델에서 클릭하여 배치하세요.",
   "library.replaceSelected": "선택 항목 바꾸기",
   "library.replaceSelectedBottom": "선택 항목 바꾸기, 바닥 유지",
+  "library.replaceSelectedBottomTip": "부품 자체의 바닥을 원래 위치에 둡니다. 옆으로 누운 부품에서는 그곳이 가장 낮은 지점이 아닙니다.",
   "library.starter": "스타터",
   "library.placeNamed": "{name} 배치: 모델에서 클릭",
   "library.figuresTip": "길과 도로를 따라 크기 감각을 주는 사람, 자전거 타는 사람, 납작한 자동차",

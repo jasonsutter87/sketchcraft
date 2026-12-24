@@ -55,7 +55,8 @@ what you're swapping:
   it was, so it stays on the floor.
 
 For a plinth or a seat inside a component, choose **Replace selected, keep bottom** instead. It keeps the middle of
-the bottom wherever the part is.
+the bottom wherever the part is. It is the part's own bottom: on a part lying on its side, that is not its lowest
+point.
 
 This works wherever each part's own zero point is. Each placement keeps its turn and scale, group and tag. It keeps
 a name you gave it, and of its Component Options only the material. Dimensions attached to it come loose. The old component stays in the model until you purge it.

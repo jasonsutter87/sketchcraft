@@ -3105,6 +3105,7 @@ export default {
   "library.placeIt": "ກົດ, ແລ້ວກົດໃນໂມເດວເພື່ອວາງ.",
   "library.replaceSelected": "ແທນທີ່ລາຍການທີ່ເລືອກ",
   "library.replaceSelectedBottom": "ແທນທີ່ລາຍການທີ່ເລືອກ, ຮັກສາດ້ານລຸ່ມ",
+  "library.replaceSelectedBottomTip": "ຮັກສາດ້ານລຸ່ມຂອງຊິ້ນສ່ວນເອງໄວ້ບ່ອນເກົ່າ. ສຳລັບຊິ້ນສ່ວນທີ່ນອນຕະແຄງ, ຈຸດນັ້ນບໍ່ແມ່ນຈຸດຕໍ່າສຸດຂອງມັນ.",
   "library.starter": "ຊຸດເລີ່ມຕົ້ນ",
   "library.placeNamed": "ວາງ {name}: ກົດໃສ່ໃນໂມເດວ",
   "library.figuresTip": "ຮູບຄົນ, ຄົນຂີ່ລົດຖີບ ແລະ ລົດໃຫຍ່ແບບແຜ່ນຮາບ ເພື່ອໃຫ້ຮູ້ຂະໜາດຕາມທາງຍ່າງ ແລະ ຖະໜົນ",

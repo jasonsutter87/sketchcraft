@@ -3106,6 +3106,7 @@ export default {
   "library.placeIt": "Klicken Sie, dann ins Modell, um es zu platzieren.",
   "library.replaceSelected": "Ausgewählte ersetzen",
   "library.replaceSelectedBottom": "Ausgewählte ersetzen, Unterkante halten",
+  "library.replaceSelectedBottomTip": "Hält die eigene Unterseite des Teils an ihrem Platz. Bei einem liegenden Teil ist das nicht sein tiefster Punkt.",
   "library.starter": "Starter",
   "library.placeNamed": "{name} platzieren: ins Modell klicken",
   "library.figuresTip": "Personen, Radfahrer und flache Autos für ein Größengefühl entlang von Wegen und Straßen",

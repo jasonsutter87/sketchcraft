@@ -19,6 +19,7 @@ export interface MenuItem {
   label: string;
   /** the label already put into the language (when it has names in it) */
   labelText?: string;
+  tipId?: string;
   key?: string;
   danger?: boolean;
   /** shown greyed out and does nothing (Paste with an empty clipboard) */
@@ -242,6 +243,7 @@ export function ContextMenu({ x, y, items, close }: { x: number; y: number; item
             <button
               key={it.label}
               className={it.danger ? "danger" : ""}
+              title={it.tipId ? t(it.tipId) : undefined}
               disabled={it.disabled}
               aria-checked={it.checked}
               role={it.checked === undefined ? undefined : "menuitemcheckbox"}
