@@ -247,3 +247,20 @@ it("a command that broke is not done a second time: nobody knows whether it ran"
   await s.later(async () => void (await s.go({ cmd: "bend" })));
   expect(ran).toEqual(["bend"]);
 });
+
+it("a command that worked but changed nothing is no step: closing leaves the person's own last one alone", async () => {
+  const e = stack();
+  const s = previewSteps(async (cmd) => (cmd.cmd === "decimate" ? { ok: true, unchanged: true, rev: 1 } : e.run(cmd)));
+  await e.run({ cmd: "box" });
+  await s.later(async () => void (await s.go({ cmd: "decimate" })));
+  expect(s.shown.current).toBe(false);
+  expect(await s.takeBack()).toBe(true);
+  expect(e.steps).toEqual(["box"]);
+  // and after a preview that did change the model, the same: only that preview goes
+  await s.later(async () => void (await s.go({ cmd: "bend" })));
+  expect(s.shown.current).toBe(true);
+  await s.takeBack();
+  await s.later(async () => void (await s.go({ cmd: "decimate" })));
+  await s.takeBack();
+  expect(e.steps).toEqual(["box"]);
+});

@@ -23,7 +23,7 @@ export function SimplifyDialog({ sel: opened, run, look, onClose, onSay, onDone,
   // in a room every step goes to everybody's model: no live preview there
   const [room] = useState(inRoom);
   const steps = usePreviewStep(run, setLost);
-  const { shown, later, last, takeBack } = steps;
+  const { later, last, takeBack } = steps;
   // the window is closing (Cancel, Escape, ✕), or Apply is running: neither is started twice
   const leaving = useRef<"cancel" | "apply" | null>(null);
   const gone = useRef(false);
@@ -61,7 +61,7 @@ export function SimplifyDialog({ sel: opened, run, look, onClose, onSay, onDone,
         await takeBack();
         if (steps.lost()) return; // the preview stayed in the model: the tool is not run on top of it
         const made = preview && !room && percent != null && percent < 100 ? simplifyCommand(sel, percent) : null;
-        if (made && "cmd" in made) shown.current = (await steps.go(made.cmd, { quiet: true })).ok === true;
+        if (made && "cmd" in made) await steps.go(made.cmd, { quiet: true });
       });
     }, 300);
     return () => clearTimeout(timer);

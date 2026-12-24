@@ -8,6 +8,7 @@
 //   - the picture beside the settings is taken once for a burst of changes, not once for each
 //   - a start from the welcome screen asks first when the model has work (not when it is empty), is one Undo, and the
 //     big picture opens the starter it shows
+//   - a Simplify with nothing to cut makes no step, so closing it takes back nothing; Space presses a window's buttons
 //   node tools/ui-tests/run.mjs preview-windows
 //   (or on the browser engine: SKETCHCRAFT_ENGINE=wasm SKETCHCRAFT_DOC=/tmp/x SKETCHCRAFT_DEV_PORT=8091 node tools/ui-tests/preview-windows.mjs)
 import { IN_PAGE_ENGINE, PAGE } from '../demos/lib.mjs';
@@ -293,6 +294,50 @@ await story('T-01: a file that cannot be read gives the open model back, and nev
     check(old === work || theirs > 0, `${during} steps meanwhile: ${old} old faces, ${theirs} of ${landed} landed`);
     check(old === work || old === 0, 'the old model is whole or in Undo, never in between');
   }
+});
+
+await story('V-01: a Simplify that has nothing to cut never takes back the step before it', async () => {
+  for (const how of ['Cancel', 'another share', 'Apply']) {
+    await box();
+    const work = (await info()).faces;
+    await openTool(/^Simplify/);
+    await p.waitForFunction(() => /\d/.test(document.querySelector('[data-field="simplify-now"]')?.textContent ?? ''), null, { timeout: 15000 });
+    const share = p.locator('[data-field="simplify-percent"]');
+    await share.fill('95');
+    await wait(1200);
+    if (how === 'another share') {
+      await share.fill('97');
+      await wait(1200);
+    }
+    if (how === 'Apply') await p.locator('[data-action="simplify-apply"]').click();
+    else await p.keyboard.press('Escape');
+    check(await gone(5000), `${how}: the window closes`);
+    await wait(900);
+    check((await info()).faces === work, `${how}: the box is as it was (${(await info()).faces} faces, was ${work})`);
+  }
+});
+
+await story('V-03: Space presses the button it is on while a preview shows', async () => {
+  await box();
+  await openTool(/^Simplify/);
+  await p.waitForFunction(() => /\d/.test(document.querySelector('[data-field="simplify-now"]')?.textContent ?? ''), null, { timeout: 15000 });
+  await p.locator('[data-action="simplify-preset-25"]').focus();
+  await p.keyboard.press('Space');
+  await wait(200);
+  check((await p.locator('[data-field="simplify-percent"]').inputValue()) === '25', 'Space on 25% picks it');
+  await p.keyboard.press('Escape');
+  check(await gone(5000), 'and Escape closes the window');
+  // the same in a window with no preview (the drawing area used to take Space everywhere)
+  await X({ cmd: 'new' });
+  await show();
+  await p.locator('[role=menubar] > .menubar-item > button[data-menu="help"]').click();
+  await p.getByRole('menuitem', { name: /^Welcome/ }).click();
+  await p.waitForSelector('.sheet.welcome');
+  await p.locator('.welcome-starter').last().focus();
+  await p.keyboard.press('Space');
+  check(await p.waitForSelector('.sheet.welcome', { state: 'detached', timeout: 4000 }).then(() => true, () => false), 'Space on a starter opens it');
+  await wait(1200);
+  check((await info()).faces > 0, `and the starter is in (${(await info()).faces} faces)`);
 });
 
 await done();

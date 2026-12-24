@@ -50,7 +50,6 @@ export function DeformDialog({ sel, run, look, onSay, onClose }: { sel: Sel; run
       setMsg({ text: String(r.error ?? ""), bad: true });
       return false;
     }
-    shown.current = true;
     shownFor.current = form;
     const notes = Array.isArray(r.notes) ? (r.notes as string[]) : [];
     setMsg(notes.length ? { text: notes.join(" "), bad: false } : null);

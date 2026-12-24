@@ -73,6 +73,7 @@ import { DEFAULT_SPLINE_SEGMENTS, openingSpot, segmentCount, splinePoints } from
 import { selectMarquee } from "./viewport/marquee";
 import { contextEventAction, isMenuKey, isRightClick } from "./viewport/rightclick";
 import { isMac, isTypingTarget } from "./keymap";
+import { previewOpen } from "./modelpreview";
 import { pictureSize } from "./picturecost";
 import { paintCommand, paintReach } from "./paintmods";
 import { DEFAULT_VPAINT, effectiveRadius, extendStroke, ringPoints, sceneDiagonal, stepRadius, strokeCommand } from "./vertexpaint";
@@ -6073,6 +6074,9 @@ export default function Viewport(props: Props) {
 
     const key = (e: KeyboardEvent) => {
       if (live.current.paused) return;
+      // a key pressed in a window is that window's (Space presses its button), and while one shows a preview the model under
+      // it is left alone; a Space held since before still comes up
+      if (!(e.type === "keyup" && st.current.space) && (previewOpen() || (e.target instanceof Element && e.target.closest(".sheet-backdrop")))) return;
       const typing = isTypingTarget(e.target);
       // the keyboard's way to the context menu: the Menu key or Shift+F10, for the current selection
       if (e.type === "keydown" && isMenuKey(e) && !typing) {

@@ -1399,7 +1399,8 @@ function ModelingApp() {
       // a window shows a preview (Simplify, Bend/Taper/Twist): the model under it isn't the person's until Apply, so no
       // shortcut changes it (Undo would move the wrong step, New would keep a preview nobody applied). Escape is the window's.
       if (previewOpen()) {
-        if (combo && (keymap.resolved().byCombo.get(combo) || combo === "Mod+Y")) e.preventDefault();
+        // (a plain key such as Space still presses the button it is on)
+        if (combo?.startsWith("Mod+") && (keymap.resolved().byCombo.get(combo) || combo === "Mod+Y")) e.preventDefault();
         return;
       }
       // SubD mode has its own keys (the viewport handles them); only Undo and Redo work from here

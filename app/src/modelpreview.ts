@@ -52,11 +52,14 @@ export function previewSteps(run: Run, onLost: (why: Lost) => void = () => {}) {
   const steps = {
     shown,
     /** run the window's own command (a preview's, or the one Apply keeps): its answer says which revision the model is at with
-     *  it in. One that breaks may or may not have run: the window is lost, so it isn't done a second time on top. */
+     *  it in, and `shown` whether it made a step to take back. One that breaks may or may not have run: the window is lost, so it isn't done a second time on top. */
     go: async (cmd: Record<string, unknown>, how?: { quiet?: boolean }) => {
       const r = await ask(cmd, how);
       if (r.broke) lose("failed");
-      if (r.ok && typeof r.rev === "number") rev = r.rev;
+      // a command can work and change nothing (Simplify with nothing to cut says `unchanged`): that is no undo step, and
+      // taking "it" back would take back the person's own last one
+      shown.current = r.ok === true && r.unchanged !== true;
+      rev = shown.current && typeof r.rev === "number" ? r.rev : null;
       return r;
     },
     /** the preview stayed in the model (see `takeBack`): nothing more is previewed or applied, the window can only be closed; says why */
