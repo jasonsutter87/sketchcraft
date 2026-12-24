@@ -200,7 +200,7 @@ describe.skipIf(!bin)("Tile and paving patterns in the engine", () => {
     const objs = await solids();
     const vol = objs.filter((o) => o.volume).reduce((n, o) => n + o.volume!, 0);
     const stats = p.out.shown!.text;
-    const covered = Number(/on ([\d.]+) m²/.exec(stats)![1]);
+    const covered = Number(/on ([\d.]+) m²/.exec(stats ?? "")![1]);
     expect(vol / 0.02).toBeCloseTo(covered, 0);
     // never inside the hole: nothing reaches into x 1..2, y 1..2
     const b = (await engine.run({ cmd: "info" })).bounds;

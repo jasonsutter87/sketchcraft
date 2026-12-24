@@ -17,7 +17,6 @@ const lShape = { outer: [[0, 0, 0], [0.9, 0, 0], [0.9, 0.4, 0], [0.5, 0.4, 0], [
 const holed = { outer: rectShape.outer, holes: [Array.from({ length: 20 }, (_, i) => [0.45 + 0.12 * Math.cos((i / 20) * 2 * Math.PI), 0.3 + 0.12 * Math.sin((i / 20) * 2 * Math.PI), 0])] };
 const sizes: Record<string, number> = { Honeycomb: 0.06, Voronoi: 0.07, Louvres: 0.05, Slats: 0.04, "Round holes": 0.04, "Slot holes": 0.03, "Diamond lattice": 0.06, "Moorish star": 0.2 };
 
-const area = (r: number[][]) => Math.abs(r.reduce((s, p, i) => s + (p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1]) / 2, 0));
 const segDist = (p: number[], a: number[], b: number[]) => {
   const dx = b[0] - a[0], dy = b[1] - a[1];
   const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
