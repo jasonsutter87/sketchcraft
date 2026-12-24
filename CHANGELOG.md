@@ -7,6 +7,11 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Gears plugin (download).** True involute spur, helical, herringbone, ring, rack and bevel gears by module or diametral pitch, with
+  backlash, a bore with an ISO keyway, a hub, and undercut handled or warned about. **Gear pair…** makes two that mesh, at the
+  right centre distance and turned to fit. Refs #865.
+- **Bolts, nuts and washers plugin (download).** Metric M3 to M24 and inch 1/4 to 3/4 (UNC) hex, socket cap, countersunk and button head screws with a real helical thread, a light ring thread or a smooth shank, hex and jam nuts, flat washers, a bolt set put together round the thickness it clamps, a 3D-print clearance that opens the thread so printed parts turn, and the clearance, tapped, counterbore and nut trap hole sizes for each size. Refs #865.
+- **Finger-joint boxes plugin (download).** Boxes of flat sheet for a laser cutter or CNC router, joined by fingers that fit exactly (the corners are always filled and nothing overlaps). Inside or outside size, sheet thickness, finger width and kerf, a closed, open or sliding lid, and dividers across and along. Makes the box put together (a group per part), the parts laid flat for the Cut plan and DXF export, or both. Refs #865.
 - **Trees and plants plugin (a download).** Grow a broadleaf tree, conifer (spruce, pine or cypress), palm, birch, willow,
   shrub, hedge, grass clump or potted plant from a seed. Choose its height, spread, season, leaf colour, flowers and a
   detail from low poly to detailed; the triangle count is shown. Each plant is a component with its bark and leaves as
