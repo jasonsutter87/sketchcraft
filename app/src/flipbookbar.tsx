@@ -108,7 +108,7 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
     const fs = framesRef.current;
     const f = fs.find((x) => x.n === n);
     if (!f) return;
-    await exec({ cmd: "close" });
+    await exec({ cmd: "close", all: true });
     // the frames are a render behind: a group this bar made a moment ago may not be in them yet, so it is remembered
     // (two quick opens of one frame used to make two "Frame N" groups)
     const known = f.trace ?? rememberedTrace(n, groupsRef.current);
@@ -207,7 +207,7 @@ export function FlipbookBar({ scene, run, refresh, busy = false }: { scene: Scen
     if (f.trace === null) return setMsg(t("flip.nothingToCopy"));
     setMsg("");
     // the next frame's own tracing goes, and the copy takes its place
-    await exec({ cmd: "close" });
+    await exec({ cmd: "close", all: true });
     if (next.trace !== null) await exec({ cmd: "delete", ids: [next.trace] });
     const c = await exec({ cmd: "copy", group: f.trace, by: [0, 0, 0], name: traceName(next.n) });
     const id = typeof c.group === "number" ? c.group : null;

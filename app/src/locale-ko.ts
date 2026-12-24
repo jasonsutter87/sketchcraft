@@ -1803,7 +1803,7 @@ export default {
   "app.bg.default": "격자가 있는 단색",
   "app.extensions": "확장 프로그램",
   "app.lineWeights": "선 굵기",
-  "app.closeFirst": "편집 중인 컴포넌트를 먼저 닫으세요: 컴포넌트를 편집하는 동안에는 그 안에 배치할 수 없습니다.",
+  "app.closeFirst": "편집 중인 컴포넌트를 먼저 닫으세요.",
   "app.trayEmpty": "항목을 선택하면 자세한 정보가 표시됩니다.",
   "app.document": "문서",
   "app.groups": "그룹",

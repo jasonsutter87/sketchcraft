@@ -1803,7 +1803,7 @@ export default {
   "app.bg.default": "Jednolite z siatką",
   "app.extensions": "Rozszerzenia",
   "app.lineWeights": "Grubości linii",
-  "app.closeFirst": "Najpierw zamknij edytowany komponent: nie można umieszczać w komponencie podczas jego edycji.",
+  "app.closeFirst": "Najpierw zamknij edytowany komponent.",
   "app.trayEmpty": "Zaznacz coś, aby zobaczyć szczegóły.",
   "app.document": "Dokument",
   "app.groups": "Grupy",

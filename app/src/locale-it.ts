@@ -1803,7 +1803,7 @@ export default {
   "app.bg.default": "Semplice con griglia",
   "app.extensions": "Estensioni",
   "app.lineWeights": "Spessori di linea",
-  "app.closeFirst": "Chiudi prima il componente che stai modificando: non puoi inserire in un componente mentre ne modifichi uno.",
+  "app.closeFirst": "Chiudi prima il componente che stai modificando.",
   "app.trayEmpty": "Seleziona qualcosa per vederne i dettagli.",
   "app.document": "Documento",
   "app.groups": "Gruppi",

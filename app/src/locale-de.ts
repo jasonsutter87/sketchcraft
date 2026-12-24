@@ -1803,7 +1803,7 @@ export default {
   "app.bg.default": "Schlicht mit Raster",
   "app.extensions": "Plugins",
   "app.lineWeights": "Linienstärken",
-  "app.closeFirst": "Schließen Sie zuerst die Komponente, die Sie bearbeiten: Beim Bearbeiten einer Komponente kann nicht in eine Komponente platziert werden.",
+  "app.closeFirst": "Schließen Sie zuerst die Komponente, die Sie bearbeiten.",
   "app.trayEmpty": "Wählen Sie etwas aus, um Details zu sehen.",
   "app.document": "Dokument",
   "app.groups": "Gruppen",

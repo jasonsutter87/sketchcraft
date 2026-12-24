@@ -1803,7 +1803,7 @@ export default {
   "app.bg.default": "Liso con cuadrícula",
   "app.extensions": "Extensiones",
   "app.lineWeights": "Grosores de línea",
-  "app.closeFirst": "Cierra primero el componente que estás editando: no puedes colocar dentro de un componente mientras editas uno.",
+  "app.closeFirst": "Cierra primero el componente que estás editando.",
   "app.trayEmpty": "Selecciona algo para ver sus detalles.",
   "app.document": "Documento",
   "app.groups": "Grupos",

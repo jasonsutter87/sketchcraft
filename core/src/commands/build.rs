@@ -7,6 +7,11 @@ use anyhow::anyhow;
 
 impl Engine {
     pub(super) fn run_build(&mut self, cmd: Command) -> Result<Value> {
+        let frame = crate::editing::PlacingFrame::of(&self.model, &self.open_path);
+        let placed_asset = match &cmd {
+            Command::Insert { asset, .. } if self.ctx.is_some() => crate::assets::existing(&self.model, asset)?,
+            _ => None,
+        };
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
             Command::RaiseWalls { group, height, max_thickness, sill, head } => {
@@ -142,10 +147,15 @@ impl Engine {
             }
             Command::Column { at, size, height, round } => json!({"group": m.build_part(Part::Column { at, size, height, round })?.0}),
             Command::Insert { asset, at, rotate, host } => {
-                let def = crate::assets::definition(m, &asset)?;
+                let def = match placed_asset {
+                    Some(def) => def,
+                    None => crate::assets::definition(m, &asset)?,
+                };
+                frame.check(m, def)?;
                 // a door or window placed into a wall cuts it: the same net as the Door and Window tools
                 let (instance, opening) = m.keep_closed(|m| {
                     let i = m.place(def, v3(at), rotate, None)?;
+                    frame.settle(m, i);
                     Ok((i, place_cut(m, i, host)))
                 })?;
                 json!({"instance": instance, "component": def, "opening": opening})

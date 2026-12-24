@@ -491,7 +491,10 @@ pub enum Command {
     ComponentFaceMe { id: Id, on: bool },
     /// Open a group, or a component's definition through one of its placements; `close` to finish.
     Edit { id: Id },
-    Close,
+    Close {
+        #[serde(default)]
+        all: bool,
+    },
     /// Turn a component placement back into plain geometry.
     Explode { id: Id },
     /// List the component library.

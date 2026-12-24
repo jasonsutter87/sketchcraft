@@ -6,6 +6,20 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Open a component inside a component.** Double-click a desk, then a leg in it, and edit the leg: every desk
+  changes. Esc or a click outside steps out one level. While a component is open you can select its parts, and placing
+  from the Library puts the new part inside it.
+
+### Changed
+- The `close` command steps out one level; `{"cmd":"close","all":true}` goes back to the model. While a component is
+  open, `edit` opens only what is inside it.
+
+### Fixed
+- The copy of a component you double-click is the one you edit, not the first one placed.
+- Exploding a component no longer loses the components placed inside it.
+- Explode, Vertex Paint and listing components work while a component is open.
+
 ## [0.3.25] - 2026-12-22
 
 The section cuts version: SketchUp files bring their section cuts with them, renders show what they are doing, and big

@@ -82,7 +82,7 @@ impl Engine {
             self.model = opened;
             self.oversize = self.model.over_limits();
             self.read_only = None;
-            self.ctx = None;
+            self.close_all();
             self.batch = None;
             self.names.clear();
             return Ok(layout_result(r, None));
@@ -185,7 +185,7 @@ impl Engine {
                 // that opens the file must not draw into someone else's open group (and tie its work to that group's undo)
                 self.model.active_group = None;
                 self.batch = None;
-                self.ctx = None;
+                self.close_all();
                 self.names.clear();
                 let mut v = json!({"path": if from_data { None } else { Some(&path) }, "faces": self.model.faces.len(), "read_only": self.read_only.as_ref().map(|r| r.reasons.clone()), "stamp": stamp.map(|s| s.to_token())});
                 if !sheets_clamped.is_empty() {

@@ -1803,7 +1803,7 @@ export default {
   "app.bg.default": "纯色带网格",
   "app.extensions": "延长线",
   "app.lineWeights": "线宽",
-  "app.closeFirst": "请先关闭正在编辑的组件：编辑组件时无法将对象放入组件中。",
+  "app.closeFirst": "请先关闭正在编辑的组件。",
   "app.trayEmpty": "选择对象即可查看其详细信息。",
   "app.document": "文档",
   "app.groups": "组",

@@ -1803,7 +1803,7 @@ export default {
   "app.bg.default": "Düz, ızgaralı",
   "app.extensions": "Uzantılar",
   "app.lineWeights": "Çizgi kalınlıkları",
-  "app.closeFirst": "Önce düzenlediğiniz bileşeni kapatın: bir bileşeni düzenlerken bileşenin içine yerleştirme yapılamaz.",
+  "app.closeFirst": "Önce düzenlediğiniz bileşeni kapatın.",
   "app.trayEmpty": "Ayrıntılarını görmek için bir şey seçin.",
   "app.document": "Belge",
   "app.groups": "Gruplar",

@@ -1803,7 +1803,7 @@ export default {
   "app.bg.default": "Trơn có lưới",
   "app.extensions": "Tiện ích mở rộng",
   "app.lineWeights": "Độ dày nét",
-  "app.closeFirst": "Hãy đóng thành phần đang sửa trước: không thể đặt vào thành phần khi đang sửa một thành phần.",
+  "app.closeFirst": "Hãy đóng thành phần đang sửa trước.",
   "app.trayEmpty": "Hãy chọn thứ gì đó để xem chi tiết.",
   "app.document": "Tài liệu",
   "app.groups": "Nhóm",

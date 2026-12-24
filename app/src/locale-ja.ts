@@ -1803,7 +1803,7 @@ export default {
   "app.bg.default": "無地（グリッド付き）",
   "app.extensions": "延長線",
   "app.lineWeights": "線の太さ",
-  "app.closeFirst": "先に編集中のコンポーネントを閉じてください。コンポーネントの編集中は、コンポーネント内に配置できません。",
+  "app.closeFirst": "先に編集中のコンポーネントを閉じてください。",
   "app.trayEmpty": "何かを選択すると詳細が表示されます。",
   "app.document": "ドキュメント",
   "app.groups": "グループ",
