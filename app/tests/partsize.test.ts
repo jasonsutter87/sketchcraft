@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changedAttrs, lengthAttr, lengthAttrs, moveCommand, onePart, resizeCommand } from "../src/partsize";
+import { changedAttrs, lengthAttr, lengthAttrs, moveCommand, onePart, refusedLength, resizeCommand } from "../src/partsize";
 import { parseLengths, parseOneLength } from "../src/units";
 
 const sel = (instances: number[], groups: number[] = []) => ({ faces: [], edges: [], groups, instances });
@@ -45,6 +45,19 @@ describe("a single length field", () => {
     for (const bad of ["", "abc", "650,", "8, 12", "1,2,3", "1.000,5", "60xx"]) expect(parseOneLength(bad, "mm"), bad).toBeNaN();
   });
 
+  it("refuses a comma with exactly three digits after it, which could mean thousands", () => {
+    for (const bad of ["1,500", "-1,500", "0,125", ",500", "1,500mm", "1,500 m"]) expect(parseOneLength(bad, "mm"), bad).toBeNaN();
+  });
+
+  it("still reads other decimal commas, and the same numbers without one", () => {
+    expect(read("0,6", "m")).toBe(0.6);
+    expect(read("650,5")).toBe(0.6505);
+    expect(read("12,25", "m")).toBe(12.25);
+    expect(read("1,5", "m")).toBe(1.5);
+    expect(read("1,5000", "m")).toBe(1.5);
+    expect(read("1500")).toBe(1.5);
+  });
+
   it("leaves the measurements box's lists as they were", () => {
     expect(parseLengths("8,12", "m")).toEqual([8, 12]);
   });
@@ -64,6 +77,16 @@ describe("a typed lenx, leny or lenz", () => {
 
   it("passes numbers, formulas and unreadable text to the engine as typed", () => {
     for (const typed of ["0.4", "=lenx/2", "lenx/2", "min(1,2)", "parent!width", "1/2", "abc", "3e-1", ""]) expect(lengthAttr("lenz", typed)).toBe(typed);
+  });
+
+  it("is refused when its comma could mean thousands", () => {
+    expect(refusedLength({ material: "1,500", lenx: "0,6", LenZ: "1,500mm" })).toBe("1,500mm");
+    expect(refusedLength({ lenz: "1,500" })).toBe("1,500");
+  });
+
+  it("is not refused for formulas, other attributes or readable lengths", () => {
+    for (const typed of ["=min(1,500)", "min(1,500)", "12,25", "1500", "abc"]) expect(refusedLength({ lenz: typed }), typed).toBeUndefined();
+    expect(refusedLength({ material: "1,500" })).toBeUndefined();
   });
 
   it("leaves other attributes alone", () => {

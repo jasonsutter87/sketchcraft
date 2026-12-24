@@ -50,6 +50,8 @@ part keeps its middle, and its bottom upright. A thing outside any component or
 group keeps its low corner. These fields read a decimal comma (`650,5`) and the
 units mm, cm and m (`60cm`), and say so when they can't read what you typed. The
 `lenx`, `leny` and `lenz` attributes read the same, with a bare number in metres.
+A comma followed by exactly three digits (`1,500`) is refused, because it could mean
+a thousand: type `1500` or `1.5`.
 **Turn by** rotates it by that many
 degrees around X, Y or Z, and **Flip** mirrors it along an axis. Below are
 **Make group**, **Make component**, **Hide** and **Delete**, then **Layers**

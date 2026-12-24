@@ -1,5 +1,5 @@
 import type { Sel } from "./selection";
-import { parseOneLength } from "./units";
+import { parseLength, parseOneLength, thousandsComma } from "./units";
 
 export type Size = [number, number, number];
 
@@ -13,8 +13,19 @@ export function moveCommand(ids: number[], axis: number, value: number): Record<
   return { cmd: "move", ids, to: { axis, value } };
 }
 
+const isLengthAttr = (name: string) => /^len[xyz]$/i.test(name);
+
+export function refusedLength(attrs: Record<string, string>): string | undefined {
+  const ambiguous = ([name, typed]: [string, string]) =>
+    isLengthAttr(name) &&
+    thousandsComma(typed) &&
+    Number.isFinite(parseLength(typed.replace(",", "."), "m"));
+
+  return Object.entries(attrs).find(ambiguous)?.[1];
+}
+
 export function lengthAttr(name: string, typed: string): string {
-  if (!/^len[xyz]$/i.test(name) || /^\s*=/.test(typed) || !/[,a-z'"′″’”]/i.test(typed)) return typed;
+  if (!isLengthAttr(name) || /^\s*=/.test(typed) || !/[,a-z'"′″’”]/i.test(typed)) return typed;
   const meters = parseOneLength(typed, "m");
   return Number.isFinite(meters) ? String(+meters.toFixed(9)) : typed;
 }

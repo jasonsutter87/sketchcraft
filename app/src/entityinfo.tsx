@@ -10,7 +10,7 @@ import { aiName } from "./ai";
 import { labsAi } from "./labs";
 import { OpeningSettings, PartSettings } from "./partsettings";
 import { useLocale } from "./locale";
-import { changedAttrs, lengthAttr, lengthAttrs } from "./partsize";
+import { changedAttrs, lengthAttr, lengthAttrs, refusedLength } from "./partsize";
 import { TagSelect } from "./tagselect";
 
 export function EntityInfo({ scene, sel, run, modeling = false }: { scene: Scene; sel: Sel; run: Run; /** the Model workspace: no building (IFC) class row */ modeling?: boolean }) {
@@ -162,6 +162,9 @@ function ComponentOptions({ id, run }: { id: number; run: Run }) {
   }, [id]);
   if (!opts.length) return null;
   const set = async (name: string, value: string) => {
+    const refused = refusedLength({ [name]: value });
+    if (refused !== undefined) return setErr(t("model.cantRead").replace("{text}", () => refused));
+
     const r = await run({ cmd: "set_attrs", id, attrs: { [name]: lengthAttr(name, value) } });
     setErr(r.ok ? null : (r.error ?? t("entity.didntWork")));
   };
@@ -210,7 +213,12 @@ function AttrEditor({ id, attrs, run, help = true }: { id: number; attrs: Record
     for (const [k, v] of rows) if (k.trim()) next[k.trim()] = v;
     // names that were removed
     for (const k of Object.keys(attrs)) if (!(k in next)) next[k] = "";
-    const r = await run({ cmd: "set_attrs", id, attrs: lengthAttrs(changedAttrs(next, shown)) });
+
+    const changed = changedAttrs(next, shown);
+    const refused = refusedLength(changed);
+    if (refused !== undefined) return setErr(t("model.cantRead").replace("{text}", () => refused));
+
+    const r = await run({ cmd: "set_attrs", id, attrs: lengthAttrs(changed) });
     if (r.ok) {
       setErr(null);
       setVals((r.values as Record<string, number>) ?? {});

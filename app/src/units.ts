@@ -21,9 +21,13 @@ export function parseLength(raw: string, units: Units | string): number {
   return typedLength(raw, units);
 }
 
+const oneComma = (raw: string) => raw.split(",").length === 2 && !raw.includes(".");
+
+export const thousandsComma = (raw: string) => oneComma(raw) && /,\d{3}(?!\d)/.test(raw);
+
 export function parseOneLength(raw: string, units: Units | string): number {
-  const oneComma = raw.split(",").length === 2 && !raw.includes(".");
-  return parseLength(oneComma ? raw.replace(/,(?=\d)/, ".") : raw, units);
+  if (thousandsComma(raw)) return Number.NaN;
+  return parseLength(oneComma(raw) ? raw.replace(/,(?=\d)/, ".") : raw, units);
 }
 
 /** Split typed text into lengths: "8,12", "8' 12'", "10'6\" 12'". */

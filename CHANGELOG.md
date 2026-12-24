@@ -54,7 +54,8 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Lengths typed with a comma or a unit are read.** Position, Size and the `lenx`, `leny` and `lenz` attributes take
   `0,6`, `650,5`, `450mm`, `60cm` and `0.6m`; a bare number in those attributes is still metres. Text that can't be
   read now shows a message and changes nothing, and `set_attrs` refuses such a length from plugins and agents too.
-  Escape in these fields no longer applies what you had typed.
+  Escape in these fields no longer applies what you had typed. A comma followed by exactly three digits (`1,500`) is
+  refused, because it could mean a thousand.
 - **Size and Position land where you typed, whatever changed meanwhile.** The engine works them out from the model as
   it is when they run, also after a plugin, a script or another program changed the part. Size on the flat side of
   something flat now says why it can't. In an opened component that is turned, they follow the axes on screen. `scale`

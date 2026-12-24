@@ -191,6 +191,14 @@ await type(lenz, 'tall');
 check(await until(async () => (await bad()).includes('tall')), 'lenz says what it cannot read', await bad());
 check((await legSize()) === '0.2 0.1 0.6', 'and changes nothing', await legSize());
 await reads(sizeX, 0.2);
+await type(sizeX, '1,500');
+check(await until(async () => (await bad()).includes('1,500')), 'Size refuses a comma that could mean thousands', await bad());
+check((await legSize()) === '0.2 0.1 0.6', 'and keeps the size', await legSize());
+await reads(sizeX, 0.2);
+await type(lenz, '1,500');
+const attrError = p.locator('.attrs .attr-err');
+check(await until(async () => (await attrError.allTextContents()).join().includes('1,500')), 'lenz refuses it too', await attrError.allTextContents());
+check((await legSize()) === '0.2 0.1 0.6', 'and keeps the length', await legSize());
 const behindTheBack = async (field, text, change) => {
   await field.fill(text);
   await X(change);
