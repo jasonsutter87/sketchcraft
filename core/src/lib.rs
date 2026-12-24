@@ -30,6 +30,7 @@ pub mod community;
 #[cfg(not(any(target_family = "wasm", target_os = "android")))]
 pub mod community_send;
 pub mod components;
+mod contact;
 pub mod deadline;
 mod denoise;
 pub mod deform;

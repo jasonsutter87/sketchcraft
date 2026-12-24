@@ -2,7 +2,7 @@
 //! flattened "what's actually visible" view every renderer and exporter uses.
 
 use crate::geom;
-use crate::model::{Definition, Face, Group, Id, Instance, Model};
+use crate::model::{Definition, Edge, Face, Group, Id, Instance, Model};
 use anyhow::{anyhow, bail, Result};
 use glam::{DMat4, DVec3};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -222,12 +222,151 @@ impl Model {
     /// A component's own size (its definition's bounds), for Dynamic
     /// Component lengths.
     fn def_size(root: &Model, def: &crate::model::Definition) -> DVec3 {
-        let mut fs = Vec::new();
-        def.model.collect_faces(root, DMat4::IDENTITY, Some(0), None, None, &Default::default(), &mut fs, 1, None);
-        let mut it = fs.iter().flat_map(|f| f.outer.iter());
-        let Some(first) = it.next() else { return DVec3::ZERO };
-        let (lo, hi) = it.fold((*first, *first), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        let (lo, hi) = Self::def_bounds(root, def, &Default::default());
         hi - lo
+    }
+
+    fn def_bounds(root: &Model, def: &crate::model::Definition, scope: &BTreeMap<String, f64>) -> (DVec3, DVec3) {
+        let mut fs = Vec::new();
+        def.model.collect_faces(root, DMat4::IDENTITY, Some(0), None, None, scope, &mut fs, 1, None);
+        let mut it = fs.iter().flat_map(|f| f.outer.iter());
+        let Some(first) = it.next() else { return (DVec3::ZERO, DVec3::ZERO) };
+        it.fold((*first, *first), |(lo, hi), p| (lo.min(*p), hi.max(*p)))
+    }
+
+    pub(crate) fn own_size((drawn, low, high): (DMat4, DVec3, DVec3)) -> DVec3 {
+        let lengths = [drawn.x_axis, drawn.y_axis, drawn.z_axis].map(|axis| axis.truncate().length());
+        (high - low) * DVec3::from(lengths)
+    }
+
+    pub(crate) fn shown_transform(root: &Model, open_path: &[Id]) -> DMat4 {
+        crate::editing::walk(root, open_path).transform
+    }
+
+    pub(crate) fn shown_bounds(root: &Model, open_path: &[Id], ids: &[Id]) -> Result<(DVec3, DVec3)> {
+        let (active, scope, _) = Self::opened(root, open_path);
+        let into = Self::shown_transform(root, open_path);
+        let mut points = Vec::new();
+        for &id in ids {
+            active.shown_points(root, &scope, id, &mut points)?;
+        }
+        active.shown_loose_points(root, &scope, ids, &mut points);
+
+        let mut points = points.into_iter().map(|p| into.transform_point3(p));
+        let Some(first) = points.next() else { bail!("there is nothing there to measure") };
+        Ok(points.fold((first, first), |(low, high), p| (low.min(p), high.max(p))))
+    }
+
+    fn shown_points(&self, root: &Model, scope: &BTreeMap<String, f64>, id: Id, out: &mut Vec<DVec3>) -> Result<()> {
+        if self.instances.contains_key(&id) {
+            out.extend(self.drawn_placement(root, id, scope).into_iter().flat_map(|f| f.outer));
+        } else if self.groups.contains_key(&id) {
+            let tree = self.subtrees(&[id]);
+            let inside = |g: Option<Id>| g.is_some_and(|g| tree.contains(&g));
+
+            for face in self.faces.values().filter(|f| inside(f.group)) {
+                self.shown_face_points(face, out);
+            }
+            for (&iid, _) in self.instances.iter().filter(|(_, i)| inside(i.parent)) {
+                out.extend(self.drawn_placement(root, iid, scope).into_iter().flat_map(|f| f.outer));
+            }
+        } else if let Some(face) = self.faces.get(&id) {
+            self.shown_face_points(face, out);
+        } else if !self.edges.contains_key(&id) && !self.vertices.contains_key(&id) {
+            bail!("no entity {id}");
+        }
+        Ok(())
+    }
+
+    fn shown_face_points(&self, face: &Face, out: &mut Vec<DVec3>) {
+        if !face.hidden && self.group_visible(face.group) {
+            out.extend(face.outer.iter().map(|&v| self.p(v)));
+        }
+    }
+
+    fn shown_loose_points(&self, root: &Model, scope: &BTreeMap<String, f64>, ids: &[Id], out: &mut Vec<DVec3>) {
+        let no_faces = out.is_empty();
+        let named_vertices = ids.iter().filter_map(|id| self.vertices.get(id));
+        out.extend(named_vertices.filter(|v| self.group_visible(v.group)).map(|v| v.p));
+
+        if !no_faces && !ids.iter().any(|id| self.edges.contains_key(id)) {
+            return;
+        }
+        let used = self.edge_use();
+        for &id in ids {
+            if let Some(edge) = self.edges.get(&id) {
+                self.visible_edge_points(edge, &used, out);
+            } else if no_faces {
+                self.inner_edge_points(root, scope, &used, id, out);
+            }
+        }
+    }
+
+    fn inner_edge_points(&self, root: &Model, scope: &BTreeMap<String, f64>, used: &EdgeUse, id: Id, out: &mut Vec<DVec3>) {
+        if self.instances.contains_key(&id) {
+            self.placement_edge_points(root, scope, id, out);
+        } else if self.groups.contains_key(&id) {
+            let tree = self.subtrees(&[id]);
+            let inside = |g: Option<Id>| g.is_some_and(|g| tree.contains(&g));
+
+            for edge in self.edges.values().filter(|e| inside(e.group)) {
+                self.visible_edge_points(edge, used, out);
+            }
+            for (&iid, _) in self.instances.iter().filter(|(_, i)| inside(i.parent)) {
+                self.placement_edge_points(root, scope, iid, out);
+            }
+        }
+    }
+
+    fn visible_edge_points(&self, edge: &Edge, used: &EdgeUse, out: &mut Vec<DVec3>) {
+        let key = (edge.a.min(edge.b), edge.a.max(edge.b));
+        let shown = !edge.hidden
+            && self.group_visible(edge.group)
+            && used.get(&key).copied().unwrap_or(true);
+        if shown {
+            out.extend([self.p(edge.a), self.p(edge.b)]);
+        }
+    }
+
+    fn placement_edge_points(&self, root: &Model, scope: &BTreeMap<String, f64>, id: Id, out: &mut Vec<DVec3>) {
+        let mut edges = Vec::new();
+        let path = std::sync::Arc::from(Vec::new());
+        self.collect_edges(root, DMat4::IDENTITY, None, scope, &path, None, &mut edges, 0, Some(Only::Inst(id)));
+        out.extend(edges.into_iter().flat_map(|e| [e.a, e.b]));
+    }
+
+    pub(crate) fn placed_box(root: &Model, open_path: &[Id], id: Id) -> Option<(DMat4, DVec3, DVec3)> {
+        let (active, scope, _) = Self::opened(root, open_path);
+        let inst = active.instances.get(&id)?;
+        let def = root.definitions.get(&inst.def)?;
+
+        let draw = Self::placement(root, inst, def, &scope);
+        let (lo, hi) = Self::def_bounds(root, def, &draw.scope);
+        Some((draw.placements[0], lo, hi))
+    }
+
+    pub(crate) fn opened<'a>(root: &'a Model, open_path: &[Id]) -> (&'a Model, BTreeMap<String, f64>, DMat4) {
+        let mut active = root;
+        let mut scope = BTreeMap::new();
+        let mut drawn = DMat4::IDENTITY;
+
+        for step in open_path {
+            let Some(around) = active.instances.get(step) else { break };
+            let Some(parent) = root.definitions.get(&around.def) else { break };
+
+            let draw = Self::placement(root, around, parent, &scope);
+            drawn *= draw.placements[0];
+            scope = draw.scope;
+            active = &parent.model;
+        }
+
+        (active, scope, drawn)
+    }
+
+    pub(crate) fn drawn_placement(&self, root: &Model, id: Id, scope: &BTreeMap<String, f64>) -> Vec<WFace> {
+        let mut out = Vec::new();
+        self.collect_faces(root, DMat4::IDENTITY, None, None, None, scope, &mut out, 0, Some(Only::Inst(id)));
+        out
     }
 
     pub(crate) fn drawn_bounds(

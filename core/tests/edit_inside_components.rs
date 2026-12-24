@@ -621,3 +621,62 @@ fn deform_in_an_open_component_copies_nothing_for_a_part_placed_once() {
     assert_eq!(d.e.model.definitions[&d.desk].model.instances[&d.legs[0]].def, d.leg);
     assert_eq!(d.e.model.definitions.len(), definitions);
 }
+
+fn solid(e: &mut Engine, from: [f64; 3], to: [f64; 2], height: f64) -> Vec<u32> {
+    let before: Vec<u32> = e.model.faces.keys().copied().collect();
+    let face = ok(e, json!({"cmd": "rect", "from": from, "to": [to[0], to[1], from[2]]}))["face"].clone();
+    ok(e, json!({"cmd": "pushpull", "face": face, "distance": height, "toward": [0, 0, 1]}));
+    e.model.faces.keys().copied().filter(|f| !before.contains(f)).collect()
+}
+
+fn bounds_below(e: &Engine, z: f64) -> ([f64; 3], [f64; 3]) {
+    let faces = e.model.world_faces();
+    let below = faces.iter().filter(|f| f.outer.iter().any(|p| p.z < z - 1e-6));
+    let points = below.flat_map(|f| f.outer.iter().copied());
+    let (low, high) = points.fold(([f64::MAX; 3], [f64::MIN; 3]), |(low, high), p| {
+        let p = p.to_array();
+        (std::array::from_fn(|k| low[k].min(p[k])), std::array::from_fn(|k| high[k].max(p[k])))
+    });
+    (low, high)
+}
+
+#[test]
+fn sizes_and_positions_two_components_deep_go_through_both_placements() {
+    let mut e = Engine::new();
+    let post = solid(&mut e, [0.0, 0.0, 0.0], [0.1, 0.2], 1.0);
+    let leg = ok(&mut e, json!({"cmd": "make_component", "ids": post, "name": "Leg"}))["instance"].clone();
+    let slab = solid(&mut e, [-0.5, -0.5, 1.0], [1.0, 1.0], 0.1);
+    let slab = ok(&mut e, json!({"cmd": "group", "ids": slab, "name": "Slab"}))["group"].clone();
+    let both = ok(&mut e, json!({"cmd": "group", "ids": [leg, slab], "name": "Frame"}))["group"].clone();
+    let frame = ok(&mut e, json!({"cmd": "make_component", "ids": [both], "name": "Frame"}))["instance"].clone();
+    let plate = ok(&mut e, json!({"cmd": "rect", "from": [-0.5, -0.5, 2], "to": [0.5, 0.5, 2]}))["face"].clone();
+    let holder = ok(&mut e, json!({"cmd": "group", "ids": [plate, frame], "name": "Desk"}))["group"].clone();
+    let desk = ok(&mut e, json!({"cmd": "make_component", "ids": [holder], "name": "Desk"}))["instance"].clone();
+    ok(&mut e, json!({"cmd": "rotate", "ids": [desk], "center": [0, 0, 0], "angle": 90}));
+    ok(&mut e, json!({"cmd": "move", "ids": [desk], "by": [10, 0, 2]}));
+
+    ok(&mut e, json!({"cmd": "edit", "id": desk}));
+    let desk_parts = &e.model.definitions[&e.ctx.unwrap()].model;
+    let frame = *desk_parts.instances.keys().next().unwrap();
+    ok(&mut e, json!({"cmd": "move", "ids": [frame], "by": [3, 0, 0]}));
+    ok(&mut e, json!({"cmd": "edit", "id": frame}));
+    assert_eq!(e.open_path.len(), 2);
+    let leg = *e.model.definitions[&e.ctx.unwrap()].model.instances.keys().next().unwrap();
+    let (before_low, before_high) = bounds_below(&e, 3.0);
+
+    ok(&mut e, json!({"cmd": "scale", "ids": [leg], "to": {"axis": 2, "size": 0.5}, "keep_contact": true}));
+    let (low, high) = bounds_below(&e, 3.0);
+    assert!((high[2] - 3.0).abs() < 1e-9 && (low[2] - 2.5).abs() < 1e-9, "{low:?} {high:?}");
+    assert!((low[0] - before_low[0]).abs() < 1e-9 && (high[1] - before_high[1]).abs() < 1e-9, "{low:?} {high:?}");
+    let size = ok(&mut e, json!({"cmd": "options", "id": leg}))["size"].clone();
+    assert!((size[2].as_f64().unwrap() - 0.5).abs() < 1e-9, "{size}");
+
+    ok(&mut e, json!({"cmd": "move", "ids": [leg], "to": {"axis": 0, "value": 20.0}}));
+    let (moved_low, _) = bounds_below(&e, 3.0);
+    assert!((moved_low[0] - 20.0).abs() < 1e-9, "{moved_low:?}");
+    assert!((moved_low[1] - low[1]).abs() < 1e-9 && (moved_low[2] - low[2]).abs() < 1e-9, "{moved_low:?}");
+
+    let again = ok(&mut e, json!({"cmd": "move", "ids": [leg], "to": {"axis": 0, "value": 20.0}}));
+    assert_eq!(again["unchanged"], true, "{again}");
+}
+

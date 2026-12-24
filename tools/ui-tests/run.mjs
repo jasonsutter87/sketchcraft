@@ -258,9 +258,11 @@ const dog = setInterval(() => {
     process.exit(3);
   }
 }, 2000);
-const done = (code) => {
+const exited = (k) => (k.exitCode != null || k.signalCode != null ? Promise.resolve() : new Promise((resolve) => k.once('exit', resolve)));
+const done = async (code) => {
   clearInterval(dog);
   stop();
+  await Promise.race([Promise.all(kids.map(exited)), wait(10000)]);
   if (ownScratch && !process.env.SKETCHCRAFT_KEEP) fs.rmSync(scratch, { recursive: true, force: true });
   process.exit(code);
 };
@@ -275,7 +277,7 @@ const PG = `http://127.0.0.1:${devPort}/`;
 for (let i = 0; i < 120 && !((await up(BR)) && (await up(PG))); i++) await wait(500);
 if (!((await up(BR)) && (await up(PG)))) {
   console.error('the bridge and dev page did not start');
-  done(2);
+  await done(2);
 }
 
 const results = [];
@@ -301,4 +303,4 @@ for (const [name, file, secs] of chosen) {
 }
 showPeaks();
 console.log('\n' + results.map(([n, c, s]) => `${c === 0 ? 'ok  ' : 'FAIL'} ${n} (${s}s)`).join('\n'));
-done(tripped || results.some(([, c]) => c !== 0) ? 1 : 0);
+await done(tripped || results.some(([, c]) => c !== 0) ? 1 : 0);

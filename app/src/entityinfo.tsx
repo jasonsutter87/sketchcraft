@@ -8,6 +8,7 @@ import { LineStyleControls } from "./linestyle";
 import { formatArea, formatVolume, type Run } from "./panelkit";
 import { OpeningSettings, PartSettings } from "./partsettings";
 import { useLocale } from "./locale";
+import { changedAttrs, lengthAttr, lengthAttrs, refusedLength } from "./partsize";
 import { TagSelect } from "./tagselect";
 
 export function EntityInfo({ scene, sel, run, modeling = false }: { scene: Scene; sel: Sel; run: Run; /** the Model workspace: no building (IFC) class row */ modeling?: boolean }) {
@@ -159,7 +160,10 @@ function ComponentOptions({ id, run }: { id: number; run: Run }) {
   }, [id]);
   if (!opts.length) return null;
   const set = async (name: string, value: string) => {
-    const r = await run({ cmd: "set_attrs", id, attrs: { [name]: value } });
+    const refused = refusedLength({ [name]: value });
+    if (refused !== undefined) return setErr(t("model.cantRead").replace("{text}", () => refused));
+
+    const r = await run({ cmd: "set_attrs", id, attrs: { [name]: lengthAttr(name, value) } });
     setErr(r.ok ? null : (r.error ?? t("entity.didntWork")));
   };
   const shown = (o: Opt) => (o.number != null ? String(Math.round(o.number * 1000) / 1000) : o.value);
@@ -201,15 +205,22 @@ function AttrEditor({ id, attrs, run, help = true }: { id: number; attrs: Record
   const [rows, setRows] = useState<[string, string][]>(() => [...Object.entries(attrs), ["", ""]]);
   const [err, setErr] = useState<string | null>(null);
   const [vals, setVals] = useState<Record<string, number>>({});
+  const [shown, setShown] = useState(attrs);
   const apply = async () => {
     const next: Record<string, string> = {};
     for (const [k, v] of rows) if (k.trim()) next[k.trim()] = v;
     // names that were removed
     for (const k of Object.keys(attrs)) if (!(k in next)) next[k] = "";
-    const r = await run({ cmd: "set_attrs", id, attrs: next });
+
+    const changed = changedAttrs(next, shown);
+    const refused = refusedLength(changed);
+    if (refused !== undefined) return setErr(t("model.cantRead").replace("{text}", () => refused));
+
+    const r = await run({ cmd: "set_attrs", id, attrs: lengthAttrs(changed) });
     if (r.ok) {
       setErr(null);
       setVals((r.values as Record<string, number>) ?? {});
+      setShown(r.attrs as Record<string, string>);
       setRows([...Object.entries(r.attrs as Record<string, string>), ["", ""]]);
     } else setErr(r.error ?? t("entity.didntWork"));
   };
