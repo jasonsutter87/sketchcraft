@@ -7,6 +7,11 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **The AI panel: your own agent, in the model.** With Claude Code on your computer, open the **AI** tab, pick something
+  and say what you want ("make it 5.2 m long and dark green"). Only what you picked can change, deleting needs your yes,
+  and each answer shows what changed with an **Undo this** of its own. No SketchCraft account, credits or key (#947).
+- **The desktop app is an MCP server too.** The installed program answers `mcp --doc ...`, and the server has
+  `--only` and `--ask-deletes` to limit what an agent may change.
 - **Night renders and lighting per scene.** Render after sunset with Real sun, or choose Night, Moonlight or Artificial
   lighting in More settings. Save a scene there to recall its camera, lighting, size and quality with the model.
 - **Sharp corners on curves.** While you edit a curve, pick a point and choose **Sharp corner**: the curve is straight

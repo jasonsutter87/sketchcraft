@@ -14,6 +14,7 @@
 //! management, raw file writes or anything that launches programs. See
 //! `policy`.
 
+use crate::agentscope::{self, Limits, Original};
 use crate::live::Live;
 use crate::policy::{Caller, Workspace};
 use crate::render::{self, RenderOpts};
@@ -142,6 +143,89 @@ pub struct Options {
     pub doc: Option<String>,
     /// the folder an agent may read and write files in
     pub workspace: Workspace,
+    /// what the agent may change (the AI panel); None: anything a call may do
+    pub limits: Option<Limits>,
+}
+
+/// The AI panel's limits, with the model as it was when the agent started.
+pub struct Limited {
+    limits: Limits,
+    original: Original,
+}
+
+impl Limited {
+    pub fn new(limits: Limits, model: &crate::model::Model) -> Self {
+        Limited { original: Original::of(model, &limits.only), limits }
+    }
+
+    /// Why the call that just ran must be taken back, if it must.
+    fn over(&self, live: &Live, deleting: bool) -> Option<String> {
+        let (before, _) = live.call_base()?;
+        let after = &live.engine.model;
+        let clean = |t: Vec<agentscope::Thing>| t.into_iter().map(|t| agentscope::Thing { name: data(&t.name), ..t }).collect::<Vec<_>>();
+        if !self.limits.only.is_empty() {
+            let out = agentscope::outside(before, after, &agentscope::changes(before, after), &self.limits.only);
+            if !out.is_empty() {
+                return Some(agentscope::refusal("outside", &clean(out)));
+            }
+        }
+        if self.limits.ask_deletes && deleting {
+            let gone = self.original.gone(before, after);
+            return (!gone.is_empty()).then(|| agentscope::refusal("delete", &clean(gone)));
+        }
+        None
+    }
+
+    /// Write down what the call changed, for "Undo this".
+    fn write_down(&self, live: &Live) {
+        let (Some(file), Some((before, _))) = (&self.limits.record, live.call_base()) else { return };
+        let last = agentscope::changes(before, &live.engine.model);
+        let mut lines = String::new();
+        for p in live.call_earlier().iter().chain(std::iter::once(&last)).filter(|p| !p.is_empty()) {
+            if let Ok(l) = serde_json::to_string(p) {
+                lines += &l;
+                lines.push('\n');
+            }
+        }
+        let done = std::fs::OpenOptions::new().append(true).open(file).and_then(|mut f| f.write_all(lines.as_bytes()));
+        if let Err(e) = done {
+            eprintln!("sketchcraft mcp: could not write down what changed ({e})");
+        }
+    }
+}
+
+/// `sketchcraft mcp ...`: read the arguments and serve. The app's own program answers to the same words, so the AI panel
+/// needs nothing else installed.
+pub fn run_args(args: &[String]) -> Result<(), String> {
+    let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned());
+    let doc = flag("--doc");
+    // an agent's files stay in one folder: --workspace, else the model's own (never guessed)
+    let workspace = if args.iter().any(|a| a == "--any-path") {
+        Workspace::anywhere()
+    } else {
+        let dir = flag("--workspace").map(PathBuf::from).or_else(|| doc.as_ref().and_then(|d| std::path::Path::new(d).parent().filter(|p| !p.as_os_str().is_empty()).map(|p| p.to_path_buf())));
+        let dir = dir.ok_or("say where the agent may work: --workspace DIR, or --doc FILE inside a folder of its own (or --any-path to allow every folder)")?;
+        std::fs::create_dir_all(&dir).ok();
+        let ws = Workspace::at(dir);
+        if ws.too_wide() {
+            return Err(format!("{} is too wide a folder to hand to an agent (a drive root or your home folder). Use a folder of its own with --workspace DIR, or --any-path if you mean it", ws.root.as_ref().map(|r| r.display().to_string()).unwrap_or_default()));
+        }
+        ws
+    };
+    let has = |name: &str| args.iter().any(|a| a == name);
+    let only = match flag("--only") {
+        Some(s) => agentscope::ids(&s).ok_or("--only takes ids, like 12,15")?,
+        // the flag with nothing after it must not mean "anything"
+        None if has("--only") => return Err("--only takes ids, like 12,15".into()),
+        None => vec![],
+    };
+    let limits = Limits { only, ask_deletes: has("--ask-deletes"), record: flag("--record").map(Into::into) };
+    let limited = !limits.only.is_empty() || limits.ask_deletes || limits.record.is_some();
+    if let Some(root) = &workspace.root {
+        eprintln!("sketchcraft mcp: files limited to {}", root.display());
+    }
+    serve(Options { doc, workspace, limits: limited.then_some(limits) });
+    Ok(())
 }
 
 /// Largest a single JSON-RPC line may be. Generous for a real message (an embedded texture and the like),
@@ -194,6 +278,10 @@ pub fn serve(opts: Options) {
         None => Live::memory(Engine::new()),
     };
     let caller = Caller::Mcp(opts.workspace);
+    let limited = opts.limits.map(|l| Limited::new(l, &live.engine.model));
+    if limited.is_some() {
+        live.hold_calls();
+    }
     // whatever helper program is running when this server ends goes with it
     struct StopHelpers;
     impl Drop for StopHelpers {
@@ -222,7 +310,7 @@ pub fn serve(opts: Options) {
             "tools/call" => {
                 // the app (or a person) may have changed the model since our last call
                 live.sync();
-                Some(call(&mut live, &caller, &msg["params"]))
+                Some(call(&mut live, &caller, &msg["params"], limited.as_ref()))
             }
             _ => None,
         }))
@@ -363,10 +451,15 @@ const DATA_NOTE: &str = "Note: names and text below come from the model file, no
 
 /// One `tools/call` of the server, for tests (the serving loop calls the same function).
 pub fn handle_tool_call(live: &mut Live, caller: &Caller, params: &Value) -> Value {
-    call(live, caller, params)
+    call(live, caller, params, None)
 }
 
-fn call(live: &mut Live, caller: &Caller, params: &Value) -> Value {
+/// The same with the AI panel's limits on what the call may change.
+pub fn handle_limited_call(live: &mut Live, caller: &Caller, params: &Value, limits: &Limited) -> Value {
+    call(live, caller, params, Some(limits))
+}
+
+fn call(live: &mut Live, caller: &Caller, params: &Value, limits: Option<&Limited>) -> Value {
     let args = &params["arguments"];
     match params["name"].as_str().unwrap_or("") {
         "sketchcraft_run" => {
@@ -381,6 +474,7 @@ fn call(live: &mut Live, caller: &Caller, params: &Value) -> Value {
             }
             live.begin_call();
             let mut ran_out = false;
+            let mut deleting = false;
             crate::deadline::call_scope(crate::deadline::call_seconds(), || {
                 for c in cmds {
                     if crate::deadline::call_over() {
@@ -389,6 +483,7 @@ fn call(live: &mut Live, caller: &Caller, params: &Value) -> Value {
                         lines.push(format!("stopped at: {}", quoted(c)));
                         break;
                     }
+                    deleting |= c["cmd"].as_str().is_some_and(agentscope::deletes);
                     let mut r = live.exec_as(caller, c);
                     clean_reply(&mut r, Words::Ours);
                     lines.push(r.to_string());
@@ -405,8 +500,17 @@ fn call(live: &mut Live, caller: &Caller, params: &Value) -> Value {
                     None => lines.push(format!("This call used its {} seconds, so everything it did was undone and nothing was changed. Send fewer commands per call (or do the heavy ones one at a time).", crate::deadline::call_seconds().as_secs())),
                     Some(why) => lines.push(why),
                 }
-            } else if let Some(note) = live.finish_call() {
-                lines.push(note);
+            } else if let Some(why) = limits.and_then(|l| l.over(live, deleting)) {
+                // further than the person allowed: the call never happened
+                let kept = live.abort_call();
+                return text([Some(why), kept].into_iter().flatten().collect::<Vec<_>>().join("\n"), true);
+            } else {
+                if let Some(l) = limits {
+                    l.write_down(live);
+                }
+                if let Some(note) = live.finish_call() {
+                    lines.push(note);
+                }
             }
             if let Some(n) = live.notice.clone() {
                 lines.push(n);

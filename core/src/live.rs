@@ -1064,6 +1064,47 @@ impl Live {
         }
     }
 
+    /// The model this call's changes are measured from, and whether that is still the one it began with (false: somebody
+    /// else's save came in while it ran, and this is the model as they left it).
+    pub fn call_base(&self) -> Option<(&crate::model::Model, bool)> {
+        let c = self.call.as_ref()?;
+        Some(match &c.base {
+            Some(m) => (m, false),
+            None => (Engine::snapshot_model(&c.snap), true),
+        })
+    }
+
+    /// What this call did before somebody else's save came in (see `call_base`).
+    pub fn call_earlier(&self) -> &[crate::history::Patch] {
+        self.call.as_ref().map_or(&[], |c| &c.segs)
+    }
+
+    /// Nothing of a call reaches the file before the call is over, so one that is taken back was never seen.
+    pub fn hold_calls(&mut self) {
+        self.flush_every = Duration::from_secs(24 * 3600);
+    }
+
+    /// "Undo this" in the AI panel: take one answer's recorded changes back off the model as it is now, as one undoable step
+    /// of the person's. What was changed since stays as it is (`kept` counts it).
+    pub fn undo_answer(&mut self, record: &str) -> Value {
+        self.sync();
+        if let Some(ro) = &self.engine.read_only {
+            return json!({"ok": false, "error": ro.refusal()});
+        }
+        let (model, kept) = match crate::agentscope::undo_recorded(&self.engine.model, record) {
+            Ok(x) => x,
+            Err(e) => return json!({"ok": false, "error": e}),
+        };
+        if let Err(e) = self.engine.replace_model(model) {
+            return json!({"ok": false, "error": e.to_string()});
+        }
+        self.dirty = true;
+        match self.save(false) {
+            Ok(()) => json!({"ok": true, "kept": kept.len()}),
+            Err(e) => json!({"ok": true, "kept": kept.len(), "save_error": e}),
+        }
+    }
+
     /// The call ended well: write what is left. A line for the agent if somebody else's save was kept over part of it.
     pub fn finish_call(&mut self) -> Option<String> {
         self.flush_call();
