@@ -20,7 +20,16 @@ export function DeformDialog({ sel, run, look, onSay, onClose }: { sel: Sel; run
   const [preview, setPreview] = useState(true);
   const [msg, setMsg] = useState<{ text: string; bad: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const { shown, later, last, takeBack } = usePreviewStep(run);
+  const steps = usePreviewStep(run);
+  const { shown, later, last, takeBack } = steps;
+  // the window has been told to go (Cancel, Escape, ✕), or Apply is running: neither is started twice
+  const leaving = useRef(false);
+  const gone = useRef(false);
+  const leave = () => {
+    if (gone.current) return;
+    gone.current = true;
+    onClose();
+  };
   // the form the preview on screen was made from
   const shownFor = useRef<DeformForm | null>(null);
   const picture = usePicture(() => look(sel), look);
@@ -32,7 +41,7 @@ export function DeformDialog({ sel, run, look, onSay, onClose }: { sel: Sel; run
       setMsg({ text: t(c.error), bad: true });
       return false;
     }
-    const r = await run(c.cmd, { quiet: true }); // said in the window
+    const r = await steps.go(c.cmd, { quiet: true }); // said in the window
     if (!r.ok) {
       setMsg({ text: String(r.error ?? ""), bad: true });
       return false;
@@ -60,25 +69,37 @@ export function DeformDialog({ sel, run, look, onSay, onClose }: { sel: Sel; run
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [f, preview]);
 
+  // works at once, even while a preview is running: the window goes, and the model is put back as soon as that preview ends
   const cancel = () => {
+    if (leaving.current) return;
+    leaving.current = true;
+    if (steps.working()) leave();
     void last(async () => {
       await takeBack();
-      onClose();
+      leave();
       return true;
     });
   };
   const apply = () => {
+    if (leaving.current) return;
+    leaving.current = true;
     setBusy(true);
     void last(async () => {
       // a preview of an earlier form (Apply pressed right after a change) is not what was asked for
-      if (shownFor.current !== f) await takeBack();
+      if (shownFor.current !== f && !(await takeBack())) {
+        // that preview is not the newest step any more: it stays, and nothing is applied on top of it
+        leaving.current = false;
+        setBusy(false);
+        return false;
+      }
       if (!shown.current && !(await doIt(f))) {
+        leaving.current = false;
         setBusy(false);
         return false;
       }
       shown.current = false; // kept
       onSay(t(`deform.done.${f.kind}`));
-      onClose();
+      leave();
       return true;
     });
   };

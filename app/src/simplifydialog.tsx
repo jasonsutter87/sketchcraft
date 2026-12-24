@@ -1,7 +1,7 @@
 // Tools > Simplify… (and the right-click one): how many triangles the selection has now, a share to keep (slider, field or
 // a quick button), what that comes to, then apply. The engine does the cut and the one undo step (decimate); the numbers
 // and words are simplify.ts.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocale } from "./locale";
 import { usePicture, usePreviewStep } from "./modelpreview";
 import type { Run } from "./panelkit";
@@ -18,7 +18,16 @@ export function SimplifyDialog({ sel: opened, run, look, onClose, onSay, onDone,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<boolean | null>(null);
-  const { shown, later, last, takeBack } = usePreviewStep(run);
+  const steps = usePreviewStep(run);
+  const { shown, later, last, takeBack } = steps;
+  // the window is closing (Cancel, Escape, ✕), or Apply is running: neither is started twice
+  const leaving = useRef<"cancel" | "apply" | null>(null);
+  const gone = useRef(false);
+  const leave = () => {
+    if (gone.current) return;
+    gone.current = true;
+    onClose();
+  };
   const picture = usePicture(() => look(sel), look);
   useEffect(() => {
     let live = true;
@@ -47,17 +56,21 @@ export function SimplifyDialog({ sel: opened, run, look, onClose, onSay, onDone,
       void later(async () => {
         await takeBack();
         const made = preview && percent != null && percent < 100 ? simplifyCommand(sel, percent) : null;
-        if (made && "cmd" in made) shown.current = (await run(made.cmd, { quiet: true })).ok === true;
+        if (made && "cmd" in made) shown.current = (await steps.go(made.cmd, { quiet: true })).ok === true;
       });
     }, 300);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [percent, preview, triangles]);
+  // works at once, even while a preview is running: the window goes, and the model is put back as soon as that preview ends
   const close = () => {
+    if (leaving.current) return;
+    leaving.current = "cancel";
     setBusy(true);
+    if (steps.working()) leave();
     void last(async () => {
       await takeBack();
-      onClose();
+      leave();
       return true;
     });
   };
@@ -67,27 +80,36 @@ export function SimplifyDialog({ sel: opened, run, look, onClose, onSay, onDone,
       setError(t(`simplify.err.${made.error}`));
       return;
     }
+    if (leaving.current) return;
+    leaving.current = "apply";
     setError(null);
     setBusy(true);
     void last(async () => {
       // done afresh, so what it says is about the whole step
-      await takeBack();
+      if (!(await takeBack())) {
+        // the preview is not the newest step any more: it stays, and nothing is applied on top of it
+        leaving.current = null;
+        setBusy(false);
+        setError(t("simplify.err.generic"));
+        return false;
+      }
       const r = await run(made.cmd);
       setBusy(false);
       if (!r.ok) {
+        leaving.current = null;
         setError(r.error ?? t("simplify.err.generic"));
         return false;
       }
       const said = simplifySummary(r, t, language);
       onSay(said.text, said.bad);
       onDone();
-      onClose();
+      leave();
       return true;
     });
   };
   return (
     <Sheet
-      onClose={busy ? () => {} : close}
+      onClose={close}
       label={t("simplify.title")}
       className="simplify"
       picture={

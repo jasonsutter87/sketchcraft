@@ -73,6 +73,7 @@ import { DEFAULT_SPLINE_SEGMENTS, openingSpot, segmentCount, splinePoints } from
 import { selectMarquee } from "./viewport/marquee";
 import { contextEventAction, isMenuKey, isRightClick } from "./viewport/rightclick";
 import { isMac, isTypingTarget } from "./keymap";
+import { pictureSize } from "./picturecost";
 import { paintCommand, paintReach } from "./paintmods";
 import { DEFAULT_VPAINT, effectiveRadius, extendStroke, ringPoints, sceneDiagonal, stepRadius, strokeCommand } from "./vertexpaint";
 import type { ToolView } from "./pluginhost";
@@ -3537,9 +3538,13 @@ export default function Viewport(props: Props) {
     setCamera,
     setSun,
     captureFrame,
-    pictureOf: (sel, w, h) => {
+    pictureOf: (sel, w0, h0) => {
       const T = t.current;
       if (!T || !live.current.scene) return null;
+      // a big model's picture is not made: it would freeze the page each time (picturecost.ts)
+      const size = pictureSize(live.current.scene.positions.length / 9, w0, h0);
+      if (!size) return null;
+      const [w, h] = size;
       const owners = sel && ownersOf(sel);
       const b = modelBox(owners?.size ? owners : undefined);
       const c = b.getCenter(new THREE.Vector3());

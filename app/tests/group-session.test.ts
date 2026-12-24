@@ -9,7 +9,7 @@ import { makeHostKey, signedText } from "../src/group/hostkey";
 import { PAD_FLUSH_MS, STROKE_BURST } from "../src/scratchpad/pad";
 import { MAX_POINTS_PER_STROKE, MAX_STROKES_PER_OWNER, strokeKey } from "../src/scratchpad/model";
 import { packPad } from "../src/scratchpad/messages";
-import { HEAD_MS, HOST_RETURN_GRACE_MS, RECONNECT_GIVE_UP_MS, STALE_MS } from "../src/group/session";
+import { HEAD_MS, HOLD_MAX_MS, HOST_RETURN_GRACE_MS, RECONNECT_GIVE_UP_MS, STALE_MS } from "../src/group/session";
 
 // ---- a small stand-in for partyparrot: rooms, welcome, presence, relay of nudges and cursors (not the sender), as its spec says ----
 class FakeServer {
@@ -324,6 +324,31 @@ describe("shared edits", () => {
     await time.until(() => ana.e.model.length === 5);
     expect(ana.e.model.map((c) => c.at)).toEqual([1, 2, 3, 4, 5]);
     expect(host.e.model).toEqual(ana.e.model);
+  });
+
+  it("holds a guest's step back while the host's window shows a preview, and runs it once the window lets go", async () => {
+    const { host, ana } = await start();
+    const release = host.s.hold();
+    const asked = run(ana, { cmd: "rect", at: 1 });
+    await time.step(2000);
+    // the host's own steps still run (the preview's), the guest's waits
+    await run(host, { cmd: "rect", at: 9 });
+    expect(host.e.model.map((c) => c.at)).toEqual([9]);
+    release();
+    release(); // safe twice
+    const r = await answered(asked);
+    expect(r.ok).toBe(true);
+    await time.until(() => host.e.model.length === 2);
+    expect(host.e.model.map((c) => c.at)).toEqual([9, 1]);
+  });
+
+  it("lets a window left open hold the room for less than a guest waits, at most", async () => {
+    const { host, ana } = await start();
+    host.s.hold();
+    const asked = run(ana, { cmd: "rect", at: 1 });
+    await time.step(HOLD_MAX_MS + 1000);
+    const r = await answered(asked);
+    expect(r.ok).toBe(true);
   });
 
   it("keeps copies the same when the host and a guest both draw at once", async () => {

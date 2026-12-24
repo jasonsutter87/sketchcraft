@@ -1,6 +1,7 @@
 // Build with friends: the one room this window is in, if any. The page reads it (the bar, the dialog, the view's
 // presence) and the engine's gate (engine.ts) asks it about every command. Not in a room: nothing here is active.
 import { useSyncExternalStore } from "react";
+import { setRoomHold } from "../roomhold";
 import { execHere, execPluginHere, modelText, setRoomGate } from "../engine";
 import { generateCode, hostIdFor, normalizeCode, roomIdFor } from "./code";
 import { pad } from "../scratchpad/store";
@@ -80,9 +81,10 @@ export async function enterRoom(o: EnterOptions, page: PageDeps): Promise<GroupS
     unwatch?.();
     room = session;
     setRoomGate((cmd, real) => session.gate(cmd, real));
+    setRoomHold(() => session.hold());
     // a room that has ended (the host left, or the connection is gone for good) hands the model back to its person
     unwatch = session.onView((v) => {
-      if (v.phase === "closed" || v.phase === "host-left") setRoomGate(null);
+      if (v.phase === "closed" || v.phase === "host-left") (setRoomGate(null), setRoomHold(null));
       publish();
     });
     publish();
@@ -97,5 +99,6 @@ export function leaveRoom(): void {
   unwatch = null;
   room = null;
   setRoomGate(null);
+  setRoomHold(null);
   publish();
 }

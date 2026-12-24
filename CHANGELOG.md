@@ -48,6 +48,15 @@ build decks, fences, furniture, plants, tiles, panels, gears, bolts and boxes.
 - **Textures from newer SketchUp files come in at the right size.** Floor tiles, wood and photos in files from SketchUp
   2021 and later could show up many times too small, repeated over and over. They now use the size saved in the file,
   and sit where they were placed on each face. Thanks to Fenrir.
+- **A preview never costs you a real step.** While Simplify or Bend / Taper / Twist shows its preview, Undo and Redo wait until
+  the window is closed, and Cancel takes back the preview and nothing else, even when someone in Build with friends changed
+  the model meanwhile.
+- Cancel, Escape and the corner ✕ close Simplify at once, even while a preview is still being made, and the model is put back
+  as soon as it ends. Only the newest preview is made when you change the settings quickly.
+- The picture beside the settings is taken once after a burst of changes instead of after each one, and is left out on a very
+  big model (over 250,000 triangles), where it made the window freeze.
+- Starting a new model or a template from the welcome screen asks first when the open model has work, as the finished
+  examples do, and it is one Undo.
 
 ## [0.3.25] - 2026-12-22
 

@@ -1,0 +1,222 @@
+#!/usr/bin/env node
+// Pre-release review S-03 to S-06, in the live window. Simplify and Bend / Taper / Twist show their result by doing it (one
+// undo step) and taking it back before the next; the welcome screen's starters replace the model that is open.
+//   - a preview never costs anybody a real step: Cmd/Ctrl+Z with focus on a button does not reach the model while the window
+//     is open, and Cancel (button, Escape, the corner X) takes back the preview and nothing else, even when another step
+//     landed in between
+//   - Cancel, Escape and X work at once, however many changes were just typed
+//   - the picture beside the settings is taken once for a burst of changes, not once for each
+//   - a start from the welcome screen asks first when the model has work (not when it is empty), is one Undo, and the
+//     big picture opens the starter it shows
+//   node tools/ui-tests/run.mjs preview-windows
+//   (or on the browser engine: SKETCHCRAFT_ENGINE=wasm SKETCHCRAFT_DOC=/tmp/x SKETCHCRAFT_DEV_PORT=8091 node tools/ui-tests/preview-windows.mjs)
+import { IN_PAGE_ENGINE, PAGE } from '../demos/lib.mjs';
+import { feel } from './feel-lib.mjs';
+
+const { p, X, wait, scene, key, story, check, done } = await feel();
+await p.goto(PAGE);
+await p.waitForSelector('.viewport canvas');
+await wait(900);
+const MOD = (await p.evaluate(() => /Mac|iPhone|iPad/.test(navigator.userAgent))) ? 'Meta' : 'Control';
+const tools = () => p.locator('[role=menubar] > .menubar-item > button[data-menu="tools"]');
+const info = () => X({ cmd: 'info' });
+/** the browser engine keeps the model in the page; with a bridge the page is loaded again to show what was built */
+const show = async () => {
+  if (!IN_PAGE_ENGINE) {
+    await p.reload();
+    await p.waitForSelector('.viewport canvas');
+  }
+  await wait(700);
+};
+
+/** a tall box, all of it picked */
+const box = async () => {
+  await X({ cmd: 'new' });
+  await X({ cmd: 'polygon', points: [[0, 0, 0], [4, 0, 0], [4, 1, 0], [0, 1, 0]] });
+  const s = await scene();
+  await X({ cmd: 'pushpull', face: s.faces[0].id, distance: 6 });
+  await show();
+  await p.mouse.move(700, 500);
+  await p.keyboard.press(`${MOD}+a`);
+  await wait(300);
+};
+const openTool = async (name) => {
+  await tools().click();
+  await p.getByRole('menuitem', { name }).click();
+  await p.waitForSelector('.sheet.staged');
+};
+/** wait until the model has the preview in it (more faces than the plain box) */
+const previewIn = async (more = true) => {
+  for (let i = 0; i < 40; i++) {
+    const n = (await info()).faces;
+    if (more ? n > 6 : n <= 6) return n;
+    await wait(150);
+  }
+  return (await info()).faces;
+};
+const gone = (ms = 3000) => p.waitForSelector('.sheet.staged', { state: 'detached', timeout: ms }).then(() => true, () => false);
+
+await story('S-03: a shortcut does not reach the model while a preview is open, and Cancel takes back the preview only', async () => {
+  for (const how of ['button', 'Escape', 'corner X']) {
+    await box();
+    const plain = (await info()).faces;
+    await openTool(/^Bend/);
+    const n = await previewIn();
+    check(n > plain, `${how}: the preview is in the model (${plain} faces, now ${n})`);
+    const rev = (await info()).rev;
+    // focus is on a button (Apply is the first thing in focus): the keyboard's Undo is not the model's
+    check(await p.evaluate(() => document.activeElement?.tagName === 'BUTTON'), `${how}: focus is on a button`);
+    await p.keyboard.press(`${MOD}+z`);
+    await wait(400);
+    check((await info()).rev === rev && (await info()).faces === n, `${how}: Undo from the keyboard did nothing while the window is open`);
+    await p.keyboard.press(`${MOD}+Shift+z`);
+    await wait(300);
+    check((await info()).rev === rev, `${how}: nor did Redo`);
+    if (how === 'button') await p.getByRole('button', { name: 'Cancel' }).click();
+    else if (how === 'Escape') await p.keyboard.press('Escape');
+    else await p.locator('.sheet-x-btn').click();
+    check(await gone(), `${how}: the window closes`);
+    check((await previewIn(false)) === plain, `${how}: the model is as it was before the preview (${(await info()).faces} faces)`);
+    // the person's own last step is still there: one Undo takes back the push/pull, nothing more or less
+    await p.mouse.move(700, 500);
+    await p.keyboard.press(`${MOD}+z`);
+    await wait(500);
+    check((await info()).faces === 1, `${how}: one Undo takes back their push/pull (${(await info()).faces} face)`);
+  }
+});
+
+await story('S-03: a step that landed after the preview is not undone by Cancel', async () => {
+  await box();
+  await openTool(/^Bend/);
+  await previewIn();
+  // someone else's step (a guest in the room, a plugin) lands on top of the preview
+  await X({ cmd: 'polygon', points: [[10, 10, 0], [11, 10, 0], [11, 11, 0]] });
+  const withTheirs = (await info()).faces;
+  await p.getByRole('button', { name: 'Cancel' }).click();
+  await gone();
+  await wait(500);
+  check((await info()).faces === withTheirs, `their step is still there (${(await info()).faces} faces, was ${withTheirs})`);
+});
+
+await story('S-04: Cancel and Escape work at once on Simplify, however many changes were just typed', async () => {
+  await X({ cmd: 'new' });
+  const N = 300;
+  const pts = Array.from({ length: N }, (_, i) => [3 * Math.cos((2 * Math.PI * i) / N), 3 * Math.sin((2 * Math.PI * i) / N), 0]);
+  await X({ cmd: 'polygon', points: pts });
+  const s = await scene();
+  await X({ cmd: 'pushpull', face: s.faces[0].id, distance: 2 });
+  await show();
+  const before = (await info()).faces;
+  await p.mouse.move(700, 500);
+  await p.keyboard.press(`${MOD}+a`);
+  await wait(300);
+  await openTool(/^Simplify/);
+  await p.waitForFunction(() => /\d/.test(document.querySelector('[data-field="simplify-now"]')?.textContent ?? ''), null, { timeout: 15000 });
+  for (const v of [50, 40, 30, 20, 10, 5, 15, 25]) {
+    await p.locator('[data-field="simplify-percent"]').fill(String(v));
+    await wait(40);
+  }
+  await wait(380); // the last preview has started
+  const t0 = Date.now();
+  await p.keyboard.press('Escape');
+  const closed = await gone(5000);
+  check(closed && Date.now() - t0 < 3000, `Escape closes the window at once (${Date.now() - t0} ms)`);
+  await wait(2500);
+  check((await info()).faces === before, `the model is put back (${(await info()).faces} faces, was ${before})`);
+  // and the X does the same
+  await p.mouse.move(700, 500);
+  await p.keyboard.press(`${MOD}+a`);
+  await openTool(/^Simplify/);
+  await p.waitForFunction(() => /\d/.test(document.querySelector('[data-field="simplify-now"]')?.textContent ?? ''), null, { timeout: 15000 });
+  await p.locator('[data-field="simplify-percent"]').fill('12');
+  await wait(380);
+  await p.locator('.sheet-x-btn').click();
+  check(await gone(5000), 'the corner X closes it at once too');
+  await wait(2500);
+  check((await info()).faces === before, 'and the model is put back');
+});
+
+await story('S-05: a burst of changes takes one picture, not one for each', async () => {
+  await box();
+  await p.evaluate(() => {
+    window.__jpegs = 0;
+    const was = HTMLCanvasElement.prototype.toDataURL;
+    HTMLCanvasElement.prototype.toDataURL = function (type, ...rest) {
+      if (type === 'image/jpeg') window.__jpegs++;
+      return was.call(this, type, ...rest);
+    };
+  });
+  await openTool(/^Bend/);
+  await wait(1500); // the first picture, and the preview's
+  const base = await p.evaluate(() => window.__jpegs);
+  for (let i = 0; i < 8; i++) {
+    await X({ cmd: 'polygon', points: [[20 + i * 2, 0, 0], [21 + i * 2, 0, 0], [21 + i * 2, 1, 0]] });
+    await wait(120);
+  }
+  await wait(1800);
+  const taken = (await p.evaluate(() => window.__jpegs)) - base;
+  check(taken >= 1 && taken <= 2, `8 changes in a second took ${taken} picture${taken === 1 ? '' : 's'} (not 8)`);
+  await p.keyboard.press('Escape');
+  await gone();
+});
+
+await story('S-06: starting from the welcome screen asks first when the model has work, and is one Undo', async () => {
+  const welcome = async () => {
+    await p.locator('[role=menubar] > .menubar-item > button[data-menu="help"]').click();
+    await p.getByRole('menuitem', { name: /^Welcome/ }).click();
+    await p.waitForSelector('.sheet.welcome');
+  };
+  await box();
+  await p.keyboard.press('Escape');
+  const work = (await info()).faces;
+  await welcome();
+  // the big picture shows the starter the pointer is on, and opens that one
+  const card = p.locator('.welcome-starter').last();
+  const name = (await card.innerText()).trim();
+  await card.hover();
+  await wait(200);
+  const shown = await p.locator('[data-testid="welcome-hero"]').getAttribute('data-starter');
+  check(shown != null && (await card.locator('span').innerText()).length > 0, `the big picture shows the card pointed at (${shown})`);
+  await p.locator('[data-testid="welcome-hero"]').click();
+  await p.waitForSelector('.sheet.ask');
+  const q = await p.locator('.sheet.ask').innerText();
+  check(q.includes(`Start the ${shown}?`), `and it asks about that very starter ("${q.replace(/\n/g, ' / ')}")`);
+  // no: nothing changes
+  await p.locator('.sheet.ask').getByRole('button', { name: /cancel|no/i }).first().click();
+  await wait(500);
+  check((await info()).faces === work, 'saying no leaves the model alone');
+  check((await p.locator('.sheet.welcome').count()) === 1, 'and the welcome screen stays');
+  // yes: the starter comes in, and one Undo brings the old model back
+  await card.hover();
+  await wait(200);
+  await p.locator('[data-testid="welcome-hero"]').click();
+  await p.waitForSelector('.sheet.ask');
+  await p.locator('.sheet.ask').getByRole('button', { name: 'Start' }).click();
+  await p.waitForSelector('.sheet.welcome', { state: 'detached' });
+  await wait(900);
+  check((await info()).faces !== work, `the starter is in (${(await info()).faces} faces)`);
+  await p.mouse.move(700, 500);
+  await p.keyboard.press(`${MOD}+z`);
+  await wait(700);
+  check((await info()).faces === work, `one Undo brings the model back (${(await info()).faces} faces, was ${work})`);
+  // a blank start from a card: the same question
+  await welcome();
+  await p.locator('.welcome-start').first().click();
+  await p.waitForSelector('.sheet.ask');
+  await p.locator('.sheet.ask').getByRole('button', { name: 'Start' }).click();
+  await p.waitForSelector('.sheet.welcome', { state: 'detached' });
+  await wait(800);
+  check((await info()).faces === 0, 'a blank start empties the model');
+  await p.keyboard.press(`${MOD}+z`);
+  await wait(700);
+  check((await info()).faces === work, `and one Undo brings it back (${(await info()).faces} faces)`);
+  // an empty model asks nothing
+  await X({ cmd: 'new' });
+  await show();
+  await welcome();
+  await p.locator('.welcome-starter').last().click();
+  await p.waitForSelector('.sheet.welcome', { state: 'detached' });
+  check((await p.locator('.sheet.ask').count()) === 0 && (await info()).faces > 0, 'an empty model is replaced without a question');
+});
+
+await done();
