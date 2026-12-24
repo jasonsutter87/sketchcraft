@@ -58,6 +58,7 @@ build decks, fences, furniture, plants, tiles, panels, gears, bolts and boxes.
   big model (over 250,000 triangles), where it made the window freeze.
 - Starting a new model or a template from the welcome screen asks first when the open model has anything in it (not only
   faces), as the finished examples do, in your language, and it is one Undo.
+- What you draw on the scratchpad right after joining a friend's room no longer disappears when the host's sheet arrives.
 - One odd picture size in a SketchUp file no longer stops the whole file from opening: that face just comes in without its picture, and the import report says so.
 - A SketchUp file that can't be opened from Finder, Open With or File > Open no longer leaves an empty window: the model you had comes back, and the message says why.
 - Opening or importing something that isn't an ordinary file (a folder, a device) now says so right away instead of freezing.
