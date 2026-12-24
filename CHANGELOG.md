@@ -10,6 +10,7 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Gears plugin (download).** True involute spur, helical, herringbone, ring, rack and bevel gears by module or diametral pitch, with
   backlash, a bore with an ISO keyway, a hub, and undercut handled or warned about. **Gear pair…** makes two that mesh, at the
   right centre distance and turned to fit. Refs #865.
+- **Bolts, nuts and washers plugin (download).** Metric M3 to M24 and inch 1/4 to 3/4 (UNC) hex, socket cap, countersunk and button head screws with a real helical thread, a light ring thread or a smooth shank, hex and jam nuts, flat washers, a bolt set put together round the thickness it clamps, a 3D-print clearance that opens the thread so printed parts turn, and the clearance, tapped, counterbore and nut trap hole sizes for each size. Refs #865.
 - **Drop a SketchUp file on the window.** A `.skp` dragged in from your files is imported into the model you have open.
   On a Mac, SketchCraft is also listed under **Open With** for `.skp` files; SketchUp stays the default if you have it.
   Thanks to Fenrir.
