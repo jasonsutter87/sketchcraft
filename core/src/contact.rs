@@ -19,18 +19,18 @@ struct Sorted {
 }
 
 impl Model {
-    pub(crate) fn contact_anchor(root: &Model, open: Option<Id>, id: Id, local: bool, axes: DMat4) -> Option<DVec3> {
-        let (active, around) = Self::opened(root, open);
+    pub(crate) fn contact_anchor(root: &Model, open_path: &[Id], id: Id, local: bool, axes: DMat4) -> Option<DVec3> {
+        let (active, scope, drawn_open) = Self::opened(root, open_path);
         let container = match (active.instances.get(&id), active.groups.get(&id)) {
             (Some(inst), _) => inst.parent,
             (None, Some(group)) => group.parent,
             (None, None) => return None,
         };
-        if around.is_none() && container.is_none() {
+        if open_path.is_empty() && container.is_none() {
             return None;
         }
 
-        let frame = match Self::placed_box(root, open, id) {
+        let frame = match Self::placed_box(root, open_path, id) {
             Some((drawn, _, _)) if local => drawn,
             _ => axes,
         };
@@ -38,11 +38,10 @@ impl Model {
             return None;
         }
 
-        let scope = around.as_ref().map(|a| a.scope.clone()).unwrap_or_default();
         let (part, others) = active.part_and_rest(root, &scope, frame.inverse(), id, container)?;
 
         let (low, high) = span_of(part.into_iter().flat_map(|(a, b)| [a, b]))?;
-        let world = around.map_or(DMat4::IDENTITY, |a| a.placements[0]) * frame;
+        let world = drawn_open * frame;
         Some(frame.transform_point3(anchor(low, high, world, &others)))
     }
 

@@ -31,7 +31,7 @@ impl Engine {
         let i = active.instances.get(&id).ok_or_else(|| anyhow::anyhow!("{id} is not a component placement"))?;
 
         let def = self.model.definitions.get(&i.def);
-        let size = Model::placed_box(&self.model, self.ctx, id).map(|placed| Model::own_size(placed).to_array());
+        let size = Model::placed_box(&self.model, &self.open_path, id).map(|placed| Model::own_size(placed).to_array());
         Ok(json!({"options": crate::dynamic::options(i, def), "size": size}))
     }
 

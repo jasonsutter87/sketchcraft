@@ -354,7 +354,7 @@ impl Live {
             }
         }
         // a reload keeps the component being edited, if it is still there
-        let ctx = self.engine.ctx;
+        let open_path = self.engine.open_path.clone();
         // and the parts laid out to look at (worked out again from what was read in)
         let laid_out = self.engine.laid_out.clone();
         // and the group being edited (it is this program's own state: the file's one belongs to whoever saved it)
@@ -371,9 +371,8 @@ impl Live {
             return self.load_failed(r, at_start);
         }
         {
-            if let Some(d) = ctx.filter(|d| self.engine.model.definitions.contains_key(d)) {
-                self.engine.ctx = Some(d);
-            }
+            self.engine.open_path = open_path;
+            self.engine.follow_open_path();
             if !at_start {
                 self.engine.laid_out = laid_out;
             }
@@ -1671,11 +1670,11 @@ impl Live {
     /// `binary`: the scene the viewport reads as bytes, which may send repeated components as instances (#33); the JSON
     /// scene never does.
     fn scene_parts_of(&self, laid: &Option<crate::parts_layout::LaidOutView>, posed: &Option<crate::model::Model>, binary: bool) -> (Value, crate::scene::Bulk) {
-        let build = if binary { crate::scene::build_parts_binary } else { crate::scene::build_parts };
+        let build = |m: &crate::model::Model, at: crate::editing::Editing| crate::scene::build_parts_with(m, at, binary && crate::scene::instancing_on());
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match laid {
-            Some(v) => build(&v.model, None),
-            None if posed.is_some() => build(posed.as_ref().unwrap(), None),
-            None => build(&self.engine.model, self.engine.ctx),
+            Some(v) => build(&v.model, crate::editing::Editing::Component(None)),
+            None if posed.is_some() => build(posed.as_ref().unwrap(), crate::editing::Editing::Component(None)),
+            None => build(&self.engine.model, crate::editing::Editing::Path(&self.engine.open_path)),
         }));
         let (mut s, bulk) = built.unwrap_or_else(|_| (json!({"faces": [], "edges": [], "error": "SketchCraft couldn't draw this model (it holds something inconsistent). Restore from a backup (File > Restore from backup...) or open another file."}), Default::default()));
         self.decorate(&mut s, laid);

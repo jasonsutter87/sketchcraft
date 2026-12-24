@@ -1805,7 +1805,7 @@ export default {
   "app.bg.default": "Plain with grid",
   "app.extensions": "Extensions",
   "app.lineWeights": "Line weights",
-  "app.closeFirst": "Close the component you're editing first: you can't place into a component while editing one.",
+  "app.closeFirst": "Close the component you're editing first.",
   "app.trayEmpty": "Select something to see its details.",
   "app.document": "Document",
   "app.groups": "Groups",

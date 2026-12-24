@@ -1806,7 +1806,7 @@ export default {
   "app.bg.default": "Liso com grade",
   "app.extensions": "Extensões",
   "app.lineWeights": "Espessuras de linha",
-  "app.closeFirst": "Feche primeiro o componente que você está editando: não é possível colocar dentro de um componente enquanto edita outro.",
+  "app.closeFirst": "Feche primeiro o componente que você está editando.",
   "app.trayEmpty": "Selecione algo para ver os detalhes.",
   "app.document": "Documento",
   "app.groups": "Grupos",

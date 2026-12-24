@@ -8,13 +8,13 @@ impl Engine {
     pub(super) fn run_draw(&mut self, cmd: Command) -> Result<Value> {
         let untrusted = self.untrusted;
         let own_box = match &cmd {
-            Command::Scale { ids, local: true, .. } => ids.first().and_then(|&id| Model::placed_box(&self.model, self.ctx, id)),
+            Command::Scale { ids, local: true, .. } => ids.first().and_then(|&id| Model::placed_box(&self.model, &self.open_path, id)),
             _ => None,
         };
-        let shown = Model::shown_transform(&self.model, self.ctx);
+        let shown = Model::shown_transform(&self.model, &self.open_path);
         let bounds = match &cmd {
             Command::Move { ids, to: Some(_), .. } | Command::Scale { ids, to: Some(_), local: false, .. } => {
-                Some(Model::shown_bounds(&self.model, self.ctx, ids))
+                Some(Model::shown_bounds(&self.model, &self.open_path, ids))
             }
             _ => None,
         };
@@ -22,7 +22,7 @@ impl Engine {
             Command::Scale { ids, to, local, keep_contact: true, .. } => match ids[..] {
                 [id] => {
                     let axes = if to.is_some() { shown.inverse() } else { DMat4::IDENTITY };
-                    Model::contact_anchor(&self.model, self.ctx, id, *local, axes)
+                    Model::contact_anchor(&self.model, &self.open_path, id, *local, axes)
                 }
                 _ => None,
             },
@@ -41,7 +41,7 @@ impl Engine {
             }
             Command::New { figure } => {
                 // a new model is the whole file's, even when a component is open for editing (that one goes with the old model)
-                self.ctx = None;
+                self.close_all();
                 self.model = Model::default();
                 let m = &mut self.model;
                 match figure.as_deref() {

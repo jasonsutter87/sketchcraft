@@ -96,7 +96,13 @@ impl Model {
         if self.instances.values().filter(|x| x.def == old).count() < 2 {
             return Ok(old); // already the only one
         }
-        let d = &self.definitions[&old];
+        let id = self.copy_definition(old)?;
+        self.instances.get_mut(&inst).unwrap().def = id;
+        Ok(id)
+    }
+
+    pub(crate) fn copy_definition(&mut self, old: Id) -> Result<Id> {
+        let Some(d) = self.definitions.get(&old) else { bail!("no component {old}") };
         let mut copy = d.clone();
         copy.model = std::sync::Arc::new((*d.model).clone());
         let base = d.name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '#').trim_end().to_string();
@@ -107,7 +113,6 @@ impl Model {
         copy.name = format!("{base} #{n}");
         let id = self.new_id();
         self.definitions.insert(id, copy);
-        self.instances.get_mut(&inst).unwrap().def = id;
         Ok(id)
     }
 

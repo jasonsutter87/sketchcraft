@@ -9,13 +9,26 @@ What changed in each SketchCraft release, newest first. The format follows
 ### Added
 - **Night renders and lighting per scene.** Render after sunset with Real sun, or choose Night, Moonlight or Artificial
   lighting in More settings. Save a scene there to recall its camera, lighting, size and quality with the model.
+- **A new screen for phones.** The model fills it. Your five main tools are under your thumb, with the rest behind
+  **More tools**. Tap something to move, copy or delete it, or pull the drawer up for its properties. A tablet held upright
+  gets the same screen; on its side it has bigger buttons and the workspace tabs.
 - **Sharp corners on curves.** While you edit a curve, pick a point and choose **Sharp corner**: the curve is straight
   between two corners and bends through the other points.
 - **Perspective on or off for a Layout view.** A 3D view on a page has a **Perspective** box; off, it is parallel and to scale.
 - **Longest side.** Type one length under Size to set the longest side of what's picked; the other sides grow or shrink
   in the same proportion.
+- **Open a component inside a component.** Double-click a desk, then a leg in it, and edit the leg: every desk
+  changes. Esc or a click outside steps out one level. While a component is open you can select its parts, and placing
+  from the Library puts the new part inside it.
+
+### Changed
+- The `close` command steps out one level; `{"cmd":"close","all":true}` goes back to the model. While a component is
+  open, `edit` opens only what is inside it.
 
 ### Fixed
+- **Back on Android closes one thing at a time:** a menu, a window, the drawer, the tool in hand, then the open group. Before, it
+  shut the app. With nothing open the app goes to the background and your model stays as it was.
+- **Zoom to fit shows the whole model in an upright window.** On a phone the sides were cut off.
 - **Renders show the section cut.** Photoreal pictures, videos and Blender renders are cut where the view is, with the cut
   surfaces of groups and components filled (a Blender video leaves them open).
   So is a perspective view on a Layout page.
@@ -24,6 +37,9 @@ What changed in each SketchCraft release, newest first. The format follows
 - **A curve that closes a shape makes a face,** as lines do, whichever is drawn first. Before, a shape with more than about
   14 edges got none.
 - **Editing a welded outline keeps its straight sides.** Lines welded to a curve stay lines when you move the curve's points.
+- The copy of a component you double-click is the one you edit, not the first one placed.
+- Exploding a component no longer loses the components placed inside it.
+- Explode, Vertex Paint and listing components work while a component is open.
 - **A typed part size is the size you get.** Typing a number into a placement's `lenx`, `leny` or `lenz` now gives that
   real length along its own axis, even when the placement was scaled before (a swapped table leg, say): the scale on
   that axis goes back to 1. Saved models draw as they did.

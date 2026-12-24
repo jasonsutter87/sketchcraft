@@ -125,11 +125,11 @@ export function ComponentSettings({ scene, sel, run, help = true }: { scene: Sce
         return (
           <>
           <label className="field check" title={t("entity.faceMeTip")}>
-            <input type="checkbox" checked={!!insts[0].faceMe} onChange={(e) => run({ cmd: "component_face_me", id: comp.id, on: e.target.checked })} />
+            <input type="checkbox" checked={!!insts[0].faceMe} onChange={(e) => run({ cmd: "component_face_me", id: insts[0].id, on: e.target.checked })} />
             <span>{t("entity.faceMe")}</span>
           </label>
           <label className="field check" title={t("entity.cutsTip")}>
-            <input type="checkbox" checked={!!comp.cuts} onChange={(e) => run({ cmd: "component_cuts", id: comp.id, cuts: e.target.checked })} />
+            <input type="checkbox" checked={!!comp.cuts} onChange={(e) => run({ cmd: "component_cuts", id: insts[0].id, cuts: e.target.checked })} />
             <span>{t("entity.cuts")}</span>
           </label>
           </>

@@ -1806,7 +1806,7 @@ export default {
   "app.bg.default": "Uni avec grille",
   "app.extensions": "Extensions",
   "app.lineWeights": "Épaisseurs de trait",
-  "app.closeFirst": "Fermez d'abord le composant que vous modifiez : vous ne pouvez pas placer dans un composant pendant que vous en modifiez un.",
+  "app.closeFirst": "Fermez d'abord le composant que vous modifiez.",
   "app.trayEmpty": "Sélectionnez quelque chose pour voir ses détails.",
   "app.document": "Document",
   "app.groups": "Groupes",

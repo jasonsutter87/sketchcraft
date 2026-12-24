@@ -346,7 +346,7 @@ impl Engine {
                 use base64::Engine as _;
                 let px = size.clamp(32, 512);
                 let png = if let Some(c) = component {
-                    crate::library::thumbnail_of(m, c, px)?
+                    crate::library::thumbnail_of(&self.model, c, px)?
                 } else if let Some(a) = asset {
                     let mut scratch = Model::default();
                     let id = crate::assets::definition(&mut scratch, &a)?;

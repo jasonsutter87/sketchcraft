@@ -1806,7 +1806,7 @@ export default {
   "app.bg.default": "Effen met raster",
   "app.extensions": "Extensies",
   "app.lineWeights": "Lijndiktes",
-  "app.closeFirst": "Sluit eerst de component die je bewerkt: je kunt niet in een component plaatsen terwijl je er een bewerkt.",
+  "app.closeFirst": "Sluit eerst de component die je bewerkt.",
   "app.trayEmpty": "Selecteer iets om de details te zien.",
   "app.document": "Document",
   "app.groups": "Groepen",
