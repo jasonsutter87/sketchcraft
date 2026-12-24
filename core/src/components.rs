@@ -583,7 +583,7 @@ impl Model {
         let before = std::mem::replace(&mut from.deadline, limit);
         let taken = from.take_for_component(ids, &moving, placed_min, dynamic);
         from.deadline = before;
-        let (def, lo, map) = taken?;
+        let (def, lo, map, moved) = taken?;
 
         let did = self.new_id();
         self.definitions.insert(did, Definition { name: name.clone(), model: std::sync::Arc::new(def), attrs: Default::default(), source: None, cuts: false, face_me: false, cut: None });
@@ -596,6 +596,7 @@ impl Model {
         here.instances.insert(inst, Instance { parent, def: did, name, transform: DMat4::from_translation(lo), tag: None, hidden: false, attrs: Default::default() });
         let used = here.next_id;
         self.next_id = self.next_id.max(used);
+        self.move_anchors(ctx, &moved, inst);
 
         // the points that went into the component are the component's now: anchors follow them to the placement
         self.note_remap(true, || crate::anchors::Remap::Vertices { scope: ctx, from_path: Vec::new(), to_path: vec![inst], map: map.iter().map(|(a, b)| (*a, *b)).collect() });
@@ -653,7 +654,7 @@ impl Model {
         lo
     }
 
-    fn take_for_component(&mut self, ids: &[Id], moving: &BTreeSet<Id>, placed_min: Option<DVec3>, keep_origin: bool) -> Result<(Model, DVec3, HashMap<Id, Id>)> {
+    fn take_for_component(&mut self, ids: &[Id], moving: &BTreeSet<Id>, placed_min: Option<DVec3>, keep_origin: bool) -> Result<(Model, DVec3, HashMap<Id, Id>, BTreeMap<Id, Id>)> {
         let solid: Vec<Id> = ids.iter().copied().filter(|id| !self.instances.contains_key(id)).collect();
         let faces = self.faces_of(&solid)?;
         if faces.is_empty() && moving.is_empty() {
@@ -714,9 +715,11 @@ impl Model {
             }
         }
         // and the placements named or in those groups: placements in the new one now
-        for i in moving.iter().filter_map(|id| self.instances.get(id)) {
+        let mut moved: BTreeMap<Id, Id> = BTreeMap::new();
+        for (&old, i) in moving.iter().filter_map(|id| Some((id, self.instances.get(id)?))) {
             let id = def.new_id();
             def.instances.insert(id, Instance { parent: None, transform: DMat4::from_translation(-lo) * i.transform, ..i.clone() });
+            moved.insert(old, id);
         }
         for id in moving {
             self.instances.remove(id);
@@ -741,7 +744,7 @@ impl Model {
         self.edges.retain(|_, e| !(verts.contains(&e.a) && verts.contains(&e.b)) || used.contains(&(e.a.min(e.b), e.a.max(e.b))));
         self.check_deadline()?;
         self.gc();
-        Ok((def, lo, map))
+        Ok((def, lo, map, moved))
     }
 
     pub fn find_definition(&self, key: &str) -> Option<Id> {

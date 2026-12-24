@@ -1,5 +1,6 @@
 use glam::{DMat4, DQuat, DVec3};
 use serde_json::{json, Value};
+use sketchcraft::drafting::Anchor;
 use sketchcraft::model::{Annotation, Instance};
 use sketchcraft::policy::{permits, vet, Caller, Workspace};
 use sketchcraft::Engine;
@@ -1269,4 +1270,62 @@ fn replacing_stops_at_an_agents_time_limit_and_is_put_back() {
     ok(&mut e, by_id);
     assert_eq!((instance(&e, a).def, instance(&e, b).def), (peg, peg));
     std::fs::remove_dir_all(&dir).ok();
+}
+
+fn attached_dimension(e: &mut Engine, from: DVec3, to: [f64; 3]) -> u32 {
+    let anchor = e.model.anchors_at(from, 1e-6).into_iter().next().unwrap();
+    assert!(!anchor.path.is_empty());
+    ok(e, json!({"cmd": "dimension", "from": from.to_array(), "to": to, "offset": [0, -0.5, 0]}));
+    if let Some(Annotation::Dimension { anchors, .. }) = e.model.annotations.last_mut() {
+        anchors[0] = Some(anchor);
+    }
+    let sheet = ok(e, json!({"cmd": "sheet_add", "name": "Plan", "paper": "a3"}))["sheet"].clone();
+    let points = json!([{"point": from.to_array()}, {"point": to}]);
+    id(&ok(e, json!({"cmd": "sheet_dim", "sheet": sheet, "anchors": points, "mode": "aligned"}))["dimension"])
+}
+
+fn assert_still_measures(e: &Engine, sheet_dim: u32, path: &[u32], from: DVec3) {
+    let Some(Annotation::Dimension { anchors, .. }) = e.model.annotations.last() else { panic!("no dimension") };
+    let anchor = anchors[0].as_ref().expect("still attached");
+    assert_eq!(anchor.path, path);
+    assert_eq!(e.model.resolve_anchor(anchor), Some(from));
+
+    let item = serde_json::to_value(&*e.model.sheet_items[&sheet_dim]).unwrap();
+    let on_sheet: Anchor = serde_json::from_value(item["anchors"][0].clone()).unwrap();
+    assert_eq!(on_sheet.path, path);
+    assert_eq!(e.model.resolve_anchor(&on_sheet), Some(from));
+}
+
+#[test]
+fn a_dimension_on_a_placement_still_measures_it_after_make_component() {
+    let mut e = Engine::new();
+    let (leg, _) = boxed(&mut e, "Leg", 0.0, [0.1, 0.1, 0.7]);
+    let top = DVec3::new(0.0, 0.0, 0.7);
+    let dim = attached_dimension(&mut e, top, [0.1, 0.0, 0.7]);
+
+    let (holder, inner) = wrapped(&mut e, leg);
+
+    assert_still_measures(&e, dim, &[holder, inner], top);
+    ok(&mut e, json!({"cmd": "move", "ids": [holder], "by": [0, 0, 1]}));
+    let Some(Annotation::Dimension { a, .. }) = e.model.annotations.last() else { panic!("no dimension") };
+    assert!(a.distance(top + DVec3::Z) < 1e-9, "{a:?}");
+}
+
+#[test]
+fn a_dimension_follows_a_placement_wrapped_two_components_deep() {
+    let mut e = Engine::new();
+    let (desk, drawer, handle, _) = drawers(&mut e);
+    let top = DVec3::new(0.0, 0.0, 1.1);
+    let dim = attached_dimension(&mut e, top, [0.1, 0.0, 1.1]);
+
+    ok(&mut e, json!({"cmd": "edit", "id": desk}));
+    ok(&mut e, json!({"cmd": "edit", "id": drawer}));
+    let knob = id(&ok(&mut e, json!({"cmd": "make_component", "ids": [handle], "name": "Knob"}))["instance"]);
+    ok(&mut e, json!({"cmd": "close", "all": true}));
+
+    let desk_def = instance(&e, desk).def;
+    let drawer_def = def_in(&e, desk_def, drawer);
+    let knob_def = def_in(&e, drawer_def, knob);
+    let moved = *e.model.definitions[&knob_def].model.instances.keys().next().unwrap();
+    assert_still_measures(&e, dim, &[desk, drawer, knob, moved], top);
 }

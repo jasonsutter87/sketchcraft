@@ -348,61 +348,86 @@ impl Model {
     }
 
     fn loosen_anchors(&mut self, ctx: Option<Id>, swapped: &BTreeSet<Id>) {
+        self.rewrite_anchors(ctx, swapped, |_, _| None, |root, anchor, _| root.break_anchor(anchor));
+    }
+
+    pub(crate) fn move_anchors(&mut self, ctx: Option<Id>, moved: &BTreeMap<Id, Id>, into: Id) {
+        let through = |anchor: &Anchor, at: usize| {
+            let mut next = anchor.clone();
+            next.path.splice(at..=at, [into, moved[&anchor.path[at]]]);
+            next
+        };
+        self.rewrite_anchors(
+            ctx,
+            &moved.keys().copied().collect(),
+            |anchor, at| Some(through(anchor, at)),
+            |_, anchor, at| *anchor = through(anchor, at),
+        );
+    }
+
+    fn rewrite_anchors(
+        &mut self,
+        ctx: Option<Id>,
+        ids: &BTreeSet<Id>,
+        in_model: impl Fn(&Anchor, usize) -> Option<Anchor>,
+        on_sheet: impl Fn(&Model, &mut Anchor, usize),
+    ) {
         let containers: Vec<Option<Id>> = std::iter::once(None).chain(self.definitions.keys().map(|&d| Some(d))).collect();
         for from in containers {
-            let mut loose = Vec::new();
+            let mut found = Vec::new();
             for (n, note) in self.container(from).annotations.iter().enumerate() {
                 let Annotation::Dimension { anchors, .. } = note else { continue };
                 for (end, anchor) in anchors.iter().enumerate() {
-                    if anchor.as_ref().is_some_and(|a| self.anchored_in(from, &a.path, ctx, swapped)) {
-                        loose.push((n, end));
+                    let Some(anchor) = anchor else { continue };
+                    if let Some(at) = self.anchored_in(from, &anchor.path, ctx, ids) {
+                        found.push((n, end, in_model(anchor, at)));
                     }
                 }
             }
-            if loose.is_empty() {
+            if found.is_empty() {
                 continue;
             }
 
             let m = self.container_mut(from);
-            for (n, end) in loose {
+            for (n, end, next) in found {
                 if let Annotation::Dimension { anchors, .. } = &mut m.annotations[n] {
-                    anchors[end] = None;
+                    anchors[end] = next;
                 }
             }
         }
 
-        let mut broken = Vec::new();
+        let mut changed = Vec::new();
         for (&id, item) in &self.sheet_items {
             let SheetItem::Known(ItemKind::Dimension(d)) = &**item else { continue };
             let mut d = d.clone();
             let mut any = false;
             for anchor in &mut d.anchors {
-                if self.anchored_in(None, &anchor.path, ctx, swapped) {
-                    self.break_anchor(anchor);
+                if let Some(at) = self.anchored_in(None, &anchor.path, ctx, ids) {
+                    on_sheet(self, anchor, at);
                     any = true;
                 }
             }
             if any {
-                broken.push((id, d));
+                changed.push((id, d));
             }
         }
-        for (id, d) in broken {
+        for (id, d) in changed {
             self.sheet_items.insert(id, Arc::new(SheetItem::Known(ItemKind::Dimension(d))));
         }
     }
 
-    fn anchored_in(&self, mut from: Option<Id>, path: &[Id], ctx: Option<Id>, swapped: &BTreeSet<Id>) -> bool {
-        for id in path {
-            if from == ctx && swapped.contains(id) {
-                return true;
+    fn anchored_in(&self, mut from: Option<Id>, path: &[Id], ctx: Option<Id>, ids: &BTreeSet<Id>) -> Option<usize> {
+        for (at, id) in path.iter().enumerate() {
+            if from == ctx && ids.contains(id) {
+                return Some(at);
             }
-            let Some(i) = self.container(from).instances.get(id) else { return false };
+            let i = self.container(from).instances.get(id)?;
             if !self.definitions.contains_key(&i.def) {
-                return false;
+                return None;
             }
             from = Some(i.def);
         }
-        false
+        None
     }
 
     fn break_anchor(&self, anchor: &mut Anchor) {
