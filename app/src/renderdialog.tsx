@@ -331,7 +331,7 @@ function MoreSettings({ adv, setAdv, sun, busy, hdri, run, onToast }: { adv: Ren
   );
 }
 
-export function RenderDialog({ initial, remember, saveScene, camera, look, aspect, name, anim, hdri, run, onClose, onToast, onLocation, startBlender, onRenderCraft }: { initial?: SceneRender; remember: (settings: SceneRender) => void; saveScene: () => void; camera: () => Cam; /** the view as it is now: shown until there is a render */ look: (aspect: number) => string | null; /** the model's HDRI (a model setting: Render and Render with Blender both use it) */ hdri: Scene["hdri"]; run: Run; aspect: number; name: string; /** the model's keys: with any, the window can render the animation as a video */ anim?: AnimData | null; onClose: () => void; onToast: (t: string, bad?: boolean) => void; /** open Add location (shown when the real sun has no place set) */ onLocation?: () => void; /** File › Render with Blender…: start Blender as the window opens */ startBlender?: boolean; /** show the model in RenderCraft (computers only) */ onRenderCraft?: () => void }) {
+export function RenderDialog({ initial, remember, saveScene, section, camera, look, aspect, name, anim, hdri, run, onClose, onToast, onLocation, startBlender, onRenderCraft }: { initial?: SceneRender; remember: (settings: SceneRender) => void; saveScene: () => void; /** the section cut on in the view: its plane, [point, direction kept]; the render is cut the same way */ section?: () => number[] | null; camera: () => Cam; /** the view as it is now: shown until there is a render */ look: (aspect: number) => string | null; /** the model's HDRI (a model setting: Render and Render with Blender both use it) */ hdri: Scene["hdri"]; run: Run; aspect: number; name: string; /** the model's keys: with any, the window can render the animation as a video */ anim?: AnimData | null; onClose: () => void; onToast: (t: string, bad?: boolean) => void; /** open Add location (shown when the real sun has no place set) */ onLocation?: () => void; /** File › Render with Blender…: start Blender as the window opens */ startBlender?: boolean; /** show the model in RenderCraft (computers only) */ onRenderCraft?: () => void }) {
   const { t } = useLocale();
   const view = usePicture(() => look(aspect));
   const [previewLong, setPreviewLong] = useState(initial?.previewLong ?? 960);
@@ -356,6 +356,11 @@ export function RenderDialog({ initial, remember, saveScene, camera, look, aspec
   const [img, setImg] = useState<string | null>(null);
   const [secs, setSecs] = useState<number | null>(null);
   const cam = useRef(camera());
+  // the cut as it was when the window opened, like the camera
+  const [cutArg] = useState(() => {
+    const clip = section?.();
+    return clip ? { clip } : {};
+  });
   // renders sharpen in passes: a rough picture in a moment, finer each pass
   const stopRef = useRef(false);
   const still = useRef<AbortController | null>(null);
@@ -410,7 +415,7 @@ export function RenderDialog({ initial, remember, saveScene, camera, look, aspec
     /** samples of this go so far */
     let made = more && progress ? progress.done : 0;
     while (!stopRef.current) {
-      const r = await renderPass({ cmd: "photoreal", width: w, height: h, samples: per, progressive: true, last_pass: made + per >= goal, camera: cam.current, ...sun, ...look }, controller.signal);
+      const r = await renderPass({ cmd: "photoreal", width: w, height: h, samples: per, progressive: true, last_pass: made + per >= goal, camera: cam.current, ...cutArg, ...sun, ...look }, controller.signal);
       if (!r || controller.signal.aborted) break;
       if (!r.ok) {
         onToast(r.error ?? t("render.failed"), true);
@@ -475,7 +480,7 @@ export function RenderDialog({ initial, remember, saveScene, camera, look, aspec
     const samples = { preview: 32, good: 128, final: 512 }[preset.id as "preview" | "good" | "final"] ?? 64;
     const sunArgs = sunMode === "real" ? { date, time: clock, ...offsetFor(real?.lon) } : sunMode === "manual" ? { sun_azimuth: az, sun_altitude: alt } : { sun_altitude: alt };
     return withFeedback(async (t0) => {
-      const started = await exec({ cmd: "render_blender", width: w, height: h, samples, camera: cam.current, exposure: Math.pow(2, adv.ev), ...blenderLook(adv), denoise: adv.denoise, ground: adv.ground, ground_color: adv.groundColor, ...(adv.backdrop === "color" ? { background: adv.backdropColor } : {}), ...sunArgs, ...blenderArg() });
+      const started = await exec({ cmd: "render_blender", width: w, height: h, samples, camera: cam.current, ...cutArg, exposure: Math.pow(2, adv.ev), ...blenderLook(adv), denoise: adv.denoise, ground: adv.ground, ground_color: adv.groundColor, ...(adv.backdrop === "color" ? { background: adv.backdropColor } : {}), ...sunArgs, ...blenderArg() });
       if (!started.ok) {
         const why = started.error ?? t("render.failed");
         setBlenderErr(why);
@@ -549,7 +554,7 @@ export function RenderDialog({ initial, remember, saveScene, camera, look, aspec
     const preset = QUALITY.find((x) => x.id === q)!;
     const [w, h] = sizeNow();
     const sunArgs = sunMode === "real" ? { date, time: clock, ...offsetFor(real?.lon) } : sunMode === "manual" ? { sun_azimuth: az, sun_altitude: alt } : { sun_altitude: alt };
-    const common = { width: w, height: h, camera: cam.current, ...(camKeys && !follow ? { fixed_camera: true } : {}), start: vFrom, end: vTo, fps: vfps, exposure: Math.pow(2, adv.ev), denoise: adv.denoise, ground: adv.ground, ground_color: adv.groundColor, ...(adv.backdrop === "color" ? { background: adv.backdropColor } : {}), ...sunArgs };
+    const common = { width: w, height: h, camera: cam.current, ...cutArg, ...(camKeys && !follow ? { fixed_camera: true } : {}), start: vFrom, end: vTo, fps: vfps, exposure: Math.pow(2, adv.ev), denoise: adv.denoise, ground: adv.ground, ground_color: adv.groundColor, ...(adv.backdrop === "color" ? { background: adv.backdropColor } : {}), ...sunArgs };
     const blenderSamples = { preview: 32, good: 128, final: 512 }[preset.id as "preview" | "good" | "final"] ?? 64;
     return withFeedback(async (t0) => {
       const started =

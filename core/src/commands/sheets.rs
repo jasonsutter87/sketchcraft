@@ -209,18 +209,25 @@ impl Engine {
         let sheet = a.sheet.or(fallback_sheet).ok_or_else(|| anyhow::anyhow!("a viewport needs a sheet (the id `sheet_add` or `sheets` gave)"))?;
         let Some(s) = m.sheets.get(&sheet) else { bail!("no sheet {sheet}") };
         let scale = a.scale.as_ref().map(scale_n).transpose()?;
+        let rect_mm = a.rect_mm.unwrap_or([15.0, 15.0, (s.paper.w_mm - 30.0).max(1.0), (s.paper.h_mm - 67.0).max(1.0)]);
+        // a scene saved in parallel is placed in parallel, at the round scale that shows what it shows (#942)
+        let scale = scale.or_else(|| {
+            let v = m.views.iter().find(|v| a.view.is_none() && Some(&v.name) == a.from_view.as_ref())?;
+            v.style.as_ref()?.get("parallel")?.as_bool()?.then_some(())?;
+            let tall = 2.0 * DVec3::from(v.eye).distance(DVec3::from(v.target)) * (v.fov.to_radians() * 0.5).tan();
+            Some(nice_scale(tall * 1000.0 / rect_mm[3])).filter(|s| s.is_finite())
+        });
         let view = match (&a.view, &a.from_view) {
             (Some(v), _) => v.clone(),
             (None, Some(name)) => view3d(m, b, name, scale.is_some()),
             (None, None) => default_view(m, b, scale.is_some()),
         };
         let anchor = a.anchor.unwrap_or_else(|| anchor_for(&view, b));
-        let (w, h) = (s.paper.w_mm, s.paper.h_mm);
         let scene = a.scene.clone().or_else(|| a.from_view.clone().filter(|n| m.views.iter().any(|v| &v.name == n)));
         let v = Viewport {
             sheet,
             z: a.z.unwrap_or(0),
-            rect_mm: a.rect_mm.unwrap_or([15.0, 15.0, (w - 30.0).max(1.0), (h - 67.0).max(1.0)]),
+            rect_mm,
             crop: a.crop.clone(),
             anchor,
             rotation: a.rotation.unwrap_or(0.0),

@@ -106,10 +106,13 @@ pub enum Command {
     CurvePoints { edge: Id },
     /// Draw the curve `edge` belongs to through these points instead (all of them, in order): move, add or leave out some
     /// of what `curve_points` gave. What is joined to the curve follows, and the faces it bounds stay. `segments`: edges
-    /// from one point to the next (as it was).
+    /// from one point to the next (as it was). `corners`: true for each point that is a sharp corner; the curve is
+    /// straight from one corner to the next (left out: the corners it had).
     CurveEdit {
         edge: Id,
         points: Vec<[f64; 3]>,
+        #[serde(default)]
+        corners: Option<Vec<bool>>,
         #[serde(default)]
         segments: Option<usize>,
     },

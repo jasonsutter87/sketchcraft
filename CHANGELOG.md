@@ -9,6 +9,9 @@ What changed in each SketchCraft release, newest first. The format follows
 ### Added
 - **Night renders and lighting per scene.** Render after sunset with Real sun, or choose Night, Moonlight or Artificial
   lighting in More settings. Save a scene there to recall its camera, lighting, size and quality with the model.
+- **Sharp corners on curves.** While you edit a curve, pick a point and choose **Sharp corner**: the curve is straight
+  between two corners and bends through the other points.
+- **Perspective on or off for a Layout view.** A 3D view on a page has a **Perspective** box; off, it is parallel and to scale.
 - **Open a component inside a component.** Double-click a desk, then a leg in it, and edit the leg: every desk
   changes. Esc or a click outside steps out one level. While a component is open you can select its parts, and placing
   from the Library puts the new part inside it.
@@ -18,6 +21,14 @@ What changed in each SketchCraft release, newest first. The format follows
   open, `edit` opens only what is inside it.
 
 ### Fixed
+- **Renders show the section cut.** Photoreal pictures, videos and Blender renders are cut where the view is, with the cut
+  surfaces of groups and components filled (a Blender video leaves them open).
+  So is a perspective view on a Layout page.
+- **Parallel views stay parallel.** Scenes from a SketchUp file keep a parallel camera, a parallel scene is placed on a
+  Layout page to scale, and a parallel view renders without perspective.
+- **A curve that closes a shape makes a face,** as lines do, whichever is drawn first. Before, a shape with more than about
+  14 edges got none.
+- **Editing a welded outline keeps its straight sides.** Lines welded to a curve stay lines when you move the curve's points.
 - The copy of a component you double-click is the one you edit, not the first one placed.
 - Exploding a component no longer loses the components placed inside it.
 - Explode, Vertex Paint and listing components work while a component is open.

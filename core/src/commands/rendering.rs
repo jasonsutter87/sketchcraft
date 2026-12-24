@@ -62,6 +62,13 @@ impl Engine {
                 if let Some(c) = background.as_deref() {
                     extra["background"] = json!(hex_rgb(c)?);
                 }
+                // a section cut: the plane, and (in a still) its filled cut surfaces
+                if let Some((o, d)) = crate::cutaway::plane(opts.clip) {
+                    extra["cut"] = json!({"origin": o.to_array(), "keep": d.to_array()});
+                    if video.is_none() {
+                        extra["caps"] = json!(crate::cutaway::caps(model, &model.world_faces(), (o, d)).iter().map(|c| json!({"color": c.color, "tris": c.tris.iter().map(|t| t.map(|p| p.to_array())).collect::<Vec<_>>()})).collect::<Vec<_>>());
+                    }
+                }
                 // a video: the frames of the animation's range (or the ones asked for) at the asked rate
                 let animation = match &video {
                     Some(v) => {
@@ -178,6 +185,7 @@ impl Engine {
                     ground,
                     ground_color: ground_color.as_deref().map(hex_rgb).transpose()?,
                     warmth: warmth.clamp(-1.0, 1.0),
+                    clip: opts.clip,
                 }
                 .limited();
                 // H.264 wants an even size
@@ -270,6 +278,7 @@ impl Engine {
                     ground,
                     ground_color: ground_color.as_deref().map(hex_rgb).transpose()?,
                     warmth: warmth.clamp(-1.0, 1.0),
+                    clip: opts.clip,
                 }
                 .limited();
                 let t0 = crate::clock::Instant::now();
@@ -278,7 +287,7 @@ impl Engine {
                 let img = if progressive {
                     // same picture as last time? keep adding to it
                     // switching to or from the laid-out parts changes the picture, though not the model
-                    let key = format!("{}{}|{:?}|{:?}|{}|{}|{}|{}|{}", self.revision, self.laid_out.as_ref().map(|r| format!("L{:?}{:?}", r.ids, r.gap)).unwrap_or_default() + &format!("A{:?}", self.anim_at), po.camera.eye, po.camera.target, po.camera.fov, po.width, po.height, po.sun, po.bounces) + &format!("|{}|{}|{}|{:?}|{}|{:?}|{}", po.sun_strength, po.exposure, po.sky_strength, po.background, po.ground, po.ground_color, po.warmth);
+                    let key = format!("{}{}|{:?}|{:?}|{}|{}|{}|{}|{}", self.revision, self.laid_out.as_ref().map(|r| format!("L{:?}{:?}", r.ids, r.gap)).unwrap_or_default() + &format!("A{:?}", self.anim_at), po.camera.eye, po.camera.target, po.camera.fov, po.width, po.height, po.sun, po.bounces) + &format!("|{:?}|{}|{}|{}|{:?}|{}|{:?}|{}", po.clip, po.sun_strength, po.exposure, po.sky_strength, po.background, po.ground, po.ground_color, po.warmth);
                     let (p, img) = crate::pt::progressive(self.pt.take(), key, model, &po, last_pass);
                     spp = p.spp;
                     device = Some(p.last_device);
