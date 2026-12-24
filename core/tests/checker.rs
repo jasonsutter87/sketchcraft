@@ -272,8 +272,8 @@ fn check_inside_an_open_component_sees_the_components_placed_in_it() {
     let id = check(&mut e)["parts"]["list"][0]["id"].clone();
     run(&mut e, json!({"cmd": "edit", "id": id}));
     let c = check(&mut e);
-    assert!(near(&c["bounds"]["min"][2], -0.7), "{c}");
-    assert!(near(&c["bounds"]["max"][2], 0.05), "{c}");
+    assert!(near(&c["bounds"]["min"][2], 0.0), "{c}");
+    assert!(near(&c["bounds"]["max"][2], 0.75), "{c}");
     assert_eq!(c["parts"]["count"], 2, "{c}");
     assert_eq!(c["counts"]["components"], 1, "{c}");
 }

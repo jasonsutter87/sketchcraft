@@ -605,7 +605,7 @@ function ModelingApp() {
       } else if (!quiet && stepping && typeof r.origin === "string" && r.origin !== "you") say(trRef.current(cmd.cmd === "undo" ? "app.undid" : "app.redid").replace("{origin}", () => String(r.origin)));
       else if (r.save_error) say(trRef.current("app.cantSave").replace("{error}", () => String(String(r.save_error))), true);
       else if (Array.isArray(r.skipped_pictures) && r.skipped_pictures.length) say(skippedText(r.skipped_pictures as string[], trRef.current), true);
-      else if (groupRepairOf(r)) say(groupRepairNotice(trRef.current, groupRepairOf(r)!, cmd.cmd === "insert_file" ? "part" : cmd.cmd === "restore_backup" ? "backup" : "file"), true);
+      else if (groupRepairOf(r)) say(groupRepairNotice(trRef.current, groupRepairOf(r)!, cmd.cmd === "insert_file" || cmd.cmd === "replace_component_file" ? "part" : cmd.cmd === "restore_backup" ? "backup" : "file"), true);
       await refresh();
       // a slow one (a big model's) says it ran: the picture changes late, and nothing else shows that the key was taken (#559)
       if (r.ok && !quiet && stepping && !r.save_error && (typeof r.origin !== "string" || r.origin === "you") && performance.now() - started > BUSY_AFTER_MS) say(trRef.current(cmd.cmd === "undo" ? "app.undone" : "app.redone"));
@@ -1410,9 +1410,9 @@ function ModelingApp() {
     if (op === "dissolve") say(tr("mesh.dissolved").replace("{n}", () => String(r.dissolved ?? 0)).replace("{left}", () => String(r.left ?? 0)));
     else say(tr("mesh.merged").replace("{n}", () => String(r.merged ?? 0)));
   };
-  /** Make Component (SketchUp's G) from the selected faces and groups */
+  /** Make Component (SketchUp's G) from the selected faces, groups and components */
   const makeComponent = async () => {
-    const ids = [...sel.faces, ...sel.groups];
+    const ids = [...sel.faces, ...sel.groups, ...sel.instances];
     if (!ids.length) return say(tr("app.selectFirst").replace("{key}", () => String(keyText("edit.makecomponent") || tr("palette.makeComponent"))), true);
     const name = await ask(tr("dialog.componentName"), tr("context.componentDefault"), undefined, "dialog.componentName");
     if (name) {
@@ -2040,6 +2040,7 @@ function ModelingApp() {
       run={run}
       onToast={say}
       onWarehouse={() => setShowWarehouse(true)}
+      selected={sel.instances}
       place={(k) => {
         setPlacing(k);
         setTool(k ? "place" : "select");
@@ -2096,12 +2097,12 @@ function ModelingApp() {
           {tr("menu.group")}
         </button>
       )}
-      {(sel.faces.length > 0 || sel.groups.length > 0) && (
+      {(sel.faces.length > 0 || sel.groups.length > 0 || sel.instances.length > 0) && (
         <button
           className="btn small"
           onClick={async () => {
             const name = await ask(tr("dialog.componentName"), tr("context.componentDefault"), undefined, "dialog.componentName");
-            if (name) run({ cmd: "make_component", ids: [...sel.faces, ...sel.groups], name }).then(() => setSel(EMPTY));
+            if (name) run({ cmd: "make_component", ids: [...sel.faces, ...sel.groups, ...sel.instances], name }).then(() => setSel(EMPTY));
           }}
         >
           {tr("app.makeComponent")}
