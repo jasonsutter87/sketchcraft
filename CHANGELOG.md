@@ -7,6 +7,16 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Trees and plants plugin (a download).** Grow a broadleaf tree, conifer (spruce, pine or cypress), palm, birch, willow,
+  shrub, hedge, grass clump or potted plant from a seed. Choose its height, spread, season, leaf colour, flowers and a
+  detail from low poly to detailed; the triangle count is shown. Each plant is a component with its bark and leaves as
+  separate painted parts, so Scatter can spread it.
+- **Tile and paving patterns plugin (a download).** Select a face of any outline, holes too, and lay a grid, brick bond, herringbone, basket weave,
+  hexagon, Versailles, ashlar, crazy paving, wood plank or chevron pattern on it, with tile size, joint, thickness, turn, start point and up to three
+  colours. Tiles at the edges are cut cleanly to the outline. Before building it shows whole and cut tiles and the waste.
+- **Panels and lattices plugin (a download).** Fill a selected flat face with a real cut-through panel: honeycomb, Voronoi, louvres (a frame with
+  tilted slats), slats, round or slot holes, diamond lattice or a Moorish-style star pattern. Choose the border width, bar thickness and depth.
+  The panel is one closed solid, ready for 3D printing, and the openings are cut to the border.
 - **Deck builder, a plugin you can download.** Type a size, or pick a flat face, and get a deck with its framing: boards (size, gap,
   direction, an optional picture-frame border), joists, a beam, posts and footings, stairs and a railing with balusters or
   cable, at the height above the ground you choose. Every part is named for what it is and its lumber size, so Quantities and
