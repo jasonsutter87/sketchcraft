@@ -147,6 +147,14 @@ function toolkit(ctx, materials, frame) {
   };
   const made = new Set();
   /** make a material the first time it is wanted; `grain` "v" asks for the picture turned so the grain runs up and down */
+  /** which way the picture's fibres should lie for this part: it lays itself along each face, across x on a flat top */
+  const grainOf = (faces) => {
+    const lo = bboxMin(faces);
+    const hi = faces.reduce((m, f) => f.reduce((n, p) => [Math.max(n[0], p[0]), Math.max(n[1], p[1]), Math.max(n[2], p[2])], m), [-Infinity, -Infinity, -Infinity]);
+    const sz = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+    const flat = sz[2] < 0.08 && sz[0] > 0.1 && sz[1] > 0.1;
+    return flat ? (sz[0] >= sz[1] ? "v" : "h") : sz[2] > 1.6 * Math.max(sz[0], sz[1]) ? "v" : "h";
+  };
   const material = (key, grain) => {
     const m = materials[key];
     const spec = Array.isArray(m) ? { name: m[0], color: m[1], rough: m[2] } : m;
@@ -180,7 +188,7 @@ function toolkit(ctx, materials, frame) {
     });
     for (const list of byKey.values()) {
       const first = list[0];
-      const mat = material(first.mat, first.grain);
+      const mat = material(first.mat, first.grain || grainOf(first.faces));
       if (list.length >= 3) {
         const lo = bboxMin(first.faces);
         const master = first.faces.map((f) => f.map((p) => [p[0] - lo[0], p[1] - lo[1], p[2] - lo[2]]));
@@ -333,8 +341,7 @@ const SIZES = {
   Desk: { length: 1.4, width: 0.7, height: 0.74, lo: [0.8, 0.5, 0.7], hi: [2.4, 1.0, 0.78] },
   Bench: { length: 1.2, width: 0.38, height: 0.46, lo: [0.5, 0.25, 0.35], hi: [2.4, 0.6, 0.55] },
 };
-const DEFAULTS = { type: "Dining table", style: "Shaker", wood: "Oak", fabric: "Oatmeal", turn: 0 };
-const MAX_TURN = 360;
+const DEFAULTS = { type: "Dining table", style: "Shaker", wood: "Oak", fabric: "Oatmeal" };
 
 // ---- shapes: closed shells of outward faces ------------------------------------------------------------------------------
 
@@ -653,12 +660,9 @@ function buildBed(P, o, S) {
   const legW = style === "Shaker" ? 0.07 : 0.05;
   // the head end
   if (style === "Shaker") {
-    const ft = 0.045; // footboard height above the rails
     for (const sy of [-1, 1]) {
       const ph = sy > 0 ? hb : 0.62;
       for (const sx of [-1, 1]) P.add("Posts", sy > 0 ? "Head post" : "Foot post", "wood", taperLeg(sx * (W / 2 - legW / 2 + 0.002), sy * (yH + 0.03), 0, ph, 0.2, legW, legW * 0.8, -sx, -sy));
-      void ft;
-      const panelH = sy > 0 ? hb - 0.42 : 0.62 - 0.42;
       const panelZ0 = 0.28;
       P.box("Head and foot", sy > 0 ? "Headboard rail" : "Footboard rail", "wood", [-(W / 2 - legW), sy * (yH + 0.03) - 0.02, panelZ0], [W / 2 - legW, sy * (yH + 0.03) + 0.02, panelZ0 + 0.09]);
       P.box("Head and foot", sy > 0 ? "Headboard top rail" : "Footboard top rail", "wood", [-(W / 2 - legW), sy * (yH + 0.03) - 0.025, (sy > 0 ? hb : 0.62) - 0.1], [W / 2 - legW, sy * (yH + 0.03) + 0.025, (sy > 0 ? hb : 0.62) - 0.02]);
@@ -668,7 +672,6 @@ function buildBed(P, o, S) {
         const x0 = -(W / 2 - legW) + i * pw;
         P.box("Head and foot", sy > 0 ? "Headboard spindle" : "Footboard spindle", "wood", [x0 + pw / 2 - 0.015, sy * (yH + 0.03) - 0.015, panelZ0 + 0.09], [x0 + pw / 2 + 0.015, sy * (yH + 0.03) + 0.015, (sy > 0 ? hb : 0.62) - 0.1]);
       }
-      void panelH;
     }
   } else if (style === "Mid-century") {
     // splayed round legs, a wide curved headboard on two uprights, no footboard
@@ -689,9 +692,7 @@ function buildBed(P, o, S) {
   const yFoot = style === "Shaker" ? -(yH + 0.03 - legW / 2) : -yH;
   const zr0 = style === "Modern" ? zRail : zRail + 0.1;
   const zr1 = style === "Modern" ? frameTop : frameTop + 0.02;
-  const railTopZ = zr1;
-  for (const sx of [-1, 1]) P.add("Rails", "Side rail", "wood", slab(planShape("rect", rail, yEnd - yFoot, 0.002), [sx * (W / 2 - rail / 2), (yEnd + yFoot) / 2], edgeProfile(zr0, zr1, { rt: 0.004 }, 2)).map((f) => f));
-  void railTopZ;
+  for (const sx of [-1, 1]) P.add("Rails", "Side rail", "wood", slab(planShape("rect", rail, yEnd - yFoot, 0.002), [sx * (W / 2 - rail / 2), (yEnd + yFoot) / 2], edgeProfile(zr0, zr1, { rt: 0.004 }, 2)));
   for (const sx of [-1, 1]) P.box("Rails", "Slat cleat", "wood", [sx > 0 ? mw / 2 - 0.024 : -(mw / 2 + 0.006), yFoot, zSlat - 0.04], [sx > 0 ? mw / 2 + 0.006 : -(mw / 2 - 0.024), yEnd, zSlat]);
   const nSlat = Math.floor((ml - 0.04) / 0.1);
   const pitch = (ml - 0.04) / nSlat;
@@ -868,7 +869,7 @@ sketchcraft.command("furniture-build", async (ctx) => {
     const o = await askSettings(ctx, fmt);
     if (!o) return;
     ctx.progress("Building…");
-    const b = await buildPiece(ctx, o, at, num(0, 0, MAX_TURN, 0, "turn", fmt));
+    const b = await buildPiece(ctx, o, at, 0);
     ctx.select({ groups: [b.id] });
     ctx.toast(`Built a ${o.style.toLowerCase()} ${o.type.toLowerCase()} in ${o.wood.toLowerCase()}: ${b.parts} parts. File › Plugins › Cut list… lists the boards.`);
   } catch (e) {

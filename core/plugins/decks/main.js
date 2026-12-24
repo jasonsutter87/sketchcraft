@@ -146,6 +146,14 @@ function toolkit(ctx, materials, frame) {
   };
   const made = new Set();
   /** make a material the first time it is wanted; `grain` "v" asks for the picture turned so the grain runs up and down */
+  /** which way the picture's fibres should lie for this part: it lays itself along each face, across x on a flat top */
+  const grainOf = (faces) => {
+    const lo = bboxMin(faces);
+    const hi = faces.reduce((m, f) => f.reduce((n, p) => [Math.max(n[0], p[0]), Math.max(n[1], p[1]), Math.max(n[2], p[2])], m), [-Infinity, -Infinity, -Infinity]);
+    const sz = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+    const flat = sz[2] < 0.08 && sz[0] > 0.1 && sz[1] > 0.1;
+    return flat ? (sz[0] >= sz[1] ? "v" : "h") : sz[2] > 1.6 * Math.max(sz[0], sz[1]) ? "v" : "h";
+  };
   const material = (key, grain) => {
     const m = materials[key];
     const spec = Array.isArray(m) ? { name: m[0], color: m[1], rough: m[2] } : m;
@@ -179,7 +187,7 @@ function toolkit(ctx, materials, frame) {
     });
     for (const list of byKey.values()) {
       const first = list[0];
-      const mat = material(first.mat, first.grain);
+      const mat = material(first.mat, first.grain || grainOf(first.faces));
       if (list.length >= 3) {
         const lo = bboxMin(first.faces);
         const master = first.faces.map((f) => f.map((p) => [p[0] - lo[0], p[1] - lo[1], p[2] - lo[2]]));
@@ -225,6 +233,81 @@ function toolkit(ctx, materials, frame) {
   return { run, fire, flush, emit, wrap };
 }
 
+// ---- wood grain: a small picture made here (no files, no network), tiled over the parts ---------------------------------
+
+/** a PNG (RGB, 8 bit) from pixels, written with stored (uncompressed) blocks so it needs no zlib */
+function pngDataUrl(w, h, rgb) {
+  const crcT = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (bytes) => {
+    let c = 0xffffffff;
+    for (const b of bytes) c = crcT[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const be = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+  const chunk = (type, data) => {
+    const t = [...type].map((c) => c.charCodeAt(0));
+    return [...be(data.length), ...t, ...data, ...be(crc([...t, ...data]))];
+  };
+  const raw = new Uint8Array((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) raw.set(rgb.subarray(y * w * 3, (y + 1) * w * 3), y * (w * 3 + 1) + 1);
+  const z = [0x78, 0x01];
+  for (let i = 0; i < raw.length; i += 65535) {
+    const part = raw.subarray(i, Math.min(i + 65535, raw.length));
+    const last = i + 65535 >= raw.length ? 1 : 0;
+    z.push(last, part.length & 255, part.length >> 8, ~part.length & 255, (~part.length >> 8) & 255);
+    for (const b of part) z.push(b);
+  }
+  let [a, b] = [1, 0];
+  for (const v of raw) (a = (a + v) % 65521, b = (b + a) % 65521);
+  z.push(...be(((b << 16) | a) >>> 0));
+  const png = [137, 80, 78, 71, 13, 10, 26, 10, ...chunk("IHDR", [...be(w), ...be(h), 8, 2, 0, 0, 0]), ...chunk("IDAT", z), ...chunk("IEND", [])];
+  let s = "";
+  for (let i = 0; i < png.length; i += 3) {
+    const [x, y, q] = [png[i], png[i + 1], png[i + 2]];
+    const t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    s += t[x >> 2] + t[((x & 3) << 4) | ((y ?? 0) >> 4)] + (i + 1 < png.length ? t[(((y ?? 0) & 15) << 2) | ((q ?? 0) >> 6)] : "=") + (i + 2 < png.length ? t[(q ?? 0) & 63] : "=");
+  }
+  return "data:image/png;base64," + s;
+}
+
+/** wood grain along x (along y when `up`): tinted by `base` [r, g, b]; the picture is 4:1 and tiles; `size` is its height */
+function woodPicture(size, base, seed, up) {
+  const [w, h] = [size * 4, size];
+  const hash = (x, y) => {
+    let n = (x * 374761393 + y * 668265263 + seed * 2246822519) | 0;
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  };
+  // value noise that repeats every `px` cells across and `py` down
+  const noise = (x, y, px, py) => {
+    const [fx, fy] = [Math.floor(x), Math.floor(y)];
+    const [tx, ty] = [x - fx, y - fy];
+    const [sx, sy] = [tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)];
+    const v = (i, j) => hash((((fx + i) % px) + px) % px, (((fy + j) % py) + py) % py);
+    return v(0, 0) * (1 - sx) * (1 - sy) + v(1, 0) * sx * (1 - sy) + v(0, 1) * (1 - sx) * sy + v(1, 1) * sx * sy;
+  };
+  const rgb = new Uint8Array(w * h * 3);
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      const [u, v] = [i / w, j / h];
+      // u runs along the fibres, v across them
+      const wob = noise(u * 2, v * 2, 2, 2) * 0.1 + noise(u * 4, v * 3, 4, 3) * 0.03;
+      const fine = noise(u * 8, (v + wob) * 90, 8, 90) * 0.5 + noise(u * 16, (v + wob) * 180, 16, 180) * 0.3 + noise(u * 3, (v + wob) * 36, 3, 36) * 0.3;
+      const ring = 0.5 + 0.5 * Math.sin((v + wob * 1.5) * Math.PI * 2 * 3 + noise(u * 2, v * 3, 2, 3) * 3);
+      const pore = noise(u * 48, v * 150, 48, 150) > 0.86 ? 0.9 : 1;
+      const t = (0.75 * fine + 0.25 * ring) * pore;
+      const k = 0.8 + 0.36 * t;
+      const o = (up ? i * h + j : j * w + i) * 3;
+      for (let c = 0; c < 3; c++) rgb[o + c] = Math.max(0, Math.min(255, Math.round(base[c] * 255 * k)));
+    }
+  }
+  return up ? pngDataUrl(h, w, rgb) : pngDataUrl(w, h, rgb);
+}
+
 const MAX_PARTS = 2400;
 const LUMBER = {
   "2×2": [1.5 * IN, 1.5 * IN],
@@ -258,7 +341,7 @@ const DEFAULTS = {
   stairs: "None", stairWidth: 1.1, railing: "None", railHeight: 0.914, railColour: "White",
 };
 const MATERIALS = {
-  board: ["Deck boards", [0.66, 0.42, 0.27], 0.7],
+  board: ["Deck boards", [0.66, 0.42, 0.27], 0.7], // replaced by colourMaterials
   frame: ["Deck framing (treated pine)", [0.62, 0.58, 0.4], 0.8],
   concrete: ["Deck footing concrete", [0.66, 0.66, 0.64], 0.9],
   rail: ["Deck railing", [0.92, 0.92, 0.9], 0.5],
@@ -794,7 +877,8 @@ async function faceFrame(ctx, id) {
 
 function colourMaterials(o) {
   const m = { ...MATERIALS };
-  m.board = [`Deck boards: ${o.colour}`, COLOURS[o.colour], 0.7];
+  m.board = { name: `Deck boards: ${o.colour}`, color: COLOURS[o.colour], rough: 0.7, tex: { size: 128, seed: 4, tile: 1.2 } };
+  m.frame = { name: MATERIALS.frame[0], color: MATERIALS.frame[1], rough: 0.8, tex: { size: 128, seed: 9, tile: 1.2 } };
   const rc = RAIL_COLOURS[o.railColour] || COLOURS[o.colour];
   m.rail = [`Deck railing: ${o.railColour}`, rc, 0.5];
   return m;

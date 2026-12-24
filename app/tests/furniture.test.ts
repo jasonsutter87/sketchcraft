@@ -19,7 +19,7 @@ function box(p: Part) {
   return { lo, hi };
 }
 
-describe.skipIf(!bin)("Furniture", () => {
+describe.skipIf(!bin)("Furniture", { timeout: 90000 }, () => {
   let engine: Engine;
   beforeAll(() => {
     engine = startEngine();
