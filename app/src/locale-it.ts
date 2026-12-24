@@ -3818,4 +3818,7 @@ export default {
   "replace.start": "Inizia",
   "replace.example": "Apri esempio",
   "preview.lost": "Qualcun altro ha cambiato il modello mentre questa anteprima era visibile, quindi l'anteprima resta nel modello. Annulla riporta indietro le modifiche più recenti.",
+  "preview.failed": "SketchCraft non è riuscito a completare questa anteprima, quindi potrebbe essere ancora nel modello. In tal caso, Annulla la rimuove.",
+  "preview.room": "Nessuna anteprima dal vivo mentre costruisci con gli amici: cambierebbe il modello di tutti. Applica funziona come sempre.",
+  "preview.closeFirst": "Chiudi prima questa finestra, con Applica o Annulla.",
 };

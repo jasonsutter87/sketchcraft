@@ -3818,4 +3818,7 @@ export default {
   "replace.start": "Beginnen",
   "replace.example": "Voorbeeld openen",
   "preview.lost": "Iemand anders heeft het model gewijzigd terwijl dit voorbeeld zichtbaar was, dus het voorbeeld blijft in het model. Met Ongedaan maken draait u de nieuwste wijzigingen terug.",
+  "preview.failed": "SketchCraft kon dit voorbeeld niet afmaken, dus het zit misschien nog in het model. Zo ja, dan haalt Ongedaan maken het weg.",
+  "preview.room": "Geen live voorbeeld terwijl je met vrienden bouwt: het zou ieders model veranderen. Toepassen werkt zoals altijd.",
+  "preview.closeFirst": "Sluit eerst dit venster, met Toepassen of Annuleren.",
 };

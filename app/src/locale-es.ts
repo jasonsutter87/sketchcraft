@@ -3818,4 +3818,7 @@ export default {
   "replace.start": "Empezar",
   "replace.example": "Abrir ejemplo",
   "preview.lost": "Otra persona cambió el modelo mientras se mostraba esta vista previa, así que la vista previa se queda en el modelo. Deshacer revierte los cambios más recientes.",
+  "preview.failed": "SketchCraft no pudo terminar esta vista previa, así que puede seguir en el modelo. Si es así, Deshacer la quita.",
+  "preview.room": "Sin vista previa en vivo mientras construyes con amigos: cambiaría el modelo de todos. Aplicar funciona como siempre.",
+  "preview.closeFirst": "Cierra primero esta ventana, con Aplicar o Cancelar.",
 };

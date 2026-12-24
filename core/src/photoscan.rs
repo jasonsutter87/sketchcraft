@@ -209,6 +209,7 @@ pub fn read(path: &Path) -> Result<Scan> {
     let mut read_already: std::collections::HashMap<PathBuf, Option<u32>> = Default::default();
     // and each material file, however many lines name it
     let mut libs: std::collections::HashSet<PathBuf> = Default::default();
+    let mut libs_left = crate::safety::MAX_MTL_BYTES;
     let mut now = u32::MAX;
     let mut textured = false;
     for (k, line) in text.lines().enumerate() {
@@ -233,7 +234,8 @@ pub fn read(path: &Path) -> Result<Scan> {
             }
             Some("mtllib") => {
                 let file = it.collect::<Vec<_>>().join(" ");
-                if let Some(t) = beside(&file).filter(|p| libs.insert(p.clone())).and_then(|p| crate::safety::read_regular_string(&p, crate::safety::MAX_MTL_BYTES).ok()) {
+                if let Some(t) = beside(&file).filter(|p| libs.insert(p.clone())).and_then(|p| crate::safety::read_regular_string(&p, libs_left).ok()) {
+                    libs_left = libs_left.saturating_sub(t.len() as u64);
                     let mut material = String::new();
                     for l in t.lines() {
                         let mut w = l.split_whitespace();

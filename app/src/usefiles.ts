@@ -9,10 +9,10 @@ import { isGltf, isDroppable } from "./modelpath";
 import { MAX_BROWSER_FILE, fileTooBig } from "./filelimits";
 import type { RefObject } from "react";
 import type { Reply, Scene } from "./engine";
-import { exec, inTauri, modelRevision, onMobileApp, type Vec3 } from "./engine";
+import { exec, inTauri, onMobileApp, type Vec3 } from "./engine";
 import { choose, confirm } from "./ask";
 import { mayReplace } from "./startfresh";
-import { type DocFile, fileName, giveBackModel, replyStamp, samePath, saveOutcome } from "./filestamp";
+import { type DocFile, fileName, replyStamp, samePath, saveOutcome, startEmpty } from "./filestamp";
 import { skpWarning } from "./skpexport";
 import { useLocale } from "./locale";
 import { padSaved, writePadToModel } from "./scratchpad/store";
@@ -133,14 +133,11 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
   const replaceWithNew = async (fresh: boolean): Promise<{ failed: () => Promise<unknown> | void; latest: () => boolean } | null> => {
     const swap = doc.detach();
     if (!fresh) return { failed: swap.undo, latest: swap.latest };
-    if (!(await run({ cmd: "new" })).ok) {
-      swap.undo();
-      return null;
-    }
-    if (!swap.latest()) return null;
+    const empty = await startEmpty(run, swap);
+    if (!empty || !swap.latest()) return null;
     setCurrentFile(null);
     // the import failed: the model that was open comes back with its file name (a file that can't be read must not leave a blank window)
-    return { failed: () => giveBackModel(run, swap, modelRevision()), latest: swap.latest };
+    return { failed: empty.failed, latest: swap.latest };
   };
 
   const runTemplate = async (lines: string[]) => {

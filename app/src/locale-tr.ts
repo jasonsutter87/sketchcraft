@@ -3818,4 +3818,7 @@ export default {
   "replace.start": "Başlat",
   "replace.example": "Örneği aç",
   "preview.lost": "Bu önizleme gösterilirken başka biri modeli değiştirdi, bu yüzden önizleme modelde kalıyor. Geri al en son değişiklikleri geri çeker.",
+  "preview.failed": "SketchCraft bu önizlemeyi tamamlayamadı, bu yüzden hâlâ modelde olabilir. Öyleyse Geri al onu kaldırır.",
+  "preview.room": "Arkadaşlarla birlikte yaparken canlı önizleme yok: herkesin modelini değiştirirdi. Uygula her zamanki gibi çalışır.",
+  "preview.closeFirst": "Önce bu pencereyi Uygula veya İptal ile kapatın.",
 };

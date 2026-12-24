@@ -3818,4 +3818,7 @@ export default {
   "replace.start": "Commencer",
   "replace.example": "Ouvrir l'exemple",
   "preview.lost": "Quelqu'un d'autre a modifié le modèle pendant cet aperçu, donc l'aperçu reste dans le modèle. Annuler reprend les changements les plus récents.",
+  "preview.failed": "SketchCraft n'a pas pu terminer cet aperçu, il est donc peut-être encore dans le modèle. Si c'est le cas, Annuler le retire.",
+  "preview.room": "Pas d'aperçu en direct quand vous construisez entre amis : il changerait le modèle de tout le monde. Appliquer fonctionne comme d'habitude.",
+  "preview.closeFirst": "Fermez d'abord cette fenêtre, avec Appliquer ou Annuler.",
 };

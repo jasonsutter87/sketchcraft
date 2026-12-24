@@ -73,6 +73,7 @@ import { DEFAULT_SPLINE_SEGMENTS, openingSpot, segmentCount, splinePoints } from
 import { selectMarquee } from "./viewport/marquee";
 import { contextEventAction, isMenuKey, isRightClick } from "./viewport/rightclick";
 import { isMac, isTypingTarget } from "./keymap";
+import { previewOpen } from "./modelpreview";
 import { pictureSize } from "./picturecost";
 import { paintCommand, paintReach } from "./paintmods";
 import { DEFAULT_VPAINT, effectiveRadius, extendStroke, ringPoints, sceneDiagonal, stepRadius, strokeCommand } from "./vertexpaint";
@@ -6074,6 +6075,23 @@ export default function Viewport(props: Props) {
     const key = (e: KeyboardEvent) => {
       if (live.current.paused) return;
       const typing = isTypingTarget(e.target);
+      // a key pressed in a window is that window's (Space presses its button), and while one shows a preview the model under it is left alone
+      const elsewhere = previewOpen() || (e.target instanceof Element && !!e.target.closest(".sheet-backdrop"));
+      // let go of in a window or a field, a key held since before is only let go of: walking stops, the locked direction and
+      // the orbit end, and no tool is picked
+      if (e.type === "keyup" && (elsewhere || typing)) {
+        camTool.current.keys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+        if (e.key === "Shift" && st.current.shiftLock) {
+          st.current.lock = null;
+          st.current.shiftLock = false;
+        }
+        if (e.code === "Space" && st.current.space) {
+          st.current.space = false;
+          setOrbitButtons();
+        }
+        return;
+      }
+      if (elsewhere) return;
       // the keyboard's way to the context menu: the Menu key or Shift+F10, for the current selection
       if (e.type === "keydown" && isMenuKey(e) && !typing) {
         e.preventDefault();

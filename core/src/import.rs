@@ -62,6 +62,7 @@ pub fn import_obj(m: &mut Model, text: &str, dir: Option<&Path>, name: &str, y_u
     let mut all_lines = text.lines();
     // each material file is read once, however many lines name it
     let mut libs: std::collections::HashSet<String> = Default::default();
+    let mut libs_left = crate::safety::MAX_MTL_BYTES;
     loop {
     let lines: Vec<&str> = all_lines.by_ref().take(BLOCK).collect();
     if lines.is_empty() {
@@ -100,7 +101,8 @@ pub fn import_obj(m: &mut Model, text: &str, dir: Option<&Path>, name: &str, y_u
                 let file = it.collect::<Vec<_>>().join(" ");
                 // the material file sits beside the OBJ: a bare file name, never a path out of its folder
                 let plain = !file.is_empty() && std::path::Path::new(&file).file_name().is_some_and(|n| n == std::ffi::OsStr::new(&file)) && !file.contains(['/', '\\', ':']);
-                if let Some(t) = dir.filter(|_| plain && libs.insert(file.clone())).and_then(|d| crate::safety::read_regular_string(&d.join(&file), crate::safety::MAX_MTL_BYTES).ok()) {
+                if let Some(t) = dir.filter(|_| plain && libs.insert(file.clone())).and_then(|d| crate::safety::read_regular_string(&d.join(&file), libs_left).ok()) {
+                    libs_left = libs_left.saturating_sub(t.len() as u64);
                     colors.extend(parse_mtl(&t));
                 }
             }

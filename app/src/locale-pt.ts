@@ -3818,4 +3818,7 @@ export default {
   "replace.start": "Começar",
   "replace.example": "Abrir exemplo",
   "preview.lost": "Outra pessoa alterou o modelo enquanto esta pré-visualização era mostrada, por isso a pré-visualização fica no modelo. Desfazer reverte as alterações mais recentes.",
+  "preview.failed": "O SketchCraft não conseguiu terminar esta pré-visualização, por isso ela pode ainda estar no modelo. Se estiver, Desfazer retira-a.",
+  "preview.room": "Sem pré-visualização ao vivo enquanto constrói com amigos: mudaria o modelo de todos. Aplicar funciona como sempre.",
+  "preview.closeFirst": "Feche primeiro esta janela, com Aplicar ou Cancelar.",
 };

@@ -3818,4 +3818,7 @@ export default {
   "replace.start": "Mulai",
   "replace.example": "Buka contoh",
   "preview.lost": "Orang lain mengubah model saat pratinjau ini ditampilkan, jadi pratinjau tetap ada di model. Urungkan membatalkan perubahan terbaru.",
+  "preview.failed": "SketchCraft tidak dapat menyelesaikan pratinjau ini, jadi mungkin masih ada di model. Jika ya, Urungkan menghapusnya.",
+  "preview.room": "Tidak ada pratinjau langsung saat membangun bersama teman: itu akan mengubah model semua orang. Terapkan berfungsi seperti biasa.",
+  "preview.closeFirst": "Tutup jendela ini dulu, dengan Terapkan atau Batal.",
 };

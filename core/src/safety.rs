@@ -88,8 +88,9 @@ fn on_disk(_: &std::fs::File) -> bool {
     true
 }
 
-/// Most bytes of a material file (`.mtl`) read beside an OBJ. They are a few KB; one of a big scene is a few MB.
-pub const MAX_MTL_BYTES: u64 = 64 << 20;
+/// Most bytes of material files (`.mtl`) read beside an OBJ, all of them together: they are a few KB, a big scene's a few
+/// MB, and what is read out of them takes many times that in memory.
+pub const MAX_MTL_BYTES: u64 = 16 << 20;
 
 /// The size of the regular file at `path` (what `open_regular` would read), refusing anything else.
 pub fn regular_len(path: &Path) -> std::io::Result<u64> {
@@ -103,11 +104,17 @@ pub fn regular_len(path: &Path) -> std::io::Result<u64> {
 /// Read a regular file of at most `max` bytes: never more than `max + 1` bytes are read, whatever the size said.
 pub fn read_regular(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
+    let too_big = || std::io::Error::other(format!("{} is more than {} MB, over what SketchCraft reads", path.display(), max >> 20));
     let f = open_regular(path)?;
-    let mut bytes = Vec::with_capacity(usize::try_from(f.metadata()?.len().min(max)).unwrap_or(0).min(1 << 30));
+    let len = f.metadata()?.len();
+    // one that says it is too big is not read at all
+    if len > max {
+        return Err(too_big());
+    }
+    let mut bytes = Vec::with_capacity(usize::try_from(len).unwrap_or(0).min(1 << 30));
     f.take(max.saturating_add(1)).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > max {
-        return Err(std::io::Error::other(format!("{} is more than {} MB, over what SketchCraft reads", path.display(), max >> 20)));
+        return Err(too_big());
     }
     Ok(bytes)
 }

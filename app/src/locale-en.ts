@@ -3817,4 +3817,7 @@ export default {
   "replace.start": "Start",
   "replace.example": "Open example",
   "preview.lost": "Someone else changed the model while this preview was showing, so the preview stays in the model. Undo takes the newest changes back.",
+  "preview.failed": "SketchCraft couldn't finish this preview, so it may still be in the model. If it is, Undo takes it out.",
+  "preview.room": "No live preview while you build with friends: it would change everybody's model. Apply works as usual.",
+  "preview.closeFirst": "Close this window first, with Apply or Cancel.",
 };

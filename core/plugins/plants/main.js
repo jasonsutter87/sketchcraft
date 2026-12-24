@@ -97,7 +97,7 @@ sketchcraft.command("plants", async (ctx) => {
     ],
   });
   if (!a) return;
-  o = { ...o, ...a, seed: Math.round(a.seed), count: Math.max(1, Math.min(MAX_VARIANTS, Math.round(a.count))), name: (a.name || "").trim() };
+  o = { ...o, ...a, seed: Math.round(a.seed), count: Math.max(1, Math.min(MAX_VARIANTS, Math.round(a.count) || 1)), name: (a.name || "").trim() };
 
   const bad = checkOptions(o);
   if (bad) return ctx.toast(bad);

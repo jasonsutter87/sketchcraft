@@ -48,10 +48,14 @@ build decks, fences, furniture, plants, tiles, panels, gears, bolts and boxes.
 - **Textures from newer SketchUp files come in at the right size.** Floor tiles, wood and photos in files from SketchUp
   2021 and later could show up many times too small, repeated over and over. They now use the size saved in the file,
   and sit where they were placed on each face. Thanks to Fenrir.
-- **A preview never costs you a real step.** While Simplify or Bend / Taper / Twist shows its preview, Undo and Redo wait until
-  the window is closed, and Cancel takes back the preview and nothing else, even when someone in Build with friends changed
-  the model meanwhile. If something did change it, the window says the preview stays in the model, stops previewing, and
-  Undo takes the newest changes back.
+- **A preview never costs you a real step.** While Simplify or Bend / Taper / Twist shows its preview, shortcuts wait until
+  the window is closed, and Cancel takes back the preview and nothing else. If something else changed the model meanwhile,
+  the window says the preview stays in the model, stops previewing, and Undo takes the newest changes back.
+- In Build with friends, those windows no longer preview: each try used to change everybody's model, and a guest couldn't
+  take it back. Apply works as usual.
+- Simplify with nothing to cut (a box, say) no longer takes back your last edit when you close it.
+- With a dialog open, Space presses the button it is on. The drawing area used to take it. (In the panels beside the
+  drawing Space is still the Select tool.)
 - Cancel, Escape and the corner ✕ close Simplify at once, even while a preview is still being made, and the model is put back
   as soon as it ends. Only the newest preview is made when you change the settings quickly.
 - The picture beside the settings is taken once after a burst of changes instead of after each one, and is left out on a very
@@ -60,7 +64,7 @@ build decks, fences, furniture, plants, tiles, panels, gears, bolts and boxes.
   faces), as the finished examples do, in your language, and it is one Undo.
 - What you draw on the scratchpad right after joining a friend's room no longer disappears when the host's sheet arrives.
 - One odd picture size in a SketchUp file no longer stops the whole file from opening: that face just comes in without its picture, and the import report says so.
-- A SketchUp file that can't be opened from Finder, Open With or File > Open no longer leaves an empty window: the model you had comes back, and the message says why.
+- A SketchUp file that can't be opened from Finder, Open With or File > Open no longer leaves an empty window: the model you had comes back, and the message says why. If something else changed the model meanwhile, nothing of it is lost: Undo goes back to the model you had.
 - Opening or importing something that isn't an ordinary file (a folder, a device) now says so right away instead of freezing.
 
 ## [0.3.25] - 2026-12-22

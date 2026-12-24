@@ -105,6 +105,26 @@ fn a_big_material_file_keeps_its_colours_and_is_read_once() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// ... but not without end: the files an OBJ names share one limit, so many big ones can't fill the memory.
+#[test]
+fn many_big_material_files_share_one_limit() {
+    let d = scratch("mtls");
+    let filler = "# a long list of other materials\n".repeat(220_000); // about 7 MB
+    let mut obj = String::new();
+    for i in 0..5 {
+        std::fs::write(d.join(format!("m{i}.mtl")), format!("{filler}newmtl colour{i}\nKd 1 0 0\n")).unwrap();
+        obj.push_str(&format!("mtllib m{i}.mtl\n"));
+    }
+    obj.push_str("v 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl colour0\nf 1 2 3\nusemtl colour4\nf 1 3 2\n");
+    std::fs::write(d.join("m.obj"), obj).unwrap();
+    let mut e = sketchcraft::Engine::new();
+    let r = e.exec_json(&serde_json::json!({"cmd": "import_obj", "path": d.join("m.obj").to_str().unwrap()}).to_string());
+    assert_eq!(r["ok"], true, "{r}");
+    let saved = serde_json::to_string(&e.model).unwrap();
+    assert!(saved.contains("colour1") && !saved.contains("colour4"), "the first two are read, the last is past the limit");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// A drawing, a scan or an FBX file over the limits other formats have is read, not refused for its size.
 #[test]
 fn a_big_drawing_scan_or_fbx_is_not_refused_for_its_size() {

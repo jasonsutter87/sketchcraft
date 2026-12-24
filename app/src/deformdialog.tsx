@@ -4,7 +4,8 @@
 import { useEffect, useRef, useState } from "react";
 import { deformCommand, DEFORM_DEFAULTS, withKind, type AxisChoice, type CrossChoice, type DeformForm, type DeformKind, type TowardChoice } from "./deform";
 import { useLocale } from "./locale";
-import { usePicture, usePreviewStep } from "./modelpreview";
+import { inRoom } from "./inroom";
+import { usePicture, usePreviewStep, type Lost } from "./modelpreview";
 import type { Run } from "./panelkit";
 import type { Sel } from "./selection";
 import { Sheet, SheetFoot, SheetHead, SheetPicture } from "./sheet";
@@ -20,8 +21,10 @@ export function DeformDialog({ sel, run, look, onSay, onClose }: { sel: Sel; run
   const [preview, setPreview] = useState(true);
   const [msg, setMsg] = useState<{ text: string; bad: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [lost, setLost] = useState(false);
-  const steps = usePreviewStep(run, () => setLost(true));
+  const [lost, setLost] = useState<Lost | null>(null);
+  // in a room every step goes to everybody's model: no live preview there
+  const [room] = useState(inRoom);
+  const steps = usePreviewStep(run, setLost);
   const { shown, later, last, takeBack } = steps;
   // the window has been told to go (Cancel, Escape, ✕), or Apply is running: neither is started twice
   const leaving = useRef(false);
@@ -47,7 +50,6 @@ export function DeformDialog({ sel, run, look, onSay, onClose }: { sel: Sel; run
       setMsg({ text: String(r.error ?? ""), bad: true });
       return false;
     }
-    shown.current = true;
     shownFor.current = form;
     const notes = Array.isArray(r.notes) ? (r.notes as string[]) : [];
     setMsg(notes.length ? { text: notes.join(" "), bad: false } : null);
@@ -60,7 +62,7 @@ export function DeformDialog({ sel, run, look, onSay, onClose }: { sel: Sel; run
       void later(async () => {
         await takeBack();
         if (steps.lost()) return; // the preview stayed in the model: the tool is not run on top of it
-        if (preview) await doIt(f);
+        if (preview && !room) await doIt(f);
         else {
           const c = deformCommand(sel, f);
           setMsg("error" in c ? { text: t(c.error), bad: true } : null);
@@ -79,7 +81,8 @@ export function DeformDialog({ sel, run, look, onSay, onClose }: { sel: Sel; run
     void last(async () => {
       await takeBack();
       // the preview could not be taken back: the person is told once the window is gone
-      if (steps.lost()) onSay(t("preview.lost"));
+      const why = steps.lost();
+      if (why) onSay(t(`preview.${why}`));
       leave();
       return true;
     });
@@ -167,12 +170,13 @@ export function DeformDialog({ sel, run, look, onSay, onClose }: { sel: Sel; run
         <input value={f.segments} onChange={(e) => set("segments", e.target.value)} inputMode="numeric" aria-label={t("deform.segments")} />
       </label>
       <label className="field check">
-        <input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} />
+        <input type="checkbox" checked={preview && !room} disabled={room} onChange={(e) => setPreview(e.target.checked)} />
         <span>{t("deform.preview")}</span>
       </label>
+      {room && <p className="muted" data-field="preview-room" style={{ margin: "0 0 4px" }}>{t("preview.room")}</p>}
       {lost && (
         <p role="alert" data-field="preview-lost" data-bad="1" style={{ margin: "4px 0", color: "var(--bad, #e5383b)" }}>
-          {t("preview.lost")}
+          {t(`preview.${lost}`)}
         </p>
       )}
       {noSel && <p style={{ margin: "4px 0" }}>{t("deform.err.pick")}</p>}
@@ -183,7 +187,7 @@ export function DeformDialog({ sel, run, look, onSay, onClose }: { sel: Sel; run
       )}
       <SheetFoot>
         <button className="btn ghost" onClick={cancel}>{t("deform.cancel")}</button>
-        <button className="btn primary" autoFocus disabled={busy || lost || noSel} onClick={apply}>{t("deform.apply")}</button>
+        <button className="btn primary" autoFocus disabled={busy || !!lost || noSel} onClick={apply}>{t("deform.apply")}</button>
       </SheetFoot>
     </Sheet>
   );

@@ -8,6 +8,7 @@
 //   - the picture beside the settings is taken once for a burst of changes, not once for each
 //   - a start from the welcome screen asks first when the model has work (not when it is empty), is one Undo, and the
 //     big picture opens the starter it shows
+//   - a Simplify with nothing to cut makes no step, so closing it takes back nothing; Space presses a window's buttons
 //   node tools/ui-tests/run.mjs preview-windows
 //   (or on the browser engine: SKETCHCRAFT_ENGINE=wasm SKETCHCRAFT_DOC=/tmp/x SKETCHCRAFT_DEV_PORT=8091 node tools/ui-tests/preview-windows.mjs)
 import { IN_PAGE_ENGINE, PAGE } from '../demos/lib.mjs';
@@ -91,7 +92,7 @@ await story('S-03: harmless things do not make the preview "lost"', async () => 
   await openTool(/^Bend/);
   await previewIn();
   const rev = (await info()).rev;
-  // reads, a scene refresh, an idle window (the room hold would run out, autosave would run): none of it moves the revision
+  // reads, a scene refresh, an idle window (autosave would run): none of it moves the revision
   await scene();
   await X({ cmd: 'info' });
   await wait(3500);
@@ -244,6 +245,152 @@ await story('S-06: starting from the welcome screen asks first when the model ha
   await p.waitForSelector('.sheet.welcome', { state: 'detached' });
   await wait(1500);
   check((await p.locator('.sheet.ask').count()) === 0 && (await info()).faces > 0, 'an empty model is replaced without a question');
+});
+
+await story('T-06: no shortcut changes the model under a window that shows a preview', async () => {
+  await box();
+  const plain = (await info()).faces;
+  await openTool(/^Bend/);
+  const n = await previewIn();
+  const rev = (await info()).rev;
+  for (const k of [`${MOD}+n`, 'Delete', `${MOD}+a`, 'Backspace']) {
+    await p.keyboard.press(k);
+    await wait(300);
+  }
+  check((await info()).rev === rev && (await info()).faces === n, `New, Delete and the others did nothing (${(await info()).faces} faces)`);
+  await p.keyboard.press('Escape');
+  check(await gone(), 'Escape still closes the window');
+  check((await previewIn(false)) === plain, 'and the model is as it was');
+  await p.keyboard.press(`${MOD}+z`);
+  await wait(600);
+  check((await info()).faces < plain, 'the keys work again once it is closed');
+});
+
+await story('T-01: a file that cannot be read gives the open model back, and never takes back a step that landed meanwhile', async () => {
+  const openBad = async (during) => {
+    // (a busy machine can miss the key while the page is still drawing the last model: ask again)
+    let chooser = null;
+    for (let i = 0; i < 4 && !chooser; i++) {
+      const asked = p.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null);
+      await p.mouse.move(700, 500);
+      await p.keyboard.press(`${MOD}+o`);
+      chooser = await asked;
+    }
+    await chooser.setFiles({ name: 'damaged.skp', mimeType: 'application/octet-stream', buffer: Buffer.alloc(3000, 'not a SketchUp file ') });
+    let landed = 0;
+    for (let i = 0; i < during; i++) {
+      const r = await X({ cmd: 'polygon', points: [[20 + i * 3, 20, 0], [21 + i * 3, 20, 0], [21 + i * 3, 21, 0]] });
+      if (r.ok) landed++;
+    }
+    await wait(2500);
+    return landed;
+  };
+  await box();
+  const work = (await info()).faces;
+  await openBad(0);
+  check((await info()).faces === work, `the model is back (${(await info()).faces} faces, was ${work})`);
+  for (const during of [1, 2, 4, 8]) {
+    await box();
+    const landed = await openBad(during);
+    const s = await scene();
+    const theirs = s.faces.filter((f) => f.outer.some((v) => v[0] >= 19)).length;
+    const old = s.faces.length - theirs;
+    // steps that landed before the empty model came went with the old model; the ones after it are the newest, and stay
+    check(old === work || theirs > 0, `${during} steps meanwhile: ${old} old faces, ${theirs} of ${landed} landed`);
+    check(old === work || old === 0, 'the old model is whole or in Undo, never in between');
+  }
+});
+
+await story('V-01: a Simplify that has nothing to cut never takes back the step before it', async () => {
+  for (const how of ['Cancel', 'another share', 'Apply']) {
+    await box();
+    const work = (await info()).faces;
+    await openTool(/^Simplify/);
+    await p.waitForFunction(() => /\d/.test(document.querySelector('[data-field="simplify-now"]')?.textContent ?? ''), null, { timeout: 15000 });
+    const share = p.locator('[data-field="simplify-percent"]');
+    await share.fill('95');
+    await wait(1200);
+    if (how === 'another share') {
+      await share.fill('97');
+      await wait(1200);
+    }
+    if (how === 'Apply') await p.locator('[data-action="simplify-apply"]').click();
+    else await p.keyboard.press('Escape');
+    check(await gone(5000), `${how}: the window closes`);
+    await wait(900);
+    check((await info()).faces === work, `${how}: the box is as it was (${(await info()).faces} faces, was ${work})`);
+  }
+});
+
+await story('V-03: Space presses the button it is on while a preview shows', async () => {
+  await box();
+  await openTool(/^Simplify/);
+  await p.waitForFunction(() => /\d/.test(document.querySelector('[data-field="simplify-now"]')?.textContent ?? ''), null, { timeout: 15000 });
+  await p.locator('[data-action="simplify-preset-25"]').focus();
+  await p.keyboard.press('Space');
+  await wait(200);
+  check((await p.locator('[data-field="simplify-percent"]').inputValue()) === '25', 'Space on 25% picks it');
+  await p.keyboard.press('Escape');
+  check(await gone(5000), 'and Escape closes the window');
+  // the same in a window with no preview (the drawing area used to take Space everywhere)
+  await X({ cmd: 'new' });
+  await show();
+  await p.locator('[role=menubar] > .menubar-item > button[data-menu="help"]').click();
+  await p.getByRole('menuitem', { name: /^Welcome/ }).click();
+  await p.waitForSelector('.sheet.welcome');
+  await p.locator('.welcome-starter').last().focus();
+  await p.keyboard.press('Space');
+  check(await p.waitForSelector('.sheet.welcome', { state: 'detached', timeout: 4000 }).then(() => true, () => false), 'Space on a starter opens it');
+  await wait(1200);
+  check((await info()).faces > 0, `and the starter is in (${(await info()).faces} faces)`);
+});
+
+await story('W-01: a walk key let go inside a window stops the walk', async () => {
+  await box();
+  const eye = () => p.evaluate(() => window.__sketchcraftView.current.camera.position.toArray());
+  const far = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  await p.locator('[role=menubar] > .menubar-item > button[data-menu="camera"]').click();
+  await p.getByRole('menuitem', { name: /^Walk/ }).first().click();
+  await p.mouse.move(700, 500);
+  await wait(400);
+  for (const where of ['a button', 'a text field']) {
+    const from = await eye();
+    await p.keyboard.down('w');
+    await wait(500);
+    check(far(await eye(), from) > 0.05, `${where}: holding W walks`);
+    const field = where === 'a text field';
+    if (field) await openTool(/^Bend/);
+    else {
+      await p.locator('[role=menubar] > .menubar-item > button[data-menu="help"]').click();
+      await p.getByRole('menuitem', { name: /^Welcome/ }).click();
+      await p.waitForSelector('.sheet.welcome');
+    }
+    if (field) await p.locator('.sheet.staged input[aria-label^="Angle"]').focus();
+    await p.keyboard.up('w');
+    await p.keyboard.press('Escape');
+    await p.waitForSelector('.sheet-backdrop', { state: 'detached' });
+    await wait(300);
+    const at = await eye();
+    await wait(800);
+    check(far(await eye(), at) < 0.001, `${where}: let go inside the window, the camera stands still after it`);
+  }
+  // Space the same: held on the drawing, let go in a field, a drag draws a selection box again and does not orbit
+  await p.mouse.move(700, 500);
+  await p.keyboard.press('Space'); // tapped: the Select tool
+  await wait(300);
+  await p.keyboard.down('Space');
+  await openTool(/^Bend/);
+  await p.locator('.sheet.staged input[aria-label^="Angle"]').focus();
+  await p.keyboard.up('Space');
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('.sheet-backdrop', { state: 'detached' });
+  const still = await eye();
+  await p.mouse.move(400, 300);
+  await p.mouse.down();
+  await p.mouse.move(520, 380, { steps: 6 });
+  await p.mouse.up();
+  await wait(300);
+  check(far(await eye(), still) < 0.001, 'a Space let go in a field does not leave the drawing orbiting');
 });
 
 await done();

@@ -3818,4 +3818,7 @@ export default {
   "replace.start": "Zacznij",
   "replace.example": "Otwórz przykład",
   "preview.lost": "Ktoś inny zmienił model, gdy pokazywany był ten podgląd, więc podgląd pozostaje w modelu. Cofnij wycofuje najnowsze zmiany.",
+  "preview.failed": "SketchCraft nie mógł dokończyć tego podglądu, więc może on nadal być w modelu. Jeśli tak, Cofnij go usunie.",
+  "preview.room": "Bez podglądu na żywo podczas budowania ze znajomymi: zmieniałby model u wszystkich. Zastosuj działa jak zwykle.",
+  "preview.closeFirst": "Najpierw zamknij to okno przyciskiem Zastosuj lub Anuluj.",
 };

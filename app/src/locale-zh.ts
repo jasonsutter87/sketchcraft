@@ -3818,4 +3818,7 @@ export default {
   "replace.start": "开始",
   "replace.example": "打开示例",
   "preview.lost": "预览显示期间有人修改了模型，因此预览会留在模型中。撤销可以取消最新的更改。",
+  "preview.failed": "SketchCraft 未能完成此预览，因此它可能仍在模型中。如果还在，撤销可以将其移除。",
+  "preview.room": "与朋友一起搭建时没有实时预览：它会改变所有人的模型。应用照常可用。",
+  "preview.closeFirst": "请先用应用或取消关闭此窗口。",
 };
