@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Phones (touch screens), held upright (384 x 784) and sideways (784 x 384): every dialog is the whole screen and
-// fits it with nothing running off the side, the menus fit and reach every item, the workspace tabs are on the main
-// screen, the 3D view keeps a usable share of the screen, and a computer's window is not given the phone layout.
+// fits it with nothing running off the side, the menus fit and reach every item, the workspace's name is on the main
+// screen and lists the others, the 3D view keeps most of the screen, and a computer's window is not given the phone layout.
 // Round two: every dialog has a visible close button (44 px, top right) that closes it, the rows in the panels have
 // 40 px buttons, a submenu replaces its parent under a Back row on a phone and still cascades on a computer.
 // Round three: while a submenu is open on a phone, the menus it came from are not drawn (only the submenu and its Back row show).
@@ -63,7 +63,7 @@ const menusStill = async (p) => {
 };
 const menu = async (p, top, item, touch = true) => {
   const press = (loc) => (touch ? loc.tap() : loc.click());
-  await press(p.locator('.topbar button', { hasText: /^Menu$/ }));
+  await press(p.locator('.menubar .menubar-item > button').first());
   await p.locator('.menubar-menu.top').waitFor();
   await menusStill(p);
   // the menu can open where it was left, with a submenu over the top list: back out of every submenu to the top list
@@ -79,6 +79,11 @@ const menu = async (p, top, item, touch = true) => {
   await wait(400);
 };
 
+const space = async (p, name) => {
+  await p.locator('.ph-ws-btn').tap();
+  await p.locator('.ph-ws-list button', { hasText: new RegExp(`^${name}`) }).tap();
+};
+
 for (const [name, size] of Object.entries(SIZES)) {
   const ctx = await phone(size, true);
   const p = await open(ctx);
@@ -86,15 +91,17 @@ for (const [name, size] of Object.entries(SIZES)) {
 
   const main = await p.evaluate(() => ({
     scrollX: document.documentElement.scrollWidth - innerWidth,
-    tabs: [...document.querySelectorAll('.ws-switch button')].filter((e) => e.getBoundingClientRect().width > 0).length,
     view: document.querySelector('.stage .viewport')?.getBoundingClientRect().height ?? 0,
   }));
   check(main.scrollX <= 0, `${tag}: the page doesn't scroll sideways`, `${main.scrollX}px over`);
-  check(main.tabs >= 5, `${tag}: the workspace tabs are on the main screen`, `${main.tabs}`);
-  check(main.view >= size.height * 0.3, `${tag}: the 3D view keeps at least 30% of the height`, `${Math.round(main.view)} of ${size.height}`);
+  await p.locator('.ph-ws-btn').tap();
+  const spaces = await p.locator('.ph-ws-list [role=menuitemradio]').count();
+  check(spaces >= 5, `${tag}: the workspace's name lists the workspaces`, `${spaces}`);
+  await p.keyboard.press('Escape');
+  check(main.view >= size.height * 0.75, `${tag}: the 3D view keeps at least 75% of the height`, `${Math.round(main.view)} of ${size.height}`);
 
   // the top menu fits the screen: its last item is reachable (the list scrolls) and it is not taller than the window
-  await p.locator('.topbar button', { hasText: /^Menu$/ }).tap();
+  await p.locator('.menubar .menubar-item > button').first().tap();
   await menusStill(p);
   await p.locator('.menubar-menu.top button', { hasText: /^Tools/ }).tap();
   await menusStill(p);
@@ -142,7 +149,7 @@ for (const [name, size] of Object.entries(SIZES)) {
   }
 
   // a submenu takes the place of its parent, under a Back row
-  await p.locator('.topbar button', { hasText: /^Menu$/ }).tap();
+  await p.locator('.menubar .menubar-item > button').first().tap();
   await menusStill(p);
   await p.locator('.menubar-menu.top button', { hasText: /^File/ }).tap();
   await menusStill(p);
@@ -175,7 +182,8 @@ for (const [name, size] of Object.entries(SIZES)) {
   const g = (await pageExec(p, { cmd: 'group', ids: [face], name: 'Walls box' })).group;
   await pageExec(p, { cmd: 'tag', ids: [g], tag: 'Walls' });
   await wait(500);
-  await p.locator('.panel-toggles button', { hasText: /^Objects/ }).click();
+  await p.getByTestId('ph-panels').tap();
+  await p.locator('.ph-drawer [role=tab]', { hasText: /^Outliner/ }).first().tap();
   await p.locator('.orow', { hasText: /Walls box/ }).first().click();
   await wait(300);
   const rows = await p.evaluate(() => {
@@ -194,11 +202,13 @@ for (const [name, size] of Object.entries(SIZES)) {
   check(rows.tagBtns.length >= 2 && rows.tagBtns.every(([w, h]) => w >= 40 && h >= 40), `${tag}: a tag's row always has its eye and lock, 40 px`, JSON.stringify(rows.tagBtns));
   check(rows.shown === 0, `${tag}: an unselected row hides its eye and lock`, `${rows.shown} shown`);
   check(rows.swatch.length > 0 && rows.swatch.every(([w, h]) => w >= 40 && h >= 40), `${tag}: a tag's colour box is 40 px`, JSON.stringify(rows.swatch));
+  await p.locator('.ph-drawer [role=tab]', { hasText: /^Properties/ }).first().tap();
+  await p.locator('.panel .cb-row').first().waitFor();
   const cb = await p.evaluate(() => [...document.querySelectorAll('.panel .cb-row')].map((e) => Math.round(e.getBoundingClientRect().height)).filter((h) => h > 0));
   check(cb.length > 0 && cb.every((h) => h >= 40), `${tag}: Channel Box rows are 40 px`, cb.join(','));
 
   // the Layout workspace: its tools and zoom buttons are finger-sized
-  await p.locator('.ws-switch button', { hasText: /^Layout/ }).click();
+  await space(p, 'Layout');
   await wait(800);
   await p.locator('button', { hasText: /\+ Add page/ }).first().click();
   await wait(800);
@@ -212,7 +222,7 @@ for (const [name, size] of Object.entries(SIZES)) {
   // the Animate workspace: the time slider's transport buttons are finger-sized and the slider stays on the screen
   await pageExec(p, { cmd: 'anim_key', ids: [g], time: 1, position: [1, 0, 0] }); // a keyed model offers Animate
   await wait(500);
-  await p.locator('.ws-switch button', { hasText: /^Animate/ }).click();
+  await space(p, 'Animate');
   await wait(800);
   const ts = await p.evaluate(() => {
     const t = document.querySelector('.time-slider');

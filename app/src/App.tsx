@@ -134,6 +134,9 @@ import { DebugWindow } from "./debug/window";
 import { PluginsMovedNotice } from "./pluginsnotice";
 import { PLUGINS_UI } from "./pluginsui";
 import { useMatches } from "./menubar";
+import { onBackKey, pressEscape } from "./backkey";
+import { dialogOpen } from "./sheet";
+import { PHONE, PhoneDock, PhoneHandle, PhonePicked, PhoneViewButtons, PhoneWorkspaces, TABLET } from "./phoneui";
 import { makeSubdBox, subdivideEntity, SubdivideDialog, type SubdivideOptions } from "./subdivide";
 import { modelBase, readFigure, skippedText, useFileActions, type FigureChoice } from "./usefiles";
 import { ImportReportDialog } from "./importreportdialog";
@@ -1219,13 +1222,22 @@ function ModelingApp() {
     backAsked.current = true;
     void run({ cmd: "lay_out_parts", on: false });
   }, [run]);
-  const { skin, wearSkin, follow, setFollow, wsId, layout, setLayout, ws, editWs, switchWs, tray, setTray, trayOpen, setTrayOpen } = useLook({ tool, chooseTool, setStyles, setTab });
+  const { skin, wearSkin, follow, setFollow, wsId, layout: chosenLayout, setLayout, ws, editWs, switchWs, tray, setTray, trayOpen, setTrayOpen } = useLook({ tool, chooseTool, setStyles, setTab });
   // tool sets and panels pulled out, docked and locked (#627): a desktop pointer only, kept per layout and workspace
+  // a phone has one screen of its own (phoneui.tsx), whatever layout was picked for bigger ones: one bar, the tools by the
+  // thumb, and the panels in one drawer that is closed until it is asked for
+  const phoneUi = useMatches(PHONE);
+  const layout = phoneUi ? "floating" : chosenLayout;
+  const tabletUi = useMatches(TABLET) && layout !== "web" && layout !== "desktop";
   const movable = useDesktop();
   const setName = useSetName();
   const arr = useArrangement(`${layout}/${wsId}`, movable);
   // Layout: the paper covers the 3D view, which stays loaded (and paused) underneath
   const inLayout = wsId === "layout";
+  const [drawer, setDrawer] = useState(false);
+  const [viewsOpen, setViewsOpen] = useState(false);
+  const oneSide = oneSidebar(layout) || phoneUi;
+  useEffect(() => (setDrawer(false), setViewsOpen(false)), [wsId, phoneUi]);
   wsIdRef.current = wsId;
   // Animate (#412): offered when the Animation timeline plugin is installed and on, or the model has keys (the same rule as the
   // dope sheet had in the Previz timeline); it stays while it is the workspace you are in
@@ -1745,16 +1757,19 @@ function ModelingApp() {
     setStyles: (patch) => setStyles((s) => ({ ...s, ...patch })),
     workspaceTo: (id) => switchWs(id as Parameters<typeof switchWs>[0]),
     showTab: (t) => {
-      if (!(oneSidebar(layout) ? ws.showLeft || ws.showRight : ws.showLeft)) editWs({ showLeft: true });
+      if (phoneUi) setDrawer(true);
+      else if (!(oneSidebar(layout) ? ws.showLeft || ws.showRight : ws.showLeft)) editWs({ showLeft: true });
       chooseTab(t);
     },
     // Vertical: Entity info lives in the Properties tab of the one sidebar
     showRightPanel: () => {
+      if (phoneUi) return setDrawer(true), chooseTab("properties");
       if (!oneSidebar(layout)) return ws.showRight || editWs({ showRight: true });
       if (!ws.showLeft && !ws.showRight) editWs({ showLeft: true });
       chooseTab("properties");
     },
     togglePanel: (side) => {
+      if (phoneUi) return setDrawer(!drawer);
       if (oneSidebar(layout)) {
         const on = ws.showLeft || ws.showRight;
         return editWs({ showLeft: !on, showRight: !on });
@@ -1865,6 +1880,21 @@ function ModelingApp() {
   const learnCtx = useLearnCtx(scene, wsId, section, !!styles.byTag, { theme: skin.id, layout, pluginRuns, figure });
   const docName = currentFile ? currentFile.split("/").pop()!.replace(/\.sketchcraft$/, "") : tr("app.untitled");
   const selCount = selIds(sel).length;
+  // Android's Back: the drawer, then whatever Escape closes, then the tool in hand, the pick and the open group, then Layout
+  const backStep = useRef<() => boolean>(() => false);
+  backStep.current = () => {
+    const busy = playing || selCount > 0 || scene?.editing != null || scene?.activeGroup != null || tool !== "select";
+    // a window over the drawer is closed before it; the drawer goes before the pick it shows
+    if (drawer && !dialogOpen()) return setDrawer(false), true;
+    if (pressEscape()) return true;
+    if (inLayout) return L.item == null && switchWs("model"), true;
+    if (tool !== "select" && !playing) chooseTool("select");
+    return busy;
+  };
+  useEffect(() => {
+    const off = onBackKey(() => backStep.current());
+    return () => off();
+  }, []);
   // a picked model dimension is shown in Entity Info like a selection (#445)
   // picking a dimension shows its fields: the Channel Box's Attributes tab holds them
   useEffect(() => {
@@ -1880,21 +1910,22 @@ function ModelingApp() {
   }, [sel]);
 
   // the Vertical layout has one sidebar: the lower-right panel becomes its Properties tab
-  const merged = oneSidebar(layout);
+  const merged = oneSide;
   const panelW = usePanelWidths();
   const tabLabel = (t: SideTab) => (t === "outliner" ? tr("menu.outliner") : t === "library" ? tr("menu.library") : t === "pages" ? tr("app.pages") : t === "floors" ? tr("arch.floorsTab") : t === "properties" ? tr("tab.properties") : t === "ai" ? tr("tab.ai") : tr("app.views"));
   // SketchCraft AI is in labs (labs.ts): hidden unless switched on
   const aiOn = labsAi();
-  const tabs = panelTabs(wsId, layout, aiOn);
+  const tabs = panelTabs(wsId, phoneUi ? "side" : layout, aiOn);
   const curTab = shownTab(tab, tabs);
   // the tray takes the place of the left panel (Components, Scenes and the Outliner are in it)
-  const trayLeft = trayShown(layout, tray) && !inLayout;
-  const showSide = !trayLeft && (ws.showLeft || (merged && ws.showRight));
+  const trayLeft = trayShown(layout, tray) && !inLayout && !phoneUi;
+  const showSide = phoneUi ? drawer : !trayLeft && (ws.showLeft || (merged && ws.showRight));
   // the top-bar SketchCraft AI button: show the side panel on its AI tab
   const openAi = () => {
     // the Classic tray takes the side panel's place: put it away, or the AI tab is picked in a panel that can't show
     if (trayLeft) setTray(false);
-    if (!showSide) editWs(merged ? { showLeft: true, showRight: true } : { showLeft: true });
+    if (phoneUi) setDrawer(true);
+    else if (!showSide) editWs(merged ? { showLeft: true, showRight: true } : { showLeft: true });
     chooseTab("ai");
   };
   const chooseTab = (t: SideTab) => {
@@ -2177,7 +2208,7 @@ function ModelingApp() {
           </>
         )
       }
-      outliner={outlinerEl}
+      outliner={phoneUi ? undefined : outlinerEl}
       script={scriptsShown ? <ScriptValues runner={scriptRunner} /> : undefined}
     >
       <ChannelBox scene={selectable(scene)} sel={sel} run={run} member={inContext(() => scene, exec)} refresh={refresh} api={api} animate={wsId === "animate" && scene.editing == null} onToast={say} onGraph={() => setAnim({ graph: true })} onDisplay={() => setShowDisplay(true)} />
@@ -2428,7 +2459,52 @@ function ModelingApp() {
   const rightFloat = canDock ? panelStyle(arr.a, "right") : undefined;
   const panelClass = (id: "left" | "right") => (canDock && arr.a.panels[id] ? (arr.a.panels[id]!.at === "float" ? " floating" : ` at-${arr.a.panels[id]!.at}`) : "");
 
-  const sidePanel = (
+  const strip = scene && !showTimeline && !inLayout && (
+    <WorkspaceStrip
+      ws={wsId}
+      scene={scene}
+      sel={sel}
+      setSel={setSel}
+      run={run}
+      api={api}
+      section={section}
+      setSection={setSectionOn}
+      floorsInPanel={showSide && curTab === "floors"}
+      actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => requestRender("photo"), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), sceneProps, roundCorner: askRoundCorner }}
+    />
+  );
+
+  // what is picked, on the phone's drawer
+  const onlyGroup = selCount === 1 ? scene?.groups.find((g) => g.id === sel.groups[0]) : undefined;
+  const onlyPart = selCount === 1 ? scene?.instances.find((i) => i.id === sel.instances[0]) : undefined;
+  const pickedBar = phoneUi && !inLayout && selCount > 0 && (
+    <PhonePicked
+      name={onlyGroup?.name || onlyPart?.name || (onlyGroup ? tr("cb.kind.group") : onlyPart ? tr("cb.kind.component") : tr("cb.nSelected").replace("{n}", () => String(selCount)))}
+      kind={onlyGroup?.name ? tr("cb.kind.group") : onlyPart?.name ? tr("cb.kind.component") : ""}
+      onMove={() => (setDrawer(false), chooseTool("move"))}
+      onCopy={() => (setDrawer(false), void copySelection(false).then(() => paste()))}
+      onDelete={() => void deleteSelection()}
+    />
+  );
+  // the closed drawer's edge: what is picked, or in Arch the floors
+  const peek = phoneUi && !drawer && !inLayout && !showTimeline && tool === "select" && (pickedBar || (wsId === "arch" && !!scene && scene.faces.length > 0));
+  const openDrawer = (on: boolean) => {
+    if (on && inLayout) chooseTab(L.viewport || L.item ? "properties" : "pages");
+    else if (on && selCount > 0) chooseTab("properties");
+    else if (on && wsId === "arch") chooseTab("floors");
+    setDrawer(on);
+  };
+
+  const sidePanel = phoneUi ? (
+    drawer && (
+      <aside className="panel left ph-drawer">
+        <PhoneHandle open set={openDrawer} />
+        {pickedBar}
+        {strip}
+        {sideBody}
+      </aside>
+    )
+  ) : (
     <aside className={`panel left${panelClass("left")}`} style={leftFloat}>
       {canDock && <PanelHandle id="left" home={home.left} label={tr("tab.objects")} arr={arr} />}
       {sideBody}
@@ -2436,7 +2512,7 @@ function ModelingApp() {
   );
 
   return (
-    <div className={`app ${arranged ? "arranged " : ""}${inLayout ? "ws-layout" : ""} ${showSide ? "" : "no-left"} ${(ws.showRight || trayLeft) && !merged ? "" : "no-right"} ${trayLeft ? "tray-on" : ""} ${ws.dock === "left" ? (barPlace ? "" : "dock-left") : ws.dock === "classic" ? "dock-classic" : ""} ${merged ? "panels-right" : ""} ${layout === "web" ? "web-layout" : ""} ${layout === "desktop" ? "desktop-layout" : ""}`} style={{ ...panelW.style, ...gridStyle }}>
+    <div className={`app ${phoneUi ? "phone-ui " : tabletUi ? "tablet-ui " : ""}${arranged ? "arranged " : ""}${inLayout ? "ws-layout" : ""} ${showSide ? "" : "no-left"} ${(ws.showRight || trayLeft) && !merged ? "" : "no-right"} ${trayLeft ? "tray-on" : ""} ${phoneUi ? "" : ws.dock === "left" ? (barPlace ? "" : "dock-left") : ws.dock === "classic" ? "dock-classic" : ""} ${merged ? "panels-right" : ""} ${layout === "web" ? "web-layout" : ""} ${layout === "desktop" ? "desktop-layout" : ""}`} style={{ ...panelW.style, ...gridStyle }}>
       {layout === "desktop" ? (
         <header className={`su-top${hasNativeMenus() ? " native" : ""}`}>
           <div className="su-title" data-tauri-drag-region>
@@ -2468,7 +2544,8 @@ function ModelingApp() {
               <i /> {tr("app.live")}
             </span>
           </div>
-          <div className="ws-switch" role="tablist" aria-label={tr("app.workspace")}>
+          {phoneUi && <PhoneWorkspaces list={shownWorkspaces} cur={wsId} onPick={switchWs} onCustomize={() => setShowWs(true)} />}
+          {!phoneUi && <div className="ws-switch" role="tablist" aria-label={tr("app.workspace")}>
             {shownWorkspaces.map((w) => (
               <button key={w.id} role="tab" aria-selected={wsId === w.id} className={wsId === w.id ? "on" : ""} title={tr(`app.ws.${w.id}.blurb`)} onClick={() => switchWs(w.id)}>
                 {tr(`app.ws.${w.id}.name`)}
@@ -2477,7 +2554,7 @@ function ModelingApp() {
             <button title={tr("app.customizeWsTip").replace("{name}", () => String(tr(`app.ws.${ws.id}.name`)))} onClick={() => setShowWs(true)} aria-label={tr("app.customizeWs")}>
               ⋯
             </button>
-          </div>
+          </div>}
           <div className="top-actions">
             <button className="btn small ghost learn-btn" title={tr("app.learnTip")} onClick={() => (setShowWelcome(false), setShowLearn(true))}>
               {tr("learn.title")}{lessonsDone().length === 0 && <i className="learn-dot" aria-label={tr("app.new")} />}
@@ -2518,23 +2595,17 @@ function ModelingApp() {
         className={`stage${padUi.open ? " pad-open" : ""}${scriptsShown ? " scripts-open" : ""}`}
         style={{ ...(padUi.open ? { "--pad-w": `${clampWidth(padUi.width, window.innerWidth)}px` } : {}), ...(scriptsShown ? { "--scripts-h": `${clampHeight(scripts.height, window.innerHeight)}px` } : {}) } as CSSProperties}
       >
-        {/* phones held upright: show or hide the panels under the view, so the model can have the whole screen (CSS shows these only there) */}
-        <div className="panel-toggles" role="group" aria-label={tr("tab.panel")}>
-          {merged ? (
-            <button className={menuCtx.showLeft ? "on" : ""} aria-pressed={menuCtx.showLeft} onClick={() => menuCtx.togglePanel("left")}>
-              {tr("tab.panel")}
-            </button>
-          ) : (
-            <>
-              <button className={ws.showLeft ? "on" : ""} aria-pressed={ws.showLeft} onClick={() => menuCtx.togglePanel("left")}>
-                {tr("tab.objects")}
-              </button>
-              <button className={ws.showRight ? "on" : ""} aria-pressed={ws.showRight} onClick={() => menuCtx.togglePanel("right")}>
-                {tr("tab.properties")}
-              </button>
-            </>
-          )}
-        </div>
+        {(phoneUi || tabletUi) && (
+          <PhoneViewButtons
+            views={viewsOpen}
+            setViews={inLayout ? undefined : setViewsOpen}
+            onFit={inLayout ? undefined : () => api.current?.fit()}
+            panels={drawer}
+            onPanels={phoneUi ? () => openDrawer(!drawer) : undefined}
+          >
+            {phoneUi && !inLayout && tool === "paint" && chip}
+          </PhoneViewButtons>
+        )}
         <Viewport
           onHideHelp={() => {
             setStyles((s) => ({ ...s, help: false }));
@@ -2646,14 +2717,14 @@ function ModelingApp() {
 
         {!inLayout && (
         <>
-        {!barPlace && sorted.bar.length + sorted.plugins.length > 0 && (
+        {!phoneUi && !barPlace && sorted.bar.length + sorted.plugins.length > 0 && (
         <Toolbar groups={sorted.bar} tool={tool} choose={(id) => chooseTool(id as Tool)} vertical={ws.dock === "left"} oneColumn={layout === "web"} reserve={layout === "desktop" ? 210 : 0} iconStyle={layout === "side" ? "workshop" : "default"} grow={ws.dock === "bottom" ? "up" : "down"} onCustomize={() => setShowWs(true)} extra={sorted.plugins.length ? allExtra : []}
           grip={movable ? (g, first) => { const id = first && canDock ? MAIN : sorted.plugins.includes(g[0]) ? PLUGIN_SET : g[0]; return <Grip unit={{ kind: "set", id }} label={setName(id)} arr={arr} of={id === MAIN ? ".toolbar" : ".tool-group"} tools={g} docks={canDock} />; } : undefined}>
           {!paintMoved && chip}
         </Toolbar>
         )}
 
-        <div className={`views${viewsMore ? " more" : ""}`}>
+        <div className={`views${viewsMore ? " more" : ""}${viewsOpen ? " open" : ""}`}>
           {/* scene tabs, one click away (SketchUp): always in the Desktop layout, in the others once there are scenes */}
           {(layout === "desktop" || (scene?.views.length ?? 0) > 0) && (
             <>
@@ -2757,7 +2828,7 @@ function ModelingApp() {
         </div>
 
         <form
-          className="measure"
+          className={`measure${tool === "select" && !typed ? " idle" : ""}`}
           onSubmit={(e) => {
             e.preventDefault();
             submitTyped(typed);
@@ -2768,19 +2839,16 @@ function ModelingApp() {
         </>
         )}
 
-        {scene && !showTimeline && !inLayout && (
-          <WorkspaceStrip
-            ws={wsId}
-            scene={scene}
-            sel={sel}
-            setSel={setSel}
-            run={run}
-            api={api}
-            section={section}
-            setSection={setSectionOn}
-            floorsInPanel={showSide && curTab === "floors"}
-            actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => requestRender("photo"), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), sceneProps, roundCorner: askRoundCorner }}
-          />
+        {!phoneUi && strip}
+        {peek && (
+          <div className="ph-peek">
+            <PhoneHandle open={false} set={openDrawer} />
+            {pickedBar || (
+              <button className="ph-peek-row" onClick={() => openDrawer(true)}>
+                <b>{tr("arch.floorsTab")}</b>
+              </button>
+            )}
+          </div>
         )}
         <UpdateCard />
         {PLUGINS_UI && <PluginsMovedNotice onGet={() => openPlugins("browse")} />}
@@ -2887,7 +2955,7 @@ function ModelingApp() {
         {showFlipExport && scene && <FlipbookExportDialog scene={scene} camera={() => ({ ...api.current!.camera() })} base={modelBase(currentFile)} onClose={() => setShowFlipExport(false)} onToast={say} />}
         {showRef && scene && <RefImageDialog scene={scene} run={run} onClose={() => setShowRef(false)} onToast={say} />}
         {showPhotoModel && scene && <PhotoModeler scene={scene} run={run} onClose={() => setShowPhotoModel(false)} onToast={say} />}
-        {showSkins && <AppearanceDialog current={skin} onPick={wearSkin} follow={follow} onFollow={setFollow} onClose={() => setShowSkins(false)} onToast={say} layout={layout} onLayout={setLayout} tray={tray} onTray={setTray} />}
+        {showSkins && <AppearanceDialog current={skin} onPick={wearSkin} follow={follow} onFollow={setFollow} onClose={() => setShowSkins(false)} onToast={say} layout={chosenLayout} onLayout={setLayout} tray={tray} onTray={setTray} />}
         {pluginForm && (
           <ErrorBoundary onError={() => pluginForm.done(null)} fallback={() => null}>
             <PluginFormDialog form={pluginForm.form} plugin={pluginForm.plugin} units={scene?.units || "m"} done={pluginForm.done} stop={pluginForm.stop} />
@@ -3098,11 +3166,12 @@ function ModelingApp() {
         {menu && scene && <ContextMenu x={menu.x} y={menu.y} close={() => setMenu(null)} items={contextItems(selectable(scene), sel, run, setSel, () => api.current?.fit(), api.current?.sectionPlane(), (id) => api.current?.editCage(id), say, { subdivide: askSubdivide, subdBox: addSubdBox, projectTexture: askProjection, positionTexture: askPosition, simplify: askSimplify, editCurve: (edge) => void api.current?.editCurve(edge) }, menuActions, tr)} />}
       </main>
 
+      {phoneUi && !inLayout && <PhoneDock ws={wsId} tools={sorted.bar.flat()} extra={sorted.plugins.length ? allExtra : []} tool={tool} choose={(id) => chooseTool(id as Tool)} onCustomize={() => setShowWs(true)} />}
       {canDock && !inLayout && <ToolDocks sets={movedSets} arr={arr} look={setLook} />}
       {movable && !inLayout && <FloatingSets sets={movedSets} arr={arr} look={setLook} docks={canDock} />}
       {movable && <ArrangeLayer arr={arr} look={setLook} docks={canDock} />}
       {!merged && <aside className={`panel right${panelClass("right")}`} style={rightFloat}>{canDock && <PanelHandle id="right" home={home.right} label={tr("tab.properties")} arr={arr} />}{trayOn && !inLayout && !channelBoxOn ? <ClassicTray panels={trayPanels} open={trayOpen} onToggle={toggleTray} /> : inspector}</aside>}
-      {layout !== "web" && (
+      {layout !== "web" && !phoneUi && (
         <>
           {/* the panels' inner edges: drag to make them wider or narrower (#338) */}
           {showSide && !merged && !trayLeft && !leftFloat && <PanelSplitter key={`l${sideOf("left")}`} panel=".app > .panel.left" edge={sideOf("left") === "left" ? "right" : "left"} side="left" set={panelW.set} label={tr("panel.resize")} />}
