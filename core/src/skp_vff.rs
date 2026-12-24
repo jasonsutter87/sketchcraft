@@ -34,8 +34,11 @@
 //!                          and 0x1397 hold guide points and curves, not drawn)
 //! ```
 //!
-//! Face records of textured faces carry 0x5dd/../0x2715 texture matrices;
-//! their scale gives the tile size. Edge flag bit 0x10 marks soft edges.
+//! Face records of textured faces carry 0x5dd/../0x2710 with the front's
+//! mapping in 0x2711 and the back's in 0x2712, each a 0x2715 3x3 matrix: where
+//! the picture sits on the face, in inches (`skp::TexRec`). The tile's size is
+//! the material's own, `xScale` and `yScale` in its material.xml (inches).
+//! Edge flag bit 0x10 marks soft edges.
 
 use crate::geom;
 use crate::skp::{Entities, SkpFace, SkpFile, SkpLine, HIDDEN_FLAG};
@@ -193,7 +196,7 @@ pub struct Texture {
     pub data: String,
     /// tile width in meters
     pub tile: f64,
-    /// image height / width
+    /// tile height / width
     pub aspect: f64,
 }
 
@@ -312,13 +315,12 @@ pub fn parse(d: &[u8], version: String) -> Result<SkpFile> {
             keys.id.insert(id, i as u32 + 1);
         }
     }
-    let mut tiles: HashMap<u64, Vec<f64>> = HashMap::new();
     for (i, def) in defs.iter().enumerate() {
-        let ents = def.get(0x1388).map(|e| entities(&e, &keys, &mut tiles)).unwrap_or_default();
+        let ents = def.get(0x1388).map(|e| entities(&e, &keys)).unwrap_or_default();
         file.definitions.insert(i as u32 + 1, (String::new(), ents));
     }
     if let Some(e) = top.at(&[0x1f6, 0x1388]) {
-        file.roots.push(entities(&e, &keys, &mut tiles));
+        file.roots.push(entities(&e, &keys));
     }
 
     let (mut pictures, mut pixels) = (0usize, 0u64);
@@ -361,10 +363,19 @@ pub fn parse(d: &[u8], version: String) -> Result<SkpFile> {
             let bytes = bytes.ok();
             let decoded = bytes.and_then(|b| decode_picture(&b, shown, &mut pictures, &mut pixels));
             if let Some((data, aspect)) = decoded {
-                let mut t = tiles.remove(&id).unwrap_or_default();
-                t.sort_by(|a, b| a.total_cmp(b));
-                let inches = t.get(t.len() / 2).copied().filter(|v| *v > 0.5 && *v < 2000.0).unwrap_or(39.37);
-                textures.insert(id as u32, Texture { data, tile: inches * 0.0254, aspect });
+                // the tile's size is saved with the material; without a usable one, a metre wide at the picture's shape
+                let of_texture = xml.find("<mat:texture ").map_or("", |i| &xml[i..i + xml[i..].find('>').unwrap_or(0)]);
+                let size = |k: &str| {
+                    let i = of_texture.find(&format!(" {k}=\""))? + k.len() + 3;
+                    let v: f64 = of_texture[i..i + of_texture[i..].find('"')?].trim().parse().ok()?;
+                    (v > 1e-4 && v < 1e6).then_some(v)
+                };
+                let (tile, aspect) = match (size("xScale"), size("yScale")) {
+                    (Some(w), Some(h)) => (w * 0.0254, h / w),
+                    (Some(w), None) => (w * 0.0254, aspect),
+                    _ => (1.0, aspect),
+                };
+                textures.insert(id as u32, Texture { data, tile, aspect });
             }
         }
     }
@@ -452,7 +463,7 @@ impl Keys {
     }
 }
 
-fn entities(e: &Node, keys: &Keys, tiles: &mut HashMap<u64, Vec<f64>>) -> Entities {
+fn entities(e: &Node, keys: &Keys) -> Entities {
     let mut out = Entities::default();
     let mut verts: HashMap<u64, DVec3> = HashMap::new();
     for list in e.all(0x1389) {
@@ -499,17 +510,15 @@ fn entities(e: &Node, keys: &Keys, tiles: &mut HashMap<u64, Vec<f64>>) -> Entiti
             if rings.is_empty() {
                 continue;
             }
-            // texture matrix scale -> tile size in inches
-            let mut ms = Vec::new();
-            f.find_all(0x2715, &mut ms);
-            if let Some(m) = ms.first().map(|m| m.f64s()) {
-                if m.len() >= 6 {
-                    let s = DVec3::new(m[0], m[1], m[2]).length().max(DVec3::new(m[3], m[4], m[5]).length());
-                    tiles.entry(material).or_default().push(s);
-                }
+            // where the picture sits on the front
+            let mut placed = Vec::new();
+            if let Some(h) = h {
+                h.find_all(0x2711, &mut placed);
             }
+            let map = placed.first().and_then(|front| front.at(&[0x2713, 0x2715])).and_then(|m| <[f64; 9]>::try_from(m.f64s()).ok());
+            let map = map.filter(|m| m.iter().all(|v| v.is_finite() && v.abs() < 1e9));
             let outer = rings.remove(0);
-            out.faces.push(SkpFace { normal: geom::newell(&outer).normalize_or_zero(), outer, holes: rings, material: material as u32, back: 0, map: None, tex: None, layer, hidden });
+            out.faces.push(SkpFace { normal: geom::newell(&outer).normalize_or_zero(), outer, holes: rings, material: material as u32, back: 0, map, tex: None, layer, hidden });
         }
     }
     // soft and hidden flags for the faces' edges, and loose lines

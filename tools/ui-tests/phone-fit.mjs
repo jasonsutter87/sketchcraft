@@ -116,21 +116,23 @@ for (const [name, size] of Object.entries(SIZES)) {
       if (!s) return null;
       const r = s.getBoundingClientRect();
       const wide = [...s.querySelectorAll('button, input, select, img, svg, canvas')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && e.getBoundingClientRect().width > 0).length;
-      return { w: r.width, h: r.height, sx: s.scrollWidth - s.clientWidth, wide };
+      return { w: r.width, h: r.height, top: r.top, bottom: r.bottom, sx: s.scrollWidth - s.clientWidth, wide };
     }, cls);
     check(!!d, `${tag}: ${top} > ${item} opens`);
     if (d) {
-      check(d.w >= size.width - 1 && d.h >= size.height - 1, `${tag}: ${item} fills the screen`, `${Math.round(d.w)}x${Math.round(d.h)}`);
+      check(d.w >= size.width - 1 && Math.abs(d.bottom - size.height) <= 1 && d.top >= -1, `${tag}: ${item} comes up from the bottom, as wide as the screen and no taller`, `${Math.round(d.w)}x${Math.round(d.h)} from ${Math.round(d.top)}`);
       check(d.sx <= 1 && d.wide === 0, `${tag}: ${item} has nothing running off the side`, `scroll ${d.sx}, ${d.wide} past the edge`);
     }
     // a visible close button, a finger wide, at the top right of the screen, that closes the dialog like Escape does
     const x = await p.evaluate(() => {
       const r = document.querySelector('.sheet .sheet-x-btn')?.getBoundingClientRect();
-      return r && r.width > 0 ? { w: r.width, h: r.height, right: r.right, top: r.top } : null;
+      const sheet = document.querySelector('.sheet')?.getBoundingClientRect();
+      return r && r.width > 0 ? { w: r.width, h: r.height, right: r.right, top: r.top - (sheet?.top ?? 0) } : null;
     });
     check(!!x && x.w >= 44 && x.h >= 44, `${tag}: ${item} has a close button of at least 44 px`, x ? `${Math.round(x.w)}x${Math.round(x.h)}` : 'none');
-    check(!!x && x.right >= size.width - 24 && x.top <= 24, `${tag}: ${item}'s close button is at the top right`, x ? `right ${Math.round(x.right)}, top ${Math.round(x.top)}` : '');
-    await p.locator('.sheet .sheet-x-btn').first().click().catch(() => {});
+    check(!!x && x.right >= size.width - 24 && x.top <= 24, `${tag}: ${item}'s close button is at its top right`, x ? `right ${Math.round(x.right)}, top ${Math.round(x.top)}` : '');
+    // with a finger: a mouse left there would rest over the menu's list when it opens next, and open what is under it
+    await p.locator('.sheet .sheet-x-btn').first().tap().catch(() => {});
     await wait(200);
     check((await p.locator('.sheet-backdrop').count()) === 0, `${tag}: the close button closes ${item}`);
     if (await p.locator('.sheet-backdrop').count()) {
@@ -233,7 +235,7 @@ for (const [name, size] of Object.entries(SIZES)) {
     return r ? { w: r.width, h: r.height } : null;
   });
   check(!!d && d.w < 600 && d.h < 700, 'a narrow computer window still shows dialogs as cards', d ? `${Math.round(d.w)}x${Math.round(d.h)}` : '');
-  check((await p.locator('.sheet .sheet-x-btn').count()) === 1 && !(await p.locator('.sheet .sheet-x-btn').isVisible()), 'a computer keeps its dialog without a corner close button');
+  check((await p.locator('.sheet .sheet-x-btn').count()) === 1 && (await p.locator('.sheet .sheet-x-btn').isVisible()), 'a computer has the corner close button too');
   await ctx.close();
 }
 

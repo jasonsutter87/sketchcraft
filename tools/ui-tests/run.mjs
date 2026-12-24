@@ -50,6 +50,7 @@ const SUITES = [
   ['view-jump', 'tools/ui-tests/view-jump.mjs', 180],
   ['instancing', 'tools/ui-tests/instancing.mjs', 300],
   ['simplify', 'tools/ui-tests/simplify.mjs', 300],
+  ['preview-windows', 'tools/ui-tests/preview-windows.mjs', 300],
   ['builtin-materials', 'tools/ui-tests/builtin-materials.mjs', 120],
   ['pbr-hdri', 'tools/ui-tests/pbr-hdri.mjs', 180],
   ['texturing-set', 'tools/ui-tests/texturing-set.mjs', 300],
