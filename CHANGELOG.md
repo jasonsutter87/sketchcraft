@@ -50,13 +50,17 @@ build decks, fences, furniture, plants, tiles, panels, gears, bolts and boxes.
   and sit where they were placed on each face. Thanks to Fenrir.
 - **A preview never costs you a real step.** While Simplify or Bend / Taper / Twist shows its preview, Undo and Redo wait until
   the window is closed, and Cancel takes back the preview and nothing else, even when someone in Build with friends changed
-  the model meanwhile.
+  the model meanwhile. If something did change it, the window says the preview stays in the model, stops previewing, and
+  Undo takes the newest changes back.
 - Cancel, Escape and the corner ✕ close Simplify at once, even while a preview is still being made, and the model is put back
   as soon as it ends. Only the newest preview is made when you change the settings quickly.
 - The picture beside the settings is taken once after a burst of changes instead of after each one, and is left out on a very
   big model (over 250,000 triangles), where it made the window freeze.
-- Starting a new model or a template from the welcome screen asks first when the open model has work, as the finished
-  examples do, and it is one Undo.
+- Starting a new model or a template from the welcome screen asks first when the open model has anything in it (not only
+  faces), as the finished examples do, in your language, and it is one Undo.
+- One odd picture size in a SketchUp file no longer stops the whole file from opening: that face just comes in without its picture, and the import report says so.
+- A SketchUp file that can't be opened from Finder, Open With or File > Open no longer leaves an empty window: the model you had comes back, and the message says why.
+- Opening or importing something that isn't an ordinary file (a folder, a device) now says so right away instead of freezing.
 
 ## [0.3.25] - 2026-12-22
 

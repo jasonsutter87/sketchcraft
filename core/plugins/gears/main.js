@@ -735,9 +735,36 @@ async function buildOne(run, a, o, shape, T) {
   return solid(run, o.name || gearName(shape, o), spec, T);
 }
 
+/**
+ * Ask a form and check the answers against the form's own fields, so a wrong kind of answer never reaches the plugin's code:
+ * a choice must be one of its options (otherwise it says so and stops, as if cancelled); a number given as anything but a number or text, a text
+ * or a tick box of the wrong kind falls back to its starting value; a missing answer takes the starting value too.
+ */
+async function askForm(ctx, form) {
+  const got = await ctx.ask(form);
+  if (!got || typeof got !== "object") return null;
+  const out = { ...got };
+  for (const f of form.fields || []) {
+    const v = got[f.id];
+    const start = f.value;
+    if (v === undefined) out[f.id] = start;
+    else if (f.type === "choice") {
+      if (typeof v !== "string" || !f.options.includes(v)) {
+        ctx.toast(`"${f.label || f.id}" must be one of the choices in the list.`);
+        return null;
+      }
+    } else if (f.type === "text") out[f.id] = typeof v === "string" ? v.slice(0, 200) : typeof start === "string" ? start : "";
+    else if (f.type === "check") out[f.id] = typeof v === "boolean" ? v : !!start;
+    else if (f.type === "length" || f.type === "number") {
+      if (typeof v !== "number" && typeof v !== "string") out[f.id] = start;
+    }
+  }
+  return out;
+}
+
 sketchcraft.command("gear", async (ctx) => {
   const fmt = lengthFormatter(ctx.units);
-  const first = await ctx.ask({
+  const first = await askForm(ctx, {
     title: "Gear",
     text: "Spur, helical, ring, rack and bevel gears with a true involute tooth. Gears are solids you can print or cut.",
     ok: "More…",
@@ -753,7 +780,7 @@ sketchcraft.command("gear", async (ctx) => {
   if (!first) return;
   const type = first.type.startsWith("Internal") ? "Internal" : first.type;
   const d = { backlash: 0.0001, helix: 15, mate: 30 };
-  const second = await ctx.ask({
+  const second = await askForm(ctx, {
     title: `${first.type}: details`,
     ok: "Make the gear",
     fields: detailFields(d, { undercut: type !== "Rack", helix: type === "Helical", rackBack: type === "Rack", outer: type === "Internal", mate: type === "Bevel", key: type !== "Rack" && type !== "Internal", hub: type === "Spur" || type === "Helical" }),
@@ -859,7 +886,7 @@ function planPair(p) {
 
 sketchcraft.command("gear-pair", async (ctx) => {
   const fmt = lengthFormatter(ctx.units);
-  const first = await ctx.ask({
+  const first = await askForm(ctx, {
     title: "Meshing pair",
     text: "Two gears at the right distance and turned so the teeth go between each other. The first one sits at the origin.",
     ok: "More…",
@@ -876,7 +903,7 @@ sketchcraft.command("gear-pair", async (ctx) => {
   });
   if (!first) return;
   const type = first.kind === "Helical" ? "Helical" : first.kind === "Pinion in a ring gear" ? "Internal" : first.kind === "Pinion and rack" ? "Rack" : first.kind.startsWith("Bevel") ? "Bevel" : "Spur";
-  const second = await ctx.ask({
+  const second = await askForm(ctx, {
     title: `${first.kind}: details`,
     ok: "Make the pair",
     fields: detailFields({ backlash: 0.0001, helix: 15 }, { undercut: true, helix: first.kind === "Helical", rackBack: first.kind === "Pinion and rack", key: true, hub: !first.kind.startsWith("Bevel"), pair: true }),

@@ -488,8 +488,35 @@ const finishField = () => ({ id: "finish", label: "Material", type: "choice", op
 const clearanceField = () => ({ id: "clearance", label: "3D-print clearance", type: "length", value: 0, min: 0, max: 0.002, hint: "The gap left between a bolt's thread and a nut's, so printed parts turn. 0 is the exact size. 0.3 mm suits most printers" });
 const threadField = () => ({ id: "thread", label: "Thread", type: "choice", options: THREADS, value: THREADS[0], hint: "The simple thread is made of rings: light, and looks like a thread" });
 
+/**
+ * Ask a form and check the answers against the form's own fields, so a wrong kind of answer never reaches the plugin's code:
+ * a choice must be one of its options (otherwise it says so and stops, as if cancelled); a number given as anything but a number or text, a text
+ * or a tick box of the wrong kind falls back to its starting value; a missing answer takes the starting value too.
+ */
+async function askForm(ctx, form) {
+  const got = await ctx.ask(form);
+  if (!got || typeof got !== "object") return null;
+  const out = { ...got };
+  for (const f of form.fields || []) {
+    const v = got[f.id];
+    const start = f.value;
+    if (v === undefined) out[f.id] = start;
+    else if (f.type === "choice") {
+      if (typeof v !== "string" || !f.options.includes(v)) {
+        ctx.toast(`"${f.label || f.id}" must be one of the choices in the list.`);
+        return null;
+      }
+    } else if (f.type === "text") out[f.id] = typeof v === "string" ? v.slice(0, 200) : typeof start === "string" ? start : "";
+    else if (f.type === "check") out[f.id] = typeof v === "boolean" ? v : !!start;
+    else if (f.type === "length" || f.type === "number") {
+      if (typeof v !== "number" && typeof v !== "string") out[f.id] = start;
+    }
+  }
+  return out;
+}
+
 sketchcraft.command("bolt", async (ctx) => {
-  const a = await ctx.ask({
+  const a = await askForm(ctx, {
     title: "Bolt or screw",
     text: "A screw with a hex, socket cap, countersunk or button head. Its length is under the head (a countersunk screw's includes the head).",
     ok: "Make it",
@@ -530,7 +557,7 @@ function headRows(sz, head, fmt) {
 }
 
 sketchcraft.command("nut", async (ctx) => {
-  const a = await ctx.ask({
+  const a = await askForm(ctx, {
     title: "Nut",
     text: "A hex nut with its thread. It is made to turn on a bolt of the same size, thread and clearance.",
     ok: "Make it",
@@ -556,7 +583,7 @@ sketchcraft.command("nut", async (ctx) => {
 });
 
 sketchcraft.command("washer", async (ctx) => {
-  const a = await ctx.ask({
+  const a = await askForm(ctx, {
     title: "Washer",
     text: "A flat washer for a bolt of this size.",
     ok: "Make it",
@@ -581,7 +608,7 @@ sketchcraft.command("washer", async (ctx) => {
 });
 
 sketchcraft.command("bolt-set", async (ctx) => {
-  const a = await ctx.ask({
+  const a = await askForm(ctx, {
     title: "Bolt, nut and washers",
     text: "A bolt with its washers and nut, put together round the thickness it clamps. The bolt is the next standard length that reaches.",
     ok: "Make the set",
@@ -647,7 +674,7 @@ sketchcraft.command("bolt-set", async (ctx) => {
 const nutBottom_ = (length, w, grip, m) => length - 2 * w - grip - m;
 
 sketchcraft.command("hole-sizes", async (ctx) => {
-  const a = await ctx.ask({ title: "Hole sizes", text: "The holes a size needs, to look up.", ok: "Show", fields: [sizeFieldDef()] });
+  const a = await askForm(ctx, { title: "Hole sizes", text: "The holes a size needs, to look up.", ok: "Show", fields: [sizeFieldDef()] });
   if (!a) return;
   const sz = sizeOf(a.size);
   const fmt = lengthFormatter(ctx.units);

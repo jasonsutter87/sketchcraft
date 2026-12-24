@@ -215,3 +215,16 @@ export async function autosaveFile(doc: DocFile, gen: number, save: (cmd: Record
   if (out.kind === "missing") return hold("autosave.heldMissing");
   return hold("autosave.heldFailed", out.error);
 }
+
+/** An import that opens a file as a new model (`new`, then the import) failed: the model that was in the window comes back
+ *  (the engine's `new` is one undo step) with its file and stamp, as when a LayOut document fails. Nothing is done when
+ *  another open has taken the window since, or when `rev` is given and the model has moved on from it. */
+export async function giveBackModel(run: (cmd: Record<string, unknown>) => Promise<{ ok: boolean }>, swap: { latest: () => boolean; undo: () => void }, rev?: number): Promise<boolean> {
+  if (!swap.latest()) return false;
+  // `rev`: the model's revision as the failed import left it. The undo is refused when a step of somebody else landed since
+  // (it would take that one back, not the `new`), and the model stays as it is.
+  const r = await run(typeof rev === "number" && rev >= 0 ? { cmd: "undo", if_rev: rev } : { cmd: "undo" });
+  if (!r.ok) return false;
+  swap.undo();
+  return true;
+}

@@ -767,7 +767,7 @@ async function buildFence(ctx, o, points, closed) {
 }
 
 async function askSettings(ctx, fmt, havePath) {
-  const first = await ctx.ask({
+  const first = await askForm(ctx, {
     title: "Fence",
     text: (havePath ? "A fence along the edges you picked." : "A fence along the red axis from the origin (pick edges first to follow a path instead).") + " " + NOTE,
     ok: "Next",
@@ -784,7 +784,7 @@ async function askSettings(ctx, fmt, havePath) {
   if (!first) return null;
   const d = STYLE_DEFAULTS[pick(first.style, STYLES, STYLES[0])];
   const style = pick(first.style, STYLES, STYLES[0]);
-  const second = await ctx.ask({
+  const second = await askForm(ctx, {
     title: `Fence: ${style.toLowerCase()}`,
     text: "Posts stand at corners and equally between. A gate gets heavier posts either side.",
     ok: "Build",
@@ -807,6 +807,33 @@ async function askSettings(ctx, fmt, havePath) {
   return settingsFrom({ ...first, ...second });
 }
 
+/**
+ * Ask a form and check the answers against the form's own fields, so a wrong kind of answer never reaches the plugin's code:
+ * a choice must be one of its options (otherwise it says so and stops, as if cancelled); a number given as anything but a number or text, a text
+ * or a tick box of the wrong kind falls back to its starting value; a missing answer takes the starting value too.
+ */
+async function askForm(ctx, form) {
+  const got = await ctx.ask(form);
+  if (!got || typeof got !== "object") return null;
+  const out = { ...got };
+  for (const f of form.fields || []) {
+    const v = got[f.id];
+    const start = f.value;
+    if (v === undefined) out[f.id] = start;
+    else if (f.type === "choice") {
+      if (typeof v !== "string" || !f.options.includes(v)) {
+        ctx.toast(`"${f.label || f.id}" must be one of the choices in the list.`);
+        return null;
+      }
+    } else if (f.type === "text") out[f.id] = typeof v === "string" ? v.slice(0, 200) : typeof start === "string" ? start : "";
+    else if (f.type === "check") out[f.id] = typeof v === "boolean" ? v : !!start;
+    else if (f.type === "length" || f.type === "number") {
+      if (typeof v !== "number" && typeof v !== "string") out[f.id] = start;
+    }
+  }
+  return out;
+}
+
 sketchcraft.command("fence-build", async (ctx) => {
   const fmt = lengthFormatter(ctx.units);
   const edges = (ctx.selection && ctx.selection.edges) || [];
@@ -814,6 +841,7 @@ sketchcraft.command("fence-build", async (ctx) => {
   let closed = false;
   if (edges.length) {
     const r = await ctx.run({ cmd: "path_points", path: edges });
+    if (r && typeof r.error === "string" && /more than \d+ edges/.test(r.error)) return ctx.toast("That path has too many edges (the most is 2,000). Pick fewer edges, or a straighter path.");
     if (!r || r.ok === false || !r.points || r.points.length < 2) return ctx.toast("Those edges aren't one connected path. Pick edges that join end to end, or pick none and type a length.");
     points = r.points;
     closed = !!r.closed;

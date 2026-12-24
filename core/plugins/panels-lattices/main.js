@@ -22,8 +22,36 @@ const MATERIALS = {
 /** The size (metres) that 0 means: the repeat of the pattern. */
 const TYPICAL = { Honeycomb: 0.04, Voronoi: 0.06, Louvres: 0.04, Slats: 0.03, "Round holes": 0.03, "Slot holes": 0.03, "Diamond lattice": 0.05, "Moorish star": 0.12 };
 const MAX_OPENINGS = 2500;
+const MAX_WORK = 300000; // cutting work (about 30 microseconds each): a many-cornered face with many openings is refused before it takes minutes
 const EPS = 1e-9;
 const SEGMENTS = 24;
+
+/**
+ * Ask a form and check the answers against the form's own fields, so a wrong kind of answer never reaches the plugin's code:
+ * a choice must be one of its options (otherwise it says so and stops, as if cancelled); a number given as anything but a number or text, a text
+ * or a tick box of the wrong kind falls back to its starting value; a missing answer takes the starting value too.
+ */
+async function askForm(ctx, form) {
+  const got = await ctx.ask(form);
+  if (!got || typeof got !== "object") return null;
+  const out = { ...got };
+  for (const f of form.fields || []) {
+    const v = got[f.id];
+    const start = f.value;
+    if (v === undefined) out[f.id] = start;
+    else if (f.type === "choice") {
+      if (typeof v !== "string" || !f.options.includes(v)) {
+        ctx.toast(`"${f.label || f.id}" must be one of the choices in the list.`);
+        return null;
+      }
+    } else if (f.type === "text") out[f.id] = typeof v === "string" ? v.slice(0, 200) : typeof start === "string" ? start : "";
+    else if (f.type === "check") out[f.id] = typeof v === "boolean" ? v : !!start;
+    else if (f.type === "length" || f.type === "number") {
+      if (typeof v !== "number" && typeof v !== "string") out[f.id] = start;
+    }
+  }
+  return out;
+}
 
 sketchcraft.command("panel-lattice", async (ctx) => {
   const sel = ctx.selection || {};
@@ -37,7 +65,7 @@ sketchcraft.command("panel-lattice", async (ctx) => {
   let o = { pattern: "Honeycomb", size: 0, bar: 0.006, border: 0.02, depth: 0.01, length: 0, angle: 40, star: 0.55, layout: LAYOUTS[0], rotation: 0, direction: DIRECTIONS[0], seed: 1, material: "Birch plywood", colour: "", removeFace: false, name: "" };
   let plan = null;
   for (;;) {
-    const a = await ctx.ask({
+    const a = await askForm(ctx, {
       title: "Panels and lattices",
       text: `Face: ${fmtArea(f.area, ctx.units)}. You'll see how many openings it has, and how much is open, before anything is built.`,
       ok: "Next",
@@ -64,7 +92,7 @@ sketchcraft.command("panel-lattice", async (ctx) => {
     o = { ...o, ...a, seed: Math.round(a.seed), colour: (a.colour || "").trim(), name: (a.name || "").trim() };
     const problem = checkOptions(o);
     if (problem) {
-      const b = await ctx.ask({ title: "Panels and lattices", text: problem, ok: "Back", fields: [] });
+      const b = await askForm(ctx, { title: "Panels and lattices", text: problem, ok: "Back", fields: [] });
       if (!b) return;
       continue;
     }
@@ -76,7 +104,7 @@ sketchcraft.command("panel-lattice", async (ctx) => {
       if (plan.stats.dropped) lines.push(`${plural(plan.stats.dropped, "opening")} left out because they would cross the border.`);
       lines.push(...plan.notes);
     }
-    const b = await ctx.ask({
+    const b = await askForm(ctx, {
       title: "Panels and lattices",
       text: lines.join("\n"),
       ok: plan.error ? "Back" : "Build",
@@ -307,12 +335,24 @@ function joinPieces(pieces) {
     }
   }
   // split an edge where another piece has a corner on it, so shared stretches match exactly
+  // (the corners are sorted along x, so an edge only looks at the ones in its own x range: the work grows with the pieces, not their square)
+  const byX = [...vertices.values()].sort((p, q) => p[0] - q[0]);
   const split = [];
   for (const [a, b] of edges) {
     const dx = b[0] - a[0], dy = b[1] - a[1];
     const l2 = dx * dx + dy * dy;
     const on = [];
-    for (const v of vertices.values()) {
+    const xLo = Math.min(a[0], b[0]) - 2e-8, xHi = Math.max(a[0], b[0]) + 2e-8;
+    const yLo = Math.min(a[1], b[1]) - 2e-8, yHi = Math.max(a[1], b[1]) + 2e-8;
+    let from0 = 0, to0 = byX.length;
+    while (from0 < to0) {
+      const mid = (from0 + to0) >> 1;
+      if (byX[mid][0] < xLo) from0 = mid + 1;
+      else to0 = mid;
+    }
+    for (let vi = from0; vi < byX.length && byX[vi][0] <= xHi; vi++) {
+      const v = byX[vi];
+      if (v[1] < yLo || v[1] > yHi) continue;
       if (key(v) === key(a) || key(v) === key(b)) continue;
       const t = ((v[0] - a[0]) * dx + (v[1] - a[1]) * dy) / l2;
       if (t <= 1e-9 || t >= 1 - 1e-9) continue;
@@ -377,20 +417,17 @@ function joinPieces(pieces) {
 
 /** Drop repeated points and corners that are not corners. */
 function simplify(ring) {
-  let r = ring.slice();
-  let changed = true;
-  while (changed && r.length > 3) {
-    changed = false;
-    for (let i = 0; i < r.length; i++) {
-      const a = r[(i + r.length - 1) % r.length], b = r[i], c = r[(i + 1) % r.length];
-      const cr = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
-      const l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
-      if (Math.abs(cr) / l < 1e-9 || (Math.abs(b[0] - a[0]) < 1e-10 && Math.abs(b[1] - a[1]) < 1e-10)) {
-        r.splice(i, 1);
-        changed = true;
-        break;
-      }
-    }
+  const r = ring.slice();
+  // one pass along the ring: after a corner goes, look again from the one before it (its neighbour changed), not from the start
+  let i = 0;
+  while (r.length > 3 && i < r.length) {
+    const a = r[(i + r.length - 1) % r.length], b = r[i], c = r[(i + 1) % r.length];
+    const cr = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+    const l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
+    if (Math.abs(cr) / l < 1e-9 || (Math.abs(b[0] - a[0]) < 1e-10 && Math.abs(b[1] - a[1]) < 1e-10)) {
+      r.splice(i, 1);
+      i = i === r.length ? 0 : Math.max(0, i - 1); // the last corner went: the first one has a new neighbour
+    } else i++;
   }
   return r;
 }
@@ -411,6 +448,7 @@ function cutTile(tile, region, depth = 0) {
   for (let k = lo; k < slices.length && slices[k].box[0] <= box[2] + 1e-9; k++) {
     const s = slices[k];
     if (s.box[3] < box[1] - 1e-9 || s.box[1] > box[3] + 1e-9) continue;
+    region.work = (region.work || 0) + 1 + (tile.length + s.poly.length) / 8; // a count of the clipping done, for the work budget
     const c = clipConvex(tile, s.poly);
     if (c.length >= 3 && area2(c) > 1e-12) pieces.push(c);
   }
@@ -740,6 +778,7 @@ async function planPanel(ctx, f, o) {
       if (inRegion(centroid(poly), rings)) dropped++;
       continue;
     }
+    if ((region.work || 0) > MAX_WORK) return { error: "That face has too many corners for openings this size: cutting them to its outline would take too long. Use a bigger size, or a simpler face." };
     const pieces = cutTile(poly, region).filter((q) => !q.holes.length && polyArea(q.ring) > minArea && minWidthOk(q.ring, o.bar));
     if (!pieces.length) {
       if (inRegion(centroid(poly), rings)) dropped++;

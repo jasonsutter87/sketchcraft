@@ -57,7 +57,7 @@ impl Engine {
             Command::InstallPlugin { path, data, name, preview, replace } => {
                 let name = name.or_else(|| path.clone());
                 let bytes = match (path, data) {
-                    (Some(p), _) => std::fs::read(&p)?,
+                    (Some(p), _) => crate::safety::read_regular(std::path::Path::new(&p), crate::plugins::MAX_ZIP as u64)?,
                     (None, Some(d)) => {
                         use base64::Engine as _;
                         base64::engine::general_purpose::STANDARD.decode(d.trim().trim_start_matches("data:application/zip;base64,"))?

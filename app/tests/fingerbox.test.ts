@@ -317,4 +317,28 @@ describe.skipIf(!bin)("Finger-joint boxes", () => {
       expect((await engine.run({ cmd: "info" })).faces, JSON.stringify(o)).toBe(0);
     }
   }, 60000);
+  it("keeps to the sizes the form shows, and to a number of fingers it can make quickly", async () => {
+    for (const [o, re] of [
+      [{ width: 2.5 }, /width can be at most 2 m/],
+      [{ depth: 20 }, /depth can be at most 2 m/],
+      [{ height: 2000 }, /height can be at most 2 m/],
+      [{ width: 2, depth: 2, height: 2, finger: 0.003 }, /about \d+ fingers, more than the 3000/],
+      [{ width: 2, depth: 2, height: 2, finger: 0.008, across: 1 }, /more than the 3000/],
+      [{ sizes: "Sideways" }, /Pick whether the sizes/],
+      [{ make: "Everything" }, /Pick what to make/],
+      [{ material: "constructor" }, /Pick a material/],
+      [{ second: "__proto__" }, /Pick a second wood/],
+    ] as [object, RegExp][]) {
+      const p = await make(o);
+      expect(p.toasts.at(-1), JSON.stringify(o)).toMatch(re);
+      expect((await engine.run({ cmd: "info" })).faces, JSON.stringify(o)).toBe(0);
+    }
+  }, 60000);
+
+  it("makes the biggest box it allows in a reasonable time", async () => {
+    const t0 = Date.now();
+    const p = await make({ width: 2, depth: 2, height: 2, finger: 0.009 });
+    expect(p.toasts.at(-1)).toMatch(/^Made /);
+    expect(Date.now() - t0).toBeLessThan(45000); // (the host stops a plugin after 60 s)
+  }, 90000);
 });
