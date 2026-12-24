@@ -3811,4 +3811,11 @@ export default {
   "pad.hint": "Zeichnen Sie hier eine Idee.",
   "pad.hintRoom": "Zeichnen Sie hier. Alle im Raum sehen es.",
   "pad.tooBig": "Die Skizzen sind zu groß für das Modell. Löschen Sie einige oder schalten Sie das Speichern mit dem Modell aus.",
+  "replace.newTitle": "Neues Modell beginnen?",
+  "replace.startTitle": "{name} beginnen?",
+  "replace.exampleTitle": "Das Beispiel {name} öffnen?",
+  "replace.hint": "Es ersetzt das geöffnete Modell. Dieses bleibt gesichert: {restore} holt es zurück.",
+  "replace.start": "Beginnen",
+  "replace.example": "Beispiel öffnen",
+  "preview.lost": "Jemand anderes hat das Modell geändert, während diese Vorschau zu sehen war. Die Vorschau bleibt deshalb im Modell. Mit Rückgängig nehmen Sie die neuesten Änderungen zurück.",
 };

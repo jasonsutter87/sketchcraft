@@ -9,8 +9,9 @@ import { isGltf, isDroppable } from "./modelpath";
 import { MAX_BROWSER_FILE, fileTooBig } from "./filelimits";
 import type { RefObject } from "react";
 import type { Reply, Scene } from "./engine";
-import { exec, inTauri, onMobileApp, type Vec3 } from "./engine";
+import { exec, inTauri, modelRevision, onMobileApp, type Vec3 } from "./engine";
 import { choose, confirm } from "./ask";
+import { mayReplace } from "./startfresh";
 import { type DocFile, fileName, giveBackModel, replyStamp, samePath, saveOutcome } from "./filestamp";
 import { skpWarning } from "./skpexport";
 import { useLocale } from "./locale";
@@ -108,7 +109,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
   const { t: tr } = useLocale();
   /** Open a bundled example (templates.ts EXAMPLES) in place of the model; the one open is kept in Backups first. */
   const openExample = async (name: string, data: ExampleData) => {
-    if ((scene?.faces.length ?? 0) > 0 && !(await confirm(`Open the ${name} example?`, "It takes the place of the model you have open. That one is kept: File › Restore from backup… brings it back.", "Open example"))) return;
+    if (!(await mayReplace(scene, tr("replace.exampleTitle").replace("{name}", () => name), tr, confirm, tr("replace.example")))) return;
     stopWatching();
     const data_ = await exampleText(data);
     const swap = doc.detach();
@@ -139,7 +140,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
     if (!swap.latest()) return null;
     setCurrentFile(null);
     // the import failed: the model that was open comes back with its file name (a file that can't be read must not leave a blank window)
-    return { failed: () => giveBackModel(run, swap), latest: swap.latest };
+    return { failed: () => giveBackModel(run, swap, modelRevision()), latest: swap.latest };
   };
 
   const runTemplate = async (lines: string[]) => {

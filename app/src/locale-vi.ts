@@ -3811,4 +3811,11 @@ export default {
   "pad.hint": "Vẽ ý tưởng ở đây.",
   "pad.hintRoom": "Vẽ ở đây. Mọi người trong phòng đều thấy.",
   "pad.tooBig": "Phác thảo quá lớn để giữ trong mô hình. Hãy xóa bớt, hoặc tắt việc lưu cùng mô hình.",
+  "replace.newTitle": "Bắt đầu một mô hình mới?",
+  "replace.startTitle": "Bắt đầu với {name}?",
+  "replace.exampleTitle": "Mở ví dụ {name}?",
+  "replace.hint": "Nó thay thế mô hình bạn đang mở. Mô hình đó được giữ lại: {restore} sẽ khôi phục nó.",
+  "replace.start": "Bắt đầu",
+  "replace.example": "Mở ví dụ",
+  "preview.lost": "Có người khác đã thay đổi mô hình khi bản xem trước này đang hiện, nên bản xem trước vẫn nằm trong mô hình. Hoàn tác sẽ lấy lại các thay đổi mới nhất.",
 };

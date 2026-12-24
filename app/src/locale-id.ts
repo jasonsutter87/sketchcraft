@@ -3811,4 +3811,11 @@ export default {
   "pad.hint": "Gambar ide di sini.",
   "pad.hintRoom": "Gambar di sini. Semua orang di ruangan melihatnya.",
   "pad.tooBig": "Sketsa terlalu besar untuk disimpan di model. Bersihkan sebagian, atau matikan penyimpanan bersama model.",
+  "replace.newTitle": "Mulai model baru?",
+  "replace.startTitle": "Mulai dengan {name}?",
+  "replace.exampleTitle": "Buka contoh {name}?",
+  "replace.hint": "Ini menggantikan model yang sedang terbuka. Model itu tetap disimpan: {restore} mengembalikannya.",
+  "replace.start": "Mulai",
+  "replace.example": "Buka contoh",
+  "preview.lost": "Orang lain mengubah model saat pratinjau ini ditampilkan, jadi pratinjau tetap ada di model. Urungkan membatalkan perubahan terbaru.",
 };

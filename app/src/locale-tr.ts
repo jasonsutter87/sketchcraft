@@ -3811,4 +3811,11 @@ export default {
   "pad.hint": "Fikri buraya çizin.",
   "pad.hintRoom": "Buraya çizin. Odadaki herkes görür.",
   "pad.tooBig": "Eskizler modelde tutulamayacak kadar büyük. Bazılarını temizleyin ya da modelle birlikte kaydetmeyi kapatın.",
+  "replace.newTitle": "Yeni bir model başlatılsın mı?",
+  "replace.startTitle": "{name} ile başlansın mı?",
+  "replace.exampleTitle": "{name} örneği açılsın mı?",
+  "replace.hint": "Açık olan modelin yerini alır. O model saklanır: {restore} onu geri getirir.",
+  "replace.start": "Başlat",
+  "replace.example": "Örneği aç",
+  "preview.lost": "Bu önizleme gösterilirken başka biri modeli değiştirdi, bu yüzden önizleme modelde kalıyor. Geri al en son değişiklikleri geri çeker.",
 };

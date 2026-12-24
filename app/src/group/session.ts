@@ -115,6 +115,8 @@ export const FORWARD_TIMEOUT_MS = 15000;
 export const MAX_PENDING_FORWARDS = 50;
 /** a guest may have this many commands waiting at the host */
 export const MAX_QUEUED_PER_GUEST = 30;
+/** The longest the host's preview window holds guests' steps back: less than the time a guest waits for an answer. */
+export const HOLD_MAX_MS = 10_000;
 /** the host sends a model to the same person at most this often */
 export const SNAP_COOLDOWN_MS = 3000;
 export const LOAD_SILENCE_MS = 20000;
@@ -185,6 +187,8 @@ export class GroupSession {
   // host
   private readonly batcher = new OpBatcher();
   private chain: Promise<unknown> = Promise.resolve();
+  /** previews the host's windows are showing (see `hold`) */
+  private holds = new Set<Promise<void>>();
   private snapWanted = new Set<Ulid>();
   private snapBusy = false;
   private lastSnap = new Map<Ulid, number>();
@@ -732,7 +736,8 @@ export class GroupSession {
       return;
     }
     this.queued.set(from, waiting + 1);
-    void this.serial(async () => {
+    // while the host's own window holds a preview (see `hold`), a guest's step waits its turn: it would land between the preview and its take-back
+    void this.whenFree().then(() => this.serial(async () => {
       let r: ReplyLike;
       try {
         r = await this.deps.runShared(cmd, `${who.name} (room)`);
@@ -744,6 +749,46 @@ export class GroupSession {
       // what went wrong stays on the host's machine: the guest is told only that it was not accepted
       this.batcher.answer({ to: from, rid, ok: !!r.ok, seq, ...(r.ok ? { data: smallReply(r) } : {}) });
       this.deps.changed();
+    }));
+  }
+
+  /** The host's window shows a preview (a step taken back before the next): guests' steps wait until it is let go of, so
+   *  the preview stays the newest step and its take-back removes it and nothing else. Not the host's own steps. Let go
+   *  after `HOLD_MAX_MS` at the latest, so a window left open cannot stop the room (after that the take-back is still checked by revision). Returns the release (safe to call twice). */
+  hold(): () => void {
+    if (!this.active || this.role !== "host") return () => {};
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    this.holds.add(gate);
+    let done = false;
+    const release = () => {
+      if (done) return;
+      done = true;
+      stop();
+      open();
+      this.holds.delete(gate);
+    };
+    const stop = this.deps.timers.after(release, HOLD_MAX_MS);
+    return release;
+  }
+
+  /** Wait for the host's preview windows to let go, but never longer than `HOLD_MAX_MS` from now: a window that keeps taking
+   *  fresh holds cannot keep a guest waiting past the time the guest itself waits. */
+  private whenFree(): Promise<void> {
+    if (this.holds.size === 0) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      let over = false;
+      const finish = () => {
+        if (over) return;
+        over = true;
+        stop();
+        resolve();
+      };
+      const stop = this.deps.timers.after(finish, HOLD_MAX_MS);
+      void (async () => {
+        while (!over && this.holds.size > 0) await Promise.all([...this.holds]);
+        finish();
+      })();
     });
   }
 

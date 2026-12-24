@@ -3811,4 +3811,11 @@ export default {
   "pad.hint": "ここにアイデアを描いてください。",
   "pad.hintRoom": "ここに描いてください。ルームの全員に見えます。",
   "pad.tooBig": "スケッチが大きすぎて、モデルに保存できません。いくつか消去するか、モデルと一緒に保存するのをオフにしてください。",
+  "replace.newTitle": "新しいモデルを始めますか？",
+  "replace.startTitle": "{name}を始めますか？",
+  "replace.exampleTitle": "{name}のサンプルを開きますか？",
+  "replace.hint": "開いているモデルと置き換わります。元のモデルは保存されています。{restore}で元に戻せます。",
+  "replace.start": "始める",
+  "replace.example": "サンプルを開く",
+  "preview.lost": "このプレビューの表示中に他の人がモデルを変更したため、プレビューはモデルに残ります。元に戻すで最新の変更を取り消せます。",
 };

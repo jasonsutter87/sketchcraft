@@ -3811,4 +3811,11 @@ export default {
   "pad.hint": "여기에 아이디어를 그려 보세요.",
   "pad.hintRoom": "여기에 그리세요. 방의 모든 사람이 볼 수 있습니다.",
   "pad.tooBig": "스케치가 너무 커서 모델에 보관할 수 없습니다. 일부를 지우거나 모델과 함께 저장을 끄세요.",
+  "replace.newTitle": "새 모델을 시작할까요?",
+  "replace.startTitle": "{name}을(를) 시작할까요?",
+  "replace.exampleTitle": "{name} 예제를 열까요?",
+  "replace.hint": "열려 있는 모델을 대체합니다. 기존 모델은 보관되며 {restore}에서 되돌릴 수 있습니다.",
+  "replace.start": "시작",
+  "replace.example": "예제 열기",
+  "preview.lost": "이 미리보기가 표시되는 동안 다른 사람이 모델을 변경하여 미리보기가 모델에 남아 있습니다. 실행 취소로 최근 변경을 되돌릴 수 있습니다.",
 };

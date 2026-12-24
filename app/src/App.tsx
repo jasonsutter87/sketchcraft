@@ -72,6 +72,8 @@ import { ShortcutSheet } from "./shortcuts";
 import { ShortcutEditor } from "./shortcutseditor";
 import { SpaceMouseDialog } from "./spacemousedialog";
 import { useSpaceMouseNav } from "./spacemousestore";
+import { previewOpen } from "./modelpreview";
+import { inOneStep, mayReplace } from "./startfresh";
 import { comboFromEvent, commandForCombo, isTypingTarget } from "./keymap";
 import { editTyped, isAndroidUA, isOpaqueKey, typedToken } from "./typedkeys";
 import { keymap, keyText, useKeymap } from "./keymapstore";
@@ -634,7 +636,14 @@ function ModelingApp() {
     },
     []
   );
-  const run = useCallback((cmd: Record<string, unknown>, how?: { quiet?: boolean }): Promise<Reply> => withBusy(() => runInner(cmd, how)), [withBusy, runInner]);
+  const run = useCallback(
+    (cmd: Record<string, unknown>, how?: { quiet?: boolean }): Promise<Reply> => {
+      // while a window shows a preview its step is the newest one: a person's Undo or Redo (key, menu, button) waits, or it would move that step and not their own. The window's own take-back is quiet and checked by revision.
+      if ((cmd.cmd === "undo" || cmd.cmd === "redo") && !how?.quiet && cmd.if_rev === undefined && previewOpen()) return Promise.resolve({ ok: false, error: "Close the window first" });
+      return withBusy(() => runInner(cmd, how));
+    },
+    [withBusy, runInner]
+  );
 
   // dev builds: the UI tests drive the engine this page runs, then show its answer (the browser engine has no bridge
   // for them to call; tools/demos/lib.mjs, SKETCHCRAFT_ENGINE=wasm)
@@ -1382,6 +1391,14 @@ function ModelingApp() {
     const onKey = async (e: KeyboardEvent) => {
       if (isTypingTarget(e.target)) return;
       const combo = comboFromEvent(e);
+      // a window shows a preview (Simplify, Bend/Taper/Twist): its step is the newest one, and Undo or Redo would move the wrong step
+      if (previewOpen()) {
+        const id = combo ? keymap.resolved().byCombo.get(combo) : undefined;
+        if (id === "edit.undo" || id === "edit.redo" || combo === "Mod+Y") {
+          e.preventDefault();
+          return;
+        }
+      }
       // SubD mode has its own keys (the viewport handles them); only Undo and Redo work from here
       if (api.current?.inCage()) {
         const id = combo ? keymap.resolved().byCombo.get(combo) : undefined;
@@ -2773,17 +2790,24 @@ function ModelingApp() {
             }}
             onClose={() => setShowWelcome(false)}
             onStart={async (s) => {
+              if (!(await mayReplace(scene, tr("replace.newTitle"), tr, askYesNo))) return;
               setShowWelcome(false);
-              await file.new();
-              await run({ cmd: "units", units: s.units });
+              // the new model, its units and its look are one undo step
+              await inOneStep(exec, async () => {
+                await file.new();
+                await run({ cmd: "units", units: s.units });
+              });
               setStyles((st) => ({ ...st, ...s.styles }));
               const w = startWords(s, tr);
               say(tr("app.newModelSay").replace("{name}", () => String(w.name.toLowerCase())).replace("{units}", () => String(w.units)));
             }}
-            onStarter={async (lines) => {
+            onStarter={async (name, lines) => {
+              if (!(await mayReplace(scene, tr("replace.startTitle").replace("{name}", () => name), tr, askYesNo))) return;
               setShowWelcome(false);
-              await file.new();
-              await runTemplate(lines);
+              await inOneStep(exec, async () => {
+                await file.new();
+                await runTemplate(lines);
+              });
             }}
             onExample={(name, data) => {
               setShowWelcome(false);

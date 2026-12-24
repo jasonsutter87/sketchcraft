@@ -154,7 +154,8 @@ export function Welcome({
   onCopy?: (c: BrowserCopy) => void;
   onForgetCopy?: () => void;
   onStart: (s: Start) => void;
-  onStarter: (lines: string[]) => void;
+  /** a template's name (what the question says) and its lines */
+  onStarter: (name: string, lines: string[]) => void;
   onExample: (name: string, data: ExampleData) => void;
   onOpen: () => void;
   onRecent: (path: string) => void;
@@ -175,7 +176,7 @@ export function Welcome({
   // everything there is to open, the finished models first; the big picture shows the one pointed at
   const starters = [
     ...EXAMPLES.map((x) => ({ name: x.name, about: x.about, thumb: x.thumb, picture: x.picture, open: () => onExample(x.name, x.data) })),
-    ...TEMPLATES.map((x) => ({ name: x.name, about: x.about, thumb: x.thumb, picture: x.picture, open: () => onStarter(x.lines) })),
+    ...TEMPLATES.map((x) => ({ name: x.name, about: x.about, thumb: x.thumb, picture: x.picture, open: () => onStarter(x.name, x.lines) })),
   ].map((x) => ({ ...x, words: STARTER_KEYS[x.name] ? t(STARTER_KEYS[x.name]) : x.name, note: STARTER_KEYS[x.name] ? t(`${STARTER_KEYS[x.name]}.about`) : x.about }));
   const [shown, setShown] = useState(0);
   const hero = starters[shown];
@@ -192,7 +193,7 @@ export function Welcome({
             <Logo />
             <span>SketchCraft</span>
           </div>
-          <button className="welcome-hero" onClick={hero.open} data-testid="welcome-hero">
+          <button className="welcome-hero" onClick={hero.open} data-testid="welcome-hero" data-starter={hero.name}>
             <b>{hero.words}</b>
             <span>{hero.note}</span>
           </button>

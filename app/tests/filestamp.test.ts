@@ -334,6 +334,24 @@ describe("a file that fails to open as a new model", () => {
     expect(doc.path).toBeNull();
   });
 
+  it("undoes only while the model is still at the revision the failed import left, so a step of somebody else is not taken back", async () => {
+    const doc = new DocFile(true, null);
+    doc.replace("/models/house.sketchcraft", "stamp-1");
+    const swap = doc.detach();
+    const sent: Record<string, unknown>[] = [];
+    let rev = 5;
+    const run = async (c: Record<string, unknown>) => (sent.push(c), c.if_rev !== undefined && c.if_rev !== rev ? { ok: false } : { ok: true });
+    rev = 6; // somebody else's step landed after the import failed
+    expect(await giveBackModel(run, swap, 5)).toBe(false);
+    expect(sent).toEqual([{ cmd: "undo", if_rev: 5 }]);
+    expect(doc.path).toBeNull();
+    // and when nothing landed, the model comes back
+    const swap2 = new DocFile(true, null);
+    swap2.replace("/models/house.sketchcraft", "stamp-1");
+    expect(await giveBackModel(run, swap2.detach(), 6)).toBe(true);
+    expect(swap2.path).toBe("/models/house.sketchcraft");
+  });
+
   it("does not claim the file when the engine had nothing to undo", async () => {
     const doc = new DocFile(true, null);
     doc.replace("/models/house.sketchcraft", "stamp-1");

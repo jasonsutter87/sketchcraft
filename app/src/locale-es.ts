@@ -3811,4 +3811,11 @@ export default {
   "pad.hint": "Dibuja una idea aquí.",
   "pad.hintRoom": "Dibuja aquí. Todos en la sala lo ven.",
   "pad.tooBig": "Los bocetos son demasiado grandes para guardarlos en el modelo. Borra algunos o desactiva guardarlos con el modelo.",
+  "replace.newTitle": "¿Empezar un modelo nuevo?",
+  "replace.startTitle": "¿Empezar con {name}?",
+  "replace.exampleTitle": "¿Abrir el ejemplo {name}?",
+  "replace.hint": "Sustituye el modelo que tiene abierto. Ese se conserva: {restore} lo recupera.",
+  "replace.start": "Empezar",
+  "replace.example": "Abrir ejemplo",
+  "preview.lost": "Otra persona cambió el modelo mientras se mostraba esta vista previa, así que la vista previa se queda en el modelo. Deshacer revierte los cambios más recientes.",
 };

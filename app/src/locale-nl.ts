@@ -3811,4 +3811,11 @@ export default {
   "pad.hint": "Teken hier een idee.",
   "pad.hintRoom": "Teken hier. Iedereen in de ruimte ziet het.",
   "pad.tooBig": "De schetsen zijn te groot om in het model te bewaren. Wis er een paar, of zet bewaren met het model uit.",
+  "replace.newTitle": "Een nieuw model beginnen?",
+  "replace.startTitle": "{name} beginnen?",
+  "replace.exampleTitle": "Het voorbeeld {name} openen?",
+  "replace.hint": "Het vervangt het model dat u open hebt. Dat blijft bewaard: {restore} haalt het terug.",
+  "replace.start": "Beginnen",
+  "replace.example": "Voorbeeld openen",
+  "preview.lost": "Iemand anders heeft het model gewijzigd terwijl dit voorbeeld zichtbaar was, dus het voorbeeld blijft in het model. Met Ongedaan maken draait u de nieuwste wijzigingen terug.",
 };

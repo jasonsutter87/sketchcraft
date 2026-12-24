@@ -3811,4 +3811,11 @@ export default {
   "pad.hint": "Dessinez une idée ici.",
   "pad.hintRoom": "Dessinez ici. Tout le monde dans la salle le voit.",
   "pad.tooBig": "Les croquis sont trop volumineux pour rester dans le modèle. Effacez-en ou désactivez leur enregistrement avec le modèle.",
+  "replace.newTitle": "Commencer un nouveau modèle ?",
+  "replace.startTitle": "Commencer avec {name} ?",
+  "replace.exampleTitle": "Ouvrir l'exemple {name} ?",
+  "replace.hint": "Il remplace le modèle ouvert. Celui-ci est conservé : {restore} le ramène.",
+  "replace.start": "Commencer",
+  "replace.example": "Ouvrir l'exemple",
+  "preview.lost": "Quelqu'un d'autre a modifié le modèle pendant cet aperçu, donc l'aperçu reste dans le modèle. Annuler reprend les changements les plus récents.",
 };
