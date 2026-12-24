@@ -11,7 +11,7 @@ import type { Cam } from "./Viewport";
 import { usePicture } from "./modelpreview";
 import { SheetClose, SheetHead, useEscapeToClose } from "./sheet";
 import { useLocale } from "./locale";
-import { blenderLook, lookOf, LOOKS, RENDER_DEFAULTS, type RenderSettings } from "./renderlooks";
+import { blenderLook, lookOf, LOOKS, RENDER_DEFAULTS, renderClock, type RenderSettings, type SceneRender } from "./renderlooks";
 
 /** Give the click a paint before starting work, even when the first pass takes seconds.
  * Background windows can stop getting animation frames, so don't depend on them. */
@@ -53,9 +53,9 @@ const clampSize = (n: number) => Math.max(16, Math.min(4096, Math.round(Number.i
 
 /** Photoreal render of the current view: quality, sun, then save. */
 /** More settings: remembered between renders on this computer. */
-function useRenderSettings() {
+function useRenderSettings(initial?: RenderSettings) {
   const [adv, setAdvRaw] = useState<RenderSettings>(() => {
-    return savedSettings("sketchcraft.render", RENDER_DEFAULTS, { size: RENDER_SIZES.map((s) => s.id), backdrop: ["sky", "color"] });
+    return initial ?? savedSettings("sketchcraft.render", RENDER_DEFAULTS, { size: RENDER_SIZES.map((s) => s.id), backdrop: ["sky", "color"] });
   });
   const setAdv = (patch: Partial<RenderSettings>) =>
     setAdvRaw((a) => {
@@ -69,18 +69,20 @@ function useRenderSettings() {
 }
 
 /** The sun for a render: placed for this view, set by hand, or the real sun at a date and time. */
-function useSun() {
-  const [sunMode, setSunMode] = useState<"view" | "manual" | "real">("view");
-  const [az, setAz] = useState(200);
-  const [alt, setAlt] = useState(35);
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [minutes, setMinutes] = useState(15 * 60);
-  const [real, setReal] = useState<{ azimuth: number; altitude: number; located: boolean; lon: number } | null>(null);
+function useSun(saved?: SceneRender) {
+  const [initial] = useState(saved);
+  const [sunMode, setSunMode] = useState<"view" | "manual" | "real">(initial?.sunMode ?? "view");
+  const [az, setAz] = useState(initial?.az ?? 200);
+  const [alt, setAlt] = useState(initial?.alt ?? 35);
+  const [date, setDate] = useState(() => initial?.date ?? new Date().toISOString().slice(0, 10));
+  const [minutes, setMinutes] = useState(initial?.minutes ?? 15 * 60);
+  const [real, setReal] = useState<{ azimuth: number; altitude: number; located: boolean; lon: number; utc_offset: number } | null>(null);
   // this Mac's clock offset on that date (daylight saving included); used when
   // the site is in roughly the same timezone, else the engine guesses from longitude
+  const savedOffset = initial?.date === date ? initial.utcOffset : undefined;
   const localOffset = -new Date(`${date}T12:00:00`).getTimezoneOffset() / 60;
-  const offsetFor = (lon: number | undefined) => (lon != null && Math.abs(lon / 15 - localOffset) < 1.6 ? { utc_offset: localOffset } : {});
-  const clock = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+  const offsetFor = (lon: number | undefined) => savedOffset != null ? { utc_offset: savedOffset } : (lon != null && Math.abs(lon / 15 - localOffset) < 1.6 ? { utc_offset: localOffset } : {});
+  const clock = renderClock(minutes);
   const clock12 = `${((Math.floor(minutes / 60) + 11) % 12) + 1}:${String(minutes % 60).padStart(2, "0")} ${minutes < 720 ? "am" : "pm"}`;
   useEffect(() => {
     if (sunMode !== "real") return;
@@ -88,15 +90,15 @@ function useSun() {
     (async () => {
       // first ask where the site is, then where the sun is on its clock
       const probe = await exec({ cmd: "sun", date, time: clock });
-      if (!probe.ok) return;
+      if (!live || !probe.ok) return;
       const r = await exec({ cmd: "sun", date, time: clock, ...offsetFor(probe.lon as number) });
-      if (live && r.ok) setReal(r as unknown as { azimuth: number; altitude: number; located: boolean; lon: number });
+      if (live && r.ok) setReal(r as unknown as { azimuth: number; altitude: number; located: boolean; lon: number; utc_offset: number });
     })();
     return () => {
       live = false;
     };
   }, [sunMode, date, clock]);
-  const sunDown = sunMode === "real" && real != null && real.altitude < 1;
+  const sunDown = sunMode === "real" && real != null && real.altitude <= 0;
   return { sunMode, setSunMode, az, setAz, alt, setAlt, date, setDate, minutes, setMinutes, real, clock, clock12, sunDown, offsetFor };
 }
 
@@ -125,7 +127,7 @@ function SunControls({ sun, busy, onLocation }: { sun: ReturnType<typeof useSun>
         {sunMode !== "real" && (
           <label className="field">
             <span>{t("render.sun.height").replace("{alt}", () => String(String(alt)))}</span>
-            <input type="range" min={5} max={85} value={alt} onChange={(e) => setAlt(Number(e.target.value))} />
+            <input type="range" min={1} max={85} value={alt} onChange={(e) => setAlt(Number(e.target.value))} />
           </label>
         )}
         {sunMode === "real" && (
@@ -136,9 +138,9 @@ function SunControls({ sun, busy, onLocation }: { sun: ReturnType<typeof useSun>
             </label>
             <label className="field">
               <span>{t("render.time").replace("{clock}", () => String(clock12))}</span>
-              <input type="range" min={5 * 60} max={21 * 60} step={15} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} />
+              <input type="range" min={0} max={23 * 60 + 45} step={15} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} />
             </label>
-            <span className={`muted small${sunDown ? " warn" : ""}`}>
+            <span className="muted small">
               {real == null
                 ? t("render.sun.finding")
                 : sunDown
@@ -231,7 +233,10 @@ function MoreSettings({ adv, setAdv, sun, busy, hdri, run, onToast }: { adv: Ren
     if (!l) return;
     const { alt, ...rest } = l.set;
     setAdv(rest);
-    if (altInUse) sun.setAlt(alt);
+    // Moonlight uses a cool directional light at a controllable angle, not a lunar ephemeris.
+    if (id === "moon") sun.setSunMode("manual");
+    if (id === "night" || id === "lamps") sun.setSunMode("view");
+    if (altInUse || id === "moon" || id === "night" || id === "lamps") sun.setAlt(alt);
   };
   return (
       <fieldset className="render-more" disabled={busy}>
@@ -274,12 +279,12 @@ function MoreSettings({ adv, setAdv, sun, busy, hdri, run, onToast }: { adv: Ren
           <input type="range" min={-3} max={3} step={0.1} value={adv.ev} onChange={(e) => setAdv({ ev: Number(e.target.value) })} />
         </label>
         <label className="field" title={t("render.sunlight.tip")}>
-          <span>{t("render.sunlight").replace("{v}", () => String(adv.sun.toFixed(1)))}</span>
-          <input type="range" min={0} max={8} step={0.1} value={adv.sun} onChange={(e) => setAdv({ sun: Number(e.target.value) })} />
+          <span>{t("render.sunlight").replace("{v}", () => String(adv.sun.toFixed(2)))}</span>
+          <input type="range" min={0} max={8} step={0.01} value={adv.sun} onChange={(e) => setAdv({ sun: Number(e.target.value) })} />
         </label>
         <label className="field" title={t("render.sky.tip")}>
-          <span>{t("render.sky").replace("{v}", () => String(adv.sky.toFixed(1)))}</span>
-          <input type="range" min={0} max={4} step={0.1} value={adv.sky} onChange={(e) => setAdv({ sky: Number(e.target.value) })} />
+          <span>{t("render.sky").replace("{v}", () => String(adv.sky.toFixed(2)))}</span>
+          <input type="range" min={0} max={4} step={0.01} value={adv.sky} onChange={(e) => setAdv({ sky: Number(e.target.value) })} />
         </label>
         <label className="field" title={t("render.warmth.tip")}>
           <span>{t("render.warmth").replace("{w}", () => String(t(adv.warmth < -0.15 ? "render.warmth.cool" : adv.warmth > 0.15 ? "render.warmth.warm" : "render.warmth.daylight")))}</span>
@@ -326,20 +331,23 @@ function MoreSettings({ adv, setAdv, sun, busy, hdri, run, onToast }: { adv: Ren
   );
 }
 
-export function RenderDialog({ camera, look, aspect, name, anim, hdri, run, onClose, onToast, onLocation, startBlender, onRenderCraft }: { camera: () => Cam; /** the view as it is now: shown until there is a render */ look: (aspect: number) => string | null; /** the model's HDRI (a model setting: Render and Render with Blender both use it) */ hdri: Scene["hdri"]; run: Run; aspect: number; name: string; /** the model's keys: with any, the window can render the animation as a video */ anim?: AnimData | null; onClose: () => void; onToast: (t: string, bad?: boolean) => void; /** open Add location (shown when the real sun has no place set) */ onLocation?: () => void; /** File › Render with Blender…: start Blender as the window opens */ startBlender?: boolean; /** show the model in RenderCraft (computers only) */ onRenderCraft?: () => void }) {
+export function RenderDialog({ initial, remember, saveScene, camera, look, aspect, name, anim, hdri, run, onClose, onToast, onLocation, startBlender, onRenderCraft }: { initial?: SceneRender; remember: (settings: SceneRender) => void; saveScene: () => void; camera: () => Cam; /** the view as it is now: shown until there is a render */ look: (aspect: number) => string | null; /** the model's HDRI (a model setting: Render and Render with Blender both use it) */ hdri: Scene["hdri"]; run: Run; aspect: number; name: string; /** the model's keys: with any, the window can render the animation as a video */ anim?: AnimData | null; onClose: () => void; onToast: (t: string, bad?: boolean) => void; /** open Add location (shown when the real sun has no place set) */ onLocation?: () => void; /** File › Render with Blender…: start Blender as the window opens */ startBlender?: boolean; /** show the model in RenderCraft (computers only) */ onRenderCraft?: () => void }) {
   const { t } = useLocale();
   const view = usePicture(() => look(aspect));
-  const [previewLong, setPreviewLong] = useState(960);
+  const [previewLong, setPreviewLong] = useState(initial?.previewLong ?? 960);
   const QUALITY = [
     { id: "preview", label: t("render.q.preview"), samples: 16, long: 960, about: t("render.q.preview.about") },
     { id: "good", label: t("render.q.good"), samples: 64, long: 1600, about: t("render.q.good.about") },
     { id: "final", label: t("render.q.final"), samples: 256, long: 2400, about: t("render.q.final.about") },
   ];
-  const [q, setQ] = useState("preview");
-  const { adv, setAdv } = useRenderSettings();
+  const [q, setQ] = useState(initial?.quality ?? "preview");
+  const { adv, setAdv } = useRenderSettings(initial?.settings);
   const [more, setMore] = useState(false);
-  const sun = useSun();
-  const { sunMode, offsetFor, real, date, clock, az, alt, sunDown } = sun;
+  const sun = useSun(initial);
+  const { sunMode, offsetFor, real, date, clock, az, alt, minutes } = sun;
+  useEffect(() => {
+    remember({ settings: adv, quality: q, previewLong, sunMode, az, alt, date, minutes, utcOffset: real?.utc_offset });
+  }, [adv, q, previewLong, sunMode, az, alt, date, minutes, real, remember]);
   const [since, setSince] = useState<number | null>(null);
   const busy = since !== null;
   const [starting, setStarting] = useState(false);
@@ -717,6 +725,11 @@ export function RenderDialog({ camera, look, aspect, name, anim, hdri, run, onCl
             <button className="btn small ghost render-more-toggle" onClick={() => setMore((m) => !m)} aria-expanded={more}>
               {more ? "▾" : "▸"} {t("render.more")}
             </button>
+            {more && !animating && (
+              <button className="btn small ghost render-save-scene" disabled={busy} onClick={saveScene} data-testid="render-save-scene">
+                {t("render.saveScene")}
+              </button>
+            )}
             {more && <MoreSettings adv={adv} setAdv={setAdv} sun={sun} busy={busy} hdri={hdri} run={run} onToast={onToast} />}
             {blender && (blenderErr || blender.path || blender.missing) && (
               <div className={`render-blender${blenderErr ? " bad" : ""}`}>
@@ -765,7 +778,7 @@ export function RenderDialog({ camera, look, aspect, name, anim, hdri, run, onCl
                 {animating ? (
                   <>
                     {blenderHere && (
-                      <button className="btn ghost" data-testid="render-video-blender" onClick={() => void goVideo("blender")} disabled={sunDown || blender == null} title={blender?.found ? t("render.video.blender.tip") : blenderProblem(blender ?? { found: false }, t("render.blender.missing"))}>
+                      <button className="btn ghost" data-testid="render-video-blender" onClick={() => void goVideo("blender")} disabled={blender == null} title={blender?.found ? t("render.video.blender.tip") : blenderProblem(blender ?? { found: false }, t("render.blender.missing"))}>
                         {t("render.blender")}
                       </button>
                     )}
@@ -774,7 +787,7 @@ export function RenderDialog({ camera, look, aspect, name, anim, hdri, run, onCl
                         {t("render.video.frames")}
                       </button>
                     )}
-                    <button className="btn primary" data-testid="render-video" onClick={() => void goVideo("photoreal")} disabled={sunDown} title={t("render.video.tip")}>
+                    <button className="btn primary" data-testid="render-video" onClick={() => void goVideo("photoreal")} title={t("render.video.tip")}>
                       {t("render.video")}
                     </button>
                   </>
@@ -786,19 +799,19 @@ export function RenderDialog({ camera, look, aspect, name, anim, hdri, run, onCl
                   </button>
                 )}
                 {blenderHere && (
-                  <button className="btn ghost" onClick={() => void goBlender()} disabled={sunDown || blender == null} title={blender?.found ? t("render.blender.tip").replace("{version}", () => String(blender.version ?? "Blender")) : blenderProblem(blender ?? { found: false }, t("render.blender.missing"))}>
+                  <button className="btn ghost" onClick={() => void goBlender()} disabled={blender == null} title={blender?.found ? t("render.blender.tip").replace("{version}", () => String(blender.version ?? "Blender")) : blenderProblem(blender ?? { found: false }, t("render.blender.missing"))}>
                     {t("render.blender")}
                   </button>
                 )}
                   </>
                 )}
                 {!animating && img && progress && matches && !viaBlender && (
-                  <button className="btn ghost" onClick={() => go(true)} disabled={sunDown} title={t("render.sharpen.tip")}>
+                  <button className="btn ghost" onClick={() => go(true)} title={t("render.sharpen.tip")}>
                     {t("render.sharpen")}
                   </button>
                 )}
                 {!animating && (
-                <button className="btn primary" onClick={() => go(false)} disabled={sunDown}>
+                <button className="btn primary" onClick={() => go(false)}>
                   {img ? t("render.again") : t("render.go")}
                 </button>
                 )}

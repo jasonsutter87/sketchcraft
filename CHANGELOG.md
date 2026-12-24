@@ -6,6 +6,10 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Night renders and lighting per scene.** Render after sunset with Real sun, or choose Night, Moonlight or Artificial
+  lighting in More settings. Save a scene there to recall its camera, lighting, size and quality with the model.
+
 ## [0.3.26] - 2026-12-23
 
 The picture first version: windows show your model while you change it, there is a new welcome screen, and nine new plugins

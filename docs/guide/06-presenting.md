@@ -136,6 +136,20 @@ After each pass the progress bar shows how many samples have finished. **CPU** o
 device traced the latest pass. Hover over that label to see the total time the engine reported for this run.
 If you click **Stop**, the current pass may need to finish before the picture stops changing.
 
+### Night lighting and saved scenes
+
+**Real sun** covers the whole day. After sunset there is no direct sunlight. The plain sky dims through twilight,
+while an HDRI keeps its own brightness. To light a room, give a material the **Glow** finish.
+
+In **More settings › Look**, **Night** leaves faint sky light, **Moonlight** places a cool directional light
+you can turn by hand, and **Artificial lighting** leaves only the model's lights. Moonlight is an artistic preset.
+An embedded HDRI supplies the direction of the light instead, so use **Rotation** to turn it.
+
+Choose **Save as scene…**, name the scene, then save the model. Select that scene before opening **Render** to
+restore the camera, quality, size, sun, exposure, sky and other picture settings. Use a custom size to keep the
+same framing on a different screen. Scenes can remember different rotations and strengths of the same HDRI.
+The model shares the image and materials across scenes. RenderCraft has its own controls.
+
 ### PBR sets: roughness, metalness and normal maps
 
 A material with a picture can also carry the other pictures of a free PBR set (for example a CC0 set from
