@@ -58,7 +58,7 @@ fn a_device_or_a_pipe_or_a_folder_is_refused_not_read() {
     for (name, p, r) in out {
         assert_eq!(r["ok"], false, "{name} {p}: {r}");
         let msg = r["error"].to_string();
-        assert!(msg.contains("not a file SketchCraft can read") || msg.contains("not an ordinary file"), "{name} {p}: {msg}");
+        assert!(msg.contains("a folder, not a file") || msg.contains("not an ordinary file"), "{name} {p}: {msg}");
     }
     let _ = std::fs::remove_dir_all(&d);
 }
@@ -81,6 +81,27 @@ fn a_link_to_an_ordinary_file_still_opens_and_a_file_past_the_limit_is_refused()
     assert_eq!(sketchcraft::safety::read_regular(&big, 5 << 20).unwrap().len(), 5 << 20);
     // drawings, scans and FBX files have no limit of ours: they are read whole
     assert_eq!(sketchcraft::safety::read_regular_whole(&big).unwrap().len(), 5 << 20);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// An OBJ's material file bigger than usual keeps its colours, and one named a million times is read once.
+#[test]
+fn a_big_material_file_keeps_its_colours_and_is_read_once() {
+    let d = scratch("mtl");
+    let mut mtl = "# a long list of other materials\n".repeat(200_000);
+    assert!(mtl.len() > 5 << 20);
+    mtl.push_str("newmtl red\nKd 1 0 0\n");
+    std::fs::write(d.join("m.mtl"), mtl).unwrap();
+    let mut obj = "mtllib m.mtl\n".repeat(20_000);
+    obj.push_str("v 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl red\nf 1 2 3\n");
+    std::fs::write(d.join("m.obj"), obj).unwrap();
+    let started = std::time::Instant::now();
+    let mut e = sketchcraft::Engine::new();
+    let r = e.exec_json(&serde_json::json!({"cmd": "import_obj", "path": d.join("m.obj").to_str().unwrap()}).to_string());
+    assert_eq!(r["ok"], true, "{r}");
+    let saved = serde_json::to_string(&e.model).unwrap();
+    assert!(saved.contains("red"), "the material came with it");
+    assert!(started.elapsed().as_secs() < 30, "read again for every line that names it");
     let _ = std::fs::remove_dir_all(&d);
 }
 
