@@ -11,6 +11,7 @@ What changed in each SketchCraft release, newest first. The format follows
   backlash, a bore with an ISO keyway, a hub, and undercut handled or warned about. **Gear pair…** makes two that mesh, at the
   right centre distance and turned to fit. Refs #865.
 - **Bolts, nuts and washers plugin (download).** Metric M3 to M24 and inch 1/4 to 3/4 (UNC) hex, socket cap, countersunk and button head screws with a real helical thread, a light ring thread or a smooth shank, hex and jam nuts, flat washers, a bolt set put together round the thickness it clamps, a 3D-print clearance that opens the thread so printed parts turn, and the clearance, tapped, counterbore and nut trap hole sizes for each size. Refs #865.
+- **Finger-joint boxes plugin (download).** Boxes of flat sheet for a laser cutter or CNC router, joined by fingers that fit exactly (the corners are always filled and nothing overlaps). Inside or outside size, sheet thickness, finger width and kerf, a closed, open or sliding lid, and dividers across and along. Makes the box put together (a group per part), the parts laid flat for the Cut plan and DXF export, or both. Refs #865.
 - **Drop a SketchUp file on the window.** A `.skp` dragged in from your files is imported into the model you have open.
   On a Mac, SketchCraft is also listed under **Open With** for `.skp` files; SketchUp stays the default if you have it.
   Thanks to Fenrir.

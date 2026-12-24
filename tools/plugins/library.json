@@ -29,6 +29,7 @@
     "turntable": { "tags": ["Utilities", "Concept art"], "summary": "Spin the model on a loop, ready for Render video." },
     "flythrough": { "tags": ["Architecture", "Utilities"], "summary": "The camera glides through your saved views, or along a path you drew." },
     "fasteners": { "tags": ["Mechanical", "Woodworking"], "summary": "Metric and inch bolts, screws, nuts and washers with real threads, a bolt set, and hole sizes." },
+    "fingerbox": { "tags": ["Woodworking", "Mechanical"], "summary": "Laser and CNC boxes with exact finger joints, lids and dividers, put together or laid flat." },
     "gears": { "tags": ["Mechanical"], "summary": "True involute spur, helical, ring, rack and bevel gears, and pairs that mesh." },
     "walkers": { "tags": ["Architecture", "Game dev"], "summary": "People, or anything, walking a path, easing round corners, for animations." }
   }

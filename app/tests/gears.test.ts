@@ -1,11 +1,13 @@
 // The Gears download (#865) against the real engine: its plugin code runs here with the plugin API stood in (ctx.run goes
 // to `sketchcraft serve`), so the solids are the real thing. A meshing pair is checked by turning it through a tooth and
 // asking that no two triangles of the two gears overlap. Needs a built engine (see pluginharness.ts; skipped without).
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { bin, defaults, loadPlugin, startEngine, type Engine } from "./pluginharness";
 
 type Tri = number[][];
 const a = (o: object) => (f: any) => ({ ...defaults(f), ...o }); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+vi.setConfig({ testTimeout: 120000 }); // the pair checks turn two gears through many steps
 
 describe.skipIf(!bin)("Gears", () => {
   let engine: Engine;
