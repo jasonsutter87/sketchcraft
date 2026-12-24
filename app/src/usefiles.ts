@@ -11,7 +11,7 @@ import type { RefObject } from "react";
 import type { Reply, Scene } from "./engine";
 import { exec, inTauri, onMobileApp, type Vec3 } from "./engine";
 import { choose, confirm } from "./ask";
-import { type DocFile, fileName, replyStamp, samePath, saveOutcome } from "./filestamp";
+import { type DocFile, fileName, giveBackModel, replyStamp, samePath, saveOutcome } from "./filestamp";
 import { skpWarning } from "./skpexport";
 import { useLocale } from "./locale";
 import { padSaved, writePadToModel } from "./scratchpad/store";
@@ -129,7 +129,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
    *  does next. Returns `failed`, what to do if the import then fails (a LayOut document replaces the model by itself,
    *  all or nothing: the file is given back), and `latest` (see `DocFile.detach`); or null when the new model couldn't
    *  be made (nothing changed) or another open has started since. */
-  const replaceWithNew = async (fresh: boolean): Promise<{ failed: () => void; latest: () => boolean } | null> => {
+  const replaceWithNew = async (fresh: boolean): Promise<{ failed: () => Promise<unknown> | void; latest: () => boolean } | null> => {
     const swap = doc.detach();
     if (!fresh) return { failed: swap.undo, latest: swap.latest };
     if (!(await run({ cmd: "new" })).ok) {
@@ -138,7 +138,8 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
     }
     if (!swap.latest()) return null;
     setCurrentFile(null);
-    return { failed: () => {}, latest: swap.latest };
+    // the import failed: the model that was open comes back with its file name (a file that can't be read must not leave a blank window)
+    return { failed: () => giveBackModel(run, swap), latest: swap.latest };
   };
 
   const runTemplate = async (lines: string[]) => {
@@ -331,7 +332,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
         const swap = await replaceWithNew(!/\.layout$/i.test(f.name));
         if (!swap) return;
         const ok = await importFile(f, true);
-        if (!ok) return swap.failed();
+        if (!ok) return void (await swap.failed());
         if (!swap.latest()) return;
         setCurrentFile(null);
         setSel(EMPTY);
@@ -363,7 +364,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
         const swap = await replaceWithNew(!/\.layout$/i.test(f.name));
         if (!swap) return;
         const ok = await importFile(f, true);
-        if (!ok) return swap.failed();
+        if (!ok) return void (await swap.failed());
         if (!swap.latest()) return;
         setCurrentFile(null);
         setSel(EMPTY);
@@ -394,7 +395,7 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
         setSel(EMPTY);
         pickDimension(null); // a picked dimension belonged to the document before
       }
-      if (!(await importPath(path, true))) swap.failed();
+      if (!(await importPath(path, true))) await swap.failed();
       else if (swap.latest()) {
         setCurrentFile(null);
         setSel(EMPTY);
@@ -578,13 +579,15 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
       if (!swap) return false;
       setSel(EMPTY);
       pickDimension(null); // a picked dimension belonged to the document before
-      return importPath(path, true);
+      const ok = await importPath(path, true);
+      if (!ok) await swap.failed();
+      return ok;
     }
     if (layout) {
       const swap = (await replaceWithNew(false))!;
       const ok = await importPath(path, true);
       if (!ok) {
-        swap.failed();
+        await swap.failed();
         return false;
       }
       if (!swap.latest()) return true;

@@ -143,3 +143,18 @@ fn the_reported_file_shows_the_whole_cutout_once() {
     let s = span(&m, "mat1");
     assert!(near(&s, &[0.0, 0.0, 1.0, 1.0]), "{s:?}");
 }
+
+#[test]
+fn one_extreme_size_and_mapping_leaves_out_that_picture_not_the_whole_file() {
+    use base64::Engine as _;
+    // a tile a few microns wide, with a mapping squeezed far smaller: the picture's place on the face runs out of range
+    let data = file(Some([1e-5, 0.0, 0.0, 0.0, 1e-5, 0.0, 0.0, 0.0, 1.0]), "xScale=\"0.00011\" yScale=\"0.00011\"");
+    let mut e = sketchcraft::Engine::new();
+    let r = e.exec_json(&serde_json::json!({"cmd": "import_skp", "data": base64::engine::general_purpose::STANDARD.encode(&data), "name": "odd"}).to_string());
+    assert_eq!(r["ok"], true, "the file is refused: {r}");
+    assert!(e.model.check_sane().is_ok());
+    assert!(!e.model.faces.is_empty(), "the face came across");
+    assert!(e.model.faces.values().all(|f| f.material.as_deref() == Some("skp:Tile")), "it keeps its material");
+    assert!(e.model.faces.values().all(|f| f.uv.is_none()), "without the picture's place");
+    assert!(r["skipped_pictures"].to_string().contains("1 face"), "the import says so: {r}");
+}

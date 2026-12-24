@@ -191,11 +191,11 @@ pub fn read(path: &Path) -> Result<Scan> {
     if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("obj")) {
         bail!("a scan comes in as an .obj file (scanning apps can export one)");
     }
-    let len = std::fs::metadata(path).with_context(|| format!("can't read {}", path.display()))?.len();
+    let len = crate::safety::regular_len(path).with_context(|| format!("can't read {}", path.display()))?;
     if len > MAX_FILE {
         bail!("{} is {} MB; SketchCraft reads scans up to {} MB", path.display(), len >> 20, MAX_FILE >> 20);
     }
-    let text = String::from_utf8(std::fs::read(path)?).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
+    let text = String::from_utf8(crate::safety::read_regular(path, MAX_FILE)?).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
     let dir = path.parent().unwrap_or(Path::new("."));
     // a bare file name beside the .obj, never a path out of its folder
     let beside = |name: &str| -> Option<PathBuf> {
@@ -231,7 +231,7 @@ pub fn read(path: &Path) -> Result<Scan> {
             }
             Some("mtllib") => {
                 let file = it.collect::<Vec<_>>().join(" ");
-                if let Some(t) = beside(&file).and_then(|p| std::fs::read_to_string(p).ok()) {
+                if let Some(t) = beside(&file).and_then(|p| crate::safety::read_regular_string(&p, 4 << 20).ok()) {
                     let mut material = String::new();
                     for l in t.lines() {
                         let mut w = l.split_whitespace();
@@ -302,7 +302,7 @@ fn few_enough(n: usize) -> Result<()> {
 }
 
 fn picture(p: &Path) -> Option<image::RgbImage> {
-    let mut r = image::ImageReader::open(p).ok()?.with_guessed_format().ok()?;
+    let mut r = image::ImageReader::new(std::io::BufReader::new(crate::safety::open_regular(p).ok()?)).with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(16384);
     limits.max_image_height = Some(16384);
