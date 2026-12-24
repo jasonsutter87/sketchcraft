@@ -189,3 +189,15 @@ fn a_cut_outline_that_touches_or_crosses_itself_is_filled_inside_only() {
     assert_eq!(sketchcraft::geom::fill(&[p(0.0, 0.0), p(1.0, 0.0), p(2.0, 0.0), p(1.0, 0.0)], &[], DVec3::Y).len(), 0);
     sketchcraft::geom::fill(&[p(0.0, 0.0), p(f64::NAN, 0.0), p(2.0, 1.0), p(1.0, 0.0)], &[], DVec3::Y);
 }
+
+#[test]
+fn a_face_lying_in_the_cut_does_not_show_through_its_fill() {
+    // a red board whose face lies in the plane, across the cut of a red box
+    let mut e = red_box();
+    ok(&mut e, json!({"cmd": "begin_group", "name": "Board"}));
+    let f = ok(&mut e, json!({"cmd": "polygon", "points": [[-1, 0, 0.2], [1, 0, 0.2], [1, 0, 1.8], [-1, 0, 1.8]]}))["face"].clone();
+    ok(&mut e, json!({"cmd": "paint", "ids": [f], "color": [0.9, 0.05, 0.05]}));
+    ok(&mut e, json!({"cmd": "end_group"}));
+    let p = middle(&mut e, json!({"clip": [0, 0, 0, 0, 1, 0]}));
+    assert!(!red(p), "{p:?}");
+}
