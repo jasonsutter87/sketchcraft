@@ -231,6 +231,22 @@ describe.skipIf(!bin)("Panels and lattices in the engine", () => {
     expect((await engine.run({ cmd: "info" })).groups).toHaveLength(1);
   });
 
+  it("fills a many-cornered concave face in a bounded time, whatever the settings", async () => {
+    const star = (n: number) => ({ outer: Array.from({ length: n }, (_, i) => { const r = i % 2 ? 1 : 6, a = (2 * Math.PI * i) / n; return [r * Math.cos(a), r * Math.sin(a), 0]; }), holes: [] as number[][][] });
+    for (const n of [200, 400]) {
+      const id = await makeFace(star(n));
+      // the biggest settings the form allows took 84 seconds on 200 corners before the clipping was made linear; the limit is generous for a slow CI machine
+      const t0 = Date.now();
+      const plan = await planOf(id, { size: 5, bar: 0.2, border: 1, depth: 1, length: 5 });
+      expect(Date.now() - t0, `${n} corners`).toBeLessThan(25000);
+      expect(plan.error ?? "", `${n} corners`).toMatch(/^(No openings fit|That face has too many corners|$)/);
+      const t1 = Date.now();
+      const normal = await planOf(id, {});
+      expect(Date.now() - t1, `${n} corners`).toBeLessThan(25000);
+      expect(normal.error ?? "", `${n} corners`).toMatch(/^(That would be about [\d,]+ openings; the most is 2,500|That face has too many corners|$)/);
+    }
+  }, 120000);
+
   it("is the same for the same seed and the openings follow the turn and the size", async () => {
     const id = await makeFace();
     const a = await planOf(id, { pattern: "Voronoi", size: 0.07, seed: 3 });

@@ -41,9 +41,38 @@ const PALETTES = {
 };
 
 const MAX_TILES = 8000;
+const MAX_WORK = 300000; // cutting work (about 30 microseconds each): a many-cornered face with small tiles is refused before it takes minutes
+const MAX_FACES_BUILT = 80000; // the faces of all the tile solids, which the engine takes about a second per 7,000 to make
 const MAX_CORNERS = 400;
 const MAX_FACES = 20;
 const EPS = 1e-9;
+
+/**
+ * Ask a form and check the answers against the form's own fields, so a wrong kind of answer never reaches the plugin's code:
+ * a choice must be one of its options (otherwise it says so and stops, as if cancelled); a number given as anything but a number or text, a text
+ * or a tick box of the wrong kind falls back to its starting value; a missing answer takes the starting value too.
+ */
+async function askForm(ctx, form) {
+  const got = await ctx.ask(form);
+  if (!got || typeof got !== "object") return null;
+  const out = { ...got };
+  for (const f of form.fields || []) {
+    const v = got[f.id];
+    const start = f.value;
+    if (v === undefined) out[f.id] = start;
+    else if (f.type === "choice") {
+      if (typeof v !== "string" || !f.options.includes(v)) {
+        ctx.toast(`"${f.label || f.id}" must be one of the choices in the list.`);
+        return null;
+      }
+    } else if (f.type === "text") out[f.id] = typeof v === "string" ? v.slice(0, 200) : typeof start === "string" ? start : "";
+    else if (f.type === "check") out[f.id] = typeof v === "boolean" ? v : !!start;
+    else if (f.type === "length" || f.type === "number") {
+      if (typeof v !== "number" && typeof v !== "string") out[f.id] = start;
+    }
+  }
+  return out;
+}
 
 sketchcraft.command("tile-pattern", async (ctx) => {
   const sel = ctx.selection || {};
@@ -79,7 +108,7 @@ sketchcraft.command("tile-pattern", async (ctx) => {
   };
   let plan = null;
   for (;;) {
-    const a = await ctx.ask({
+    const a = await askForm(ctx, {
       title: "Tile and paving patterns",
       text: `${faces.length === 1 ? "One face" : faces.length + " faces"} to tile, ${fmtArea(faces.reduce((n, f) => n + f.area, 0), ctx.units)}. You'll see how many tiles it takes before anything is built.`,
       ok: "Next",
@@ -111,7 +140,7 @@ sketchcraft.command("tile-pattern", async (ctx) => {
     o = { ...o, ...a, colours: Math.round(a.colours), seed: Math.round(a.seed), c1: (a.c1 || "").trim(), c2: (a.c2 || "").trim(), c3: (a.c3 || "").trim(), jointColour: (a.jointColour || "").trim() };
     const problem = checkOptions(o);
     if (problem) {
-      const b = await ctx.ask({ title: "Tile and paving patterns", text: problem, ok: "Back", fields: [] });
+      const b = await askForm(ctx, { title: "Tile and paving patterns", text: problem, ok: "Back", fields: [] });
       if (!b) return;
       continue;
     }
@@ -124,7 +153,7 @@ sketchcraft.command("tile-pattern", async (ctx) => {
       lines.push(`Buy about ${Math.ceil((s.whole + s.cut) * 1.1)} with 10% spare. Waste from cutting: ${s.waste}%.`);
       if (plan.note) lines.push(plan.note);
     }
-    const b = await ctx.ask({
+    const b = await askForm(ctx, {
       title: "Tile and paving patterns",
       text: lines.join("\n"),
       ok: plan.error ? "Back" : "Build",
@@ -645,12 +674,24 @@ function joinPieces(pieces) {
     }
   }
   // split an edge where another piece has a corner on it, so shared stretches match exactly
+  // (the corners are sorted along x, so an edge only looks at the ones in its own x range: the work grows with the pieces, not their square)
+  const byX = [...vertices.values()].sort((p, q) => p[0] - q[0]);
   const split = [];
   for (const [a, b] of edges) {
     const dx = b[0] - a[0], dy = b[1] - a[1];
     const l2 = dx * dx + dy * dy;
     const on = [];
-    for (const v of vertices.values()) {
+    const xLo = Math.min(a[0], b[0]) - 2e-8, xHi = Math.max(a[0], b[0]) + 2e-8;
+    const yLo = Math.min(a[1], b[1]) - 2e-8, yHi = Math.max(a[1], b[1]) + 2e-8;
+    let from0 = 0, to0 = byX.length;
+    while (from0 < to0) {
+      const mid = (from0 + to0) >> 1;
+      if (byX[mid][0] < xLo) from0 = mid + 1;
+      else to0 = mid;
+    }
+    for (let vi = from0; vi < byX.length && byX[vi][0] <= xHi; vi++) {
+      const v = byX[vi];
+      if (v[1] < yLo || v[1] > yHi) continue;
       if (key(v) === key(a) || key(v) === key(b)) continue;
       const t = ((v[0] - a[0]) * dx + (v[1] - a[1]) * dy) / l2;
       if (t <= 1e-9 || t >= 1 - 1e-9) continue;
@@ -717,20 +758,17 @@ const inPoly = (p, ring) => inRegion(p, [ring]);
 
 /** Drop repeated points and corners that are not corners. */
 function simplify(ring) {
-  let r = ring.slice();
-  let changed = true;
-  while (changed && r.length > 3) {
-    changed = false;
-    for (let i = 0; i < r.length; i++) {
-      const a = r[(i + r.length - 1) % r.length], b = r[i], c = r[(i + 1) % r.length];
-      const cr = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
-      const l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
-      if (Math.abs(cr) / l < 1e-9 || (Math.abs(b[0] - a[0]) < 1e-10 && Math.abs(b[1] - a[1]) < 1e-10)) {
-        r.splice(i, 1);
-        changed = true;
-        break;
-      }
-    }
+  const r = ring.slice();
+  // one pass along the ring: after a corner goes, look again from the one before it (its neighbour changed), not from the start
+  let i = 0;
+  while (r.length > 3 && i < r.length) {
+    const a = r[(i + r.length - 1) % r.length], b = r[i], c = r[(i + 1) % r.length];
+    const cr = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+    const l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
+    if (Math.abs(cr) / l < 1e-9 || (Math.abs(b[0] - a[0]) < 1e-10 && Math.abs(b[1] - a[1]) < 1e-10)) {
+      r.splice(i, 1);
+      i = i === r.length ? 0 : Math.max(0, i - 1); // the last corner went: the first one has a new neighbour
+    } else i++;
   }
   return r;
 }
@@ -751,6 +789,7 @@ function cutTile(tile, region, depth = 0) {
   for (let k = lo; k < slices.length && slices[k].box[0] <= box[2] + 1e-9; k++) {
     const s = slices[k];
     if (s.box[3] < box[1] - 1e-9 || s.box[1] > box[3] + 1e-9) continue;
+    region.work = (region.work || 0) + 1 + (tile.length + s.poly.length) / 8; // a count of the clipping done, for the work budget
     const c = clipConvex(tile, s.poly);
     if (c.length >= 3 && area2(c) > 1e-12) pieces.push(c);
   }
@@ -844,6 +883,7 @@ function planFace(f, o) {
       tileArea += a0;
       continue;
     }
+    if ((region.work || 0) > MAX_WORK) return { error: "That face has too many corners for tiles this size: cutting them to its outline would take too long. Use bigger tiles, or tile a simpler face." };
     const cutPieces = cutTile(full, region).filter((q) => area2(q.ring) - q.holes.reduce((n, h) => n - area2(h), 0) > Math.max(1e-7, 0.002 * a0));
     if (!cutPieces.length) continue;
     const a1 = cutPieces.reduce((n, q) => n + area2(q.ring), 0);
@@ -864,6 +904,8 @@ function planFace(f, o) {
   }
   void tileArea;
   if (!out.length) return { error: "No tiles fit on that face with these settings. Try smaller tiles or a smaller joint." };
+  const faces = out.reduce((n, t) => n + t.ring.length + t.holes.reduce((m, h) => m + h.length, 0) + 2, 0);
+  if (faces > MAX_FACES_BUILT) return { error: `These tiles would have about ${faces.toLocaleString("en-US")} faces in all; the most is ${MAX_FACES_BUILT.toLocaleString("en-US")}. Use bigger tiles, or tile a simpler face.` };
   if (whole + cut > MAX_TILES) return { error: `That is ${(whole + cut).toLocaleString("en-US")} tiles; the most is ${MAX_TILES.toLocaleString("en-US")}. Use bigger tiles, or tile a smaller face.` };
   return { tiles: out, frame: fr, whole, cut, pieces, usedArea, allArea, lost, perColour, note };
 }

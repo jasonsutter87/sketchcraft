@@ -186,4 +186,16 @@ describe.skipIf(!bin)("Fences and gates", () => {
     expect(info.groups).toHaveLength(0);
     expect(info.instances).toHaveLength(0);
   });
+  it("follows a path of two thousand connected edges, and says so plainly when there are more", async () => {
+    await engine.run({ cmd: "new" });
+    const wave = (n: number) => Array.from({ length: n + 1 }, (_, i) => [i * 0.05, 0.3 * Math.sin(i / 7), 0]);
+    const long = await path(wave(2000));
+    const t0 = Date.now();
+    const p = await build({ style: "Picket" }, { edges: long });
+    expect(Date.now() - t0).toBeLessThan(60000); // (two seconds on a quiet machine)
+    expect(p.toasts.at(-1)).toMatch(/^Built /);
+    const more = await path(wave(2100).map((q) => [q[0], q[1] + 5, 0]));
+    const r = await build({ style: "Picket" }, { edges: more });
+    expect(r.toasts.at(-1)).toMatch(/^That path has too many edges \(the most is 2,000\)/);
+  }, 120000);
 });
