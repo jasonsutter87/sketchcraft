@@ -14,6 +14,9 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Tile and paving patterns plugin (a download).** Select a face of any outline, holes too, and lay a grid, brick bond, herringbone, basket weave,
   hexagon, Versailles, ashlar, crazy paving, wood plank or chevron pattern on it, with tile size, joint, thickness, turn, start point and up to three
   colours. Tiles at the edges are cut cleanly to the outline. Before building it shows whole and cut tiles and the waste.
+- **Panels and lattices plugin (a download).** Fill a selected flat face with a real cut-through panel: honeycomb, Voronoi, louvres (a frame with
+  tilted slats), slats, round or slot holes, diamond lattice or a Moorish-style star pattern. Choose the border width, bar thickness and depth.
+  The panel is one closed solid, ready for 3D printing, and the openings are cut to the border.
 - **Drop a SketchUp file on the window.** A `.skp` dragged in from your files is imported into the model you have open.
   On a Mac, SketchCraft is also listed under **Open With** for `.skp` files; SketchUp stays the default if you have it.
   Thanks to Fenrir.
