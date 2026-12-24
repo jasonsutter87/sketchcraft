@@ -199,6 +199,15 @@ await type(lenz, '1,500');
 const attrError = p.locator('.attrs .attr-err');
 check(await until(async () => (await attrError.allTextContents()).join().includes('1,500')), 'lenz refuses it too', await attrError.allTextContents());
 check((await legSize()) === '0.2 0.1 0.6', 'and keeps the length', await legSize());
+await type(lenz, '700mm');
+check(await until(async () => (await legSize()) === '0.2 0.1 0.7'), 'lenz takes a new length', await legSize());
+await p.keyboard.press('Control+z');
+check(await until(async () => (await legSize()) === '0.2 0.1 0.6' && (await lenz.inputValue()) === '0.6'), 'Undo brings the row back', await lenz.inputValue());
+await type(lenz, '0.7');
+check(await until(async () => (await legSize()) === '0.2 0.1 0.7'), 'the undone length typed again is written', await legSize());
+await p.keyboard.press('Control+z');
+check(await until(async () => (await legSize()) === '0.2 0.1 0.6'), 'and Undo takes it back', await legSize());
+await reads(sizeX, 0.2);
 const behindTheBack = async (field, text, change) => {
   await field.fill(text);
   await X(change);
