@@ -158,7 +158,7 @@ pub fn run(m: &mut Model, s: Spec) -> Result<Value> {
     for i in inst {
         let (def, shared) = {
             let ins = &m.instances[&i];
-            (ins.def, m.instances.values().filter(|x| x.def == ins.def).count() > 1)
+            (ins.def, m.placements_of(ins.def) > 1)
         };
         let t = m.instances[&i].transform;
         let to_local = DMat3::from_mat4(t);

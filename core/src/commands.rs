@@ -1457,7 +1457,7 @@ impl Engine {
                 Command::Faces { .. } | Command::Triangles { .. } | Command::Pick { .. } | Command::Copy { .. } | Command::MakeComponent { .. } |
                 Command::Place { .. } | Command::PlaceMany { .. } | Command::ComponentFaceMe { .. } | Command::ComponentCuts { .. } |
                 Command::Edit { .. } | Command::Close { .. } | Command::Explode { .. } | Command::Components { .. } |
-                Command::Ungroup { .. } | Command::MakeUnique { .. } | Command::Connected { .. } |
+                Command::Ungroup { .. } | Command::MakeUnique { .. } | Command::ReplaceComponent { .. } | Command::ReplaceComponentFile { .. } | Command::Connected { .. } |
                 Command::SelectLoop { .. } | Command::SelectRing { .. } | Command::SelectGrow { .. } |
                 Command::SameAs { .. } | Command::Entities { .. } | Command::Resize { .. } | Command::SetAxes { .. } | Command::AlignAxes { .. }
             ) => self.run_groups(c),

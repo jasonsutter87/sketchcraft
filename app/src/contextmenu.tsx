@@ -10,6 +10,7 @@ import { useEscapeToClose } from "./sheet";
 import type { MenuAction } from "./menuactions";
 import { anythingHidden, emptySpaceItems } from "./emptymenu";
 import { closesOnContextMenu } from "./viewport/rightclick";
+import { hasSharedOutside } from "./componentactions";
 
 export interface MenuItem {
   labelId?: string;
@@ -84,10 +85,8 @@ export function contextItems(scene: Scene, sel: Sel, run: Run, setSel: (s: Sel) 
       },
     });
   }
-  // a shared component: give this one its own definition
-  if (one && sel.instances.length) {
-    const def = scene.instances.find((i) => i.id === ids[0])?.component;
-    if (def != null && scene.instances.filter((i) => i.component === def).length > 1) items.push({ label: "Make unique", labelId: "context.makeUnique", run: () => run({ cmd: "make_unique", id: ids[0] }) });
+  if (hasSharedOutside(scene, sel.instances)) {
+    items.push({ label: "Make unique", labelId: "context.makeUnique", run: () => run({ cmd: "make_unique", ids: sel.instances }) });
   }
   // fewer triangles for a heavy import: the picked groups, components or faces (#32)
   if (subd?.simplify && (sel.faces.length || sel.groups.length || sel.instances.length)) items.push({ label: "Simplify…", labelId: "context.simplify", run: () => subd.simplify?.() });
@@ -126,13 +125,13 @@ export function contextItems(scene: Scene, sel: Sel, run: Run, setSel: (s: Sel) 
             onToast?.(`${n === 1 ? tr("context.photoProjected.one") : tr("context.photoProjected.many").replace("{n}", () => String(String(n)))}${r.away ? `; ${tr("context.photoAway").replace("{n}", () => String(String(r.away)))}` : ""}`);
           }),
       });
-  if (sel.faces.length || sel.groups.length) {
+  if (sel.faces.length || sel.groups.length || sel.instances.length) {
     items.push({
       label: "Make component…", labelId: "context.component",
       key: "G",
       run: async () => {
         const name = await ask(tr("dialog.componentName"), tr("context.componentDefault"), undefined, "dialog.componentName");
-        if (name) run({ cmd: "make_component", ids: [...sel.faces, ...sel.groups], name }).then(() => setSel(EMPTY));
+        if (name) run({ cmd: "make_component", ids: [...sel.faces, ...sel.groups, ...sel.instances], name }).then(() => setSel(EMPTY));
       },
     });
   }

@@ -6,6 +6,17 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Replace selected.** Select components, then right-click another one in the Library (one already in the model, a
+  saved part or a built-in) to swap them in place, in one undo step. Each keeps its tag, its material and the name you
+  gave it. A part inside a component keeps its top where it was. A part on its own in the model or in a group keeps its
+  bottom, and doors and windows keep their head height. **Replace selected, keep bottom** keeps the bottom of any part.
+
+### Changed
+- **Make unique on several parts.** The selected copies of a component now get one new component to share. If you
+  select every copy, that component stays as it is.
+- **Make component from components.** Select components, alone or with faces and groups, to wrap them in a new one.
+
 ## [0.3.25] - 2026-12-22
 
 The section cuts version: SketchUp files bring their section cuts with them, renders show what they are doing, and big

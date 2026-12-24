@@ -216,6 +216,23 @@ impl Model {
         hi - lo
     }
 
+    pub(crate) fn drawn_bounds(
+        root: &Model,
+        def: &crate::model::Definition,
+        scope: &BTreeMap<String, f64>,
+    ) -> Option<(DVec3, DVec3)> {
+        let mut faces = Vec::new();
+        def.model.collect_faces(root, DMat4::IDENTITY, Some(0), None, None, scope, &mut faces, 1, None);
+        let mut edges = Vec::new();
+        def.model.collect_edges(root, DMat4::IDENTITY, Some(0), scope, &std::sync::Arc::from(Vec::new()), None, &mut edges, 1, None);
+
+        let corners = faces.iter().flat_map(|f| f.outer.iter().copied());
+        let mut points = corners.chain(edges.iter().flat_map(|e| [e.a, e.b]));
+        let first = points.next()?;
+
+        Some(points.fold((first, first), |(lo, hi), p| (lo.min(p), hi.max(p))))
+    }
+
     /// Where a placement's copies sit (none when a Dynamic Component hides it): what bounds work from.
     pub(crate) fn placement_transforms(root: &Model, inst: &crate::model::Instance, def: &crate::model::Definition) -> Vec<DMat4> {
         let d = Self::placement(root, inst, def, &Default::default());
@@ -224,7 +241,7 @@ impl Model {
 
     /// How a placement draws (copies, stretch, fill, hidden), Dynamic
     /// Component attributes worked out.
-    fn placement(root: &Model, inst: &crate::model::Instance, def: &crate::model::Definition, scope: &BTreeMap<String, f64>) -> crate::dynamic::Draw {
+    pub(crate) fn placement(root: &Model, inst: &crate::model::Instance, def: &crate::model::Definition, scope: &BTreeMap<String, f64>) -> crate::dynamic::Draw {
         let has = !inst.attrs.is_empty() || !def.attrs.is_empty();
         let size = if has { Self::def_size(root, def) } else { DVec3::ZERO };
         crate::dynamic::draw(root, inst, Some(def), size, scope)
@@ -524,11 +541,103 @@ impl Model {
 
     // ----- components -------------------------------------------------------
 
-    /// Turn faces (or a group) into a component and put one instance where
+    /// Turn faces, groups and component placements into a component and put one instance where
     /// they were. The component's origin is its bounding-box min corner.
     pub fn make_component(&mut self, ids: &[Id], name: String) -> Result<Id> {
-        let faces = self.faces_of(ids)?;
-        if faces.is_empty() {
+        self.make_component_in(None, ids, name)
+    }
+
+    pub fn make_component_in(&mut self, ctx: Option<Id>, ids: &[Id], name: String) -> Result<Id> {
+        let here = self.container(ctx);
+        let moving = here.placements_moving(ids);
+        let picked: Vec<Id> = ids.iter().copied().filter(|id| moving.contains(id)).collect();
+        if !moving.is_empty() {
+            self.placements(ctx, &moving.iter().copied().collect::<Vec<_>>())?;
+        }
+
+        let parents: BTreeSet<Option<Id>> = picked.iter().map(|id| here.instances[id].parent).collect();
+        let whole_groups = ids.iter().any(|id| here.groups.contains_key(id));
+        let shared_parent = parents.first().copied().filter(|_| parents.len() == 1 && !whole_groups);
+
+        let (dynamic, reads_parent) = self.dynamic_parts(here, &moving);
+        if ctx.is_some() && reads_parent {
+            bail!("a part you picked has a formula that reads parent!, so a new component inside the open one would move it. Nothing was changed.");
+        }
+        let placed_min = self.placed_min(here, &moving);
+        let limit = self.deadline;
+        let from = self.container_mut(ctx);
+        let before = std::mem::replace(&mut from.deadline, limit);
+        let taken = from.take_for_component(ids, &moving, placed_min, dynamic);
+        from.deadline = before;
+        let (def, lo, map) = taken?;
+
+        let did = self.new_id();
+        self.definitions.insert(did, Definition { name: name.clone(), model: std::sync::Arc::new(def), attrs: Default::default(), source: None, cuts: false, face_me: false, cut: None });
+
+        let here = self.container_mut(ctx);
+        let inst = here.new_id();
+        let parent = shared_parent.unwrap_or(here.active_group);
+        here.instances.insert(inst, Instance { parent, def: did, name, transform: DMat4::from_translation(lo), tag: None, hidden: false, attrs: Default::default() });
+        // the points that went into the component are the component's now: anchors follow them to the placement
+        self.note_remap(true, || crate::anchors::Remap::Vertices { scope: ctx, from_path: Vec::new(), to_path: vec![inst], map: map.iter().map(|(a, b)| (*a, *b)).collect() });
+        Ok(inst)
+    }
+
+    fn placements_moving(&self, ids: &[Id]) -> BTreeSet<Id> {
+        let roots: Vec<Id> = ids.iter().copied().filter(|id| self.groups.contains_key(id)).collect();
+        let tree = self.subtrees(&roots);
+        let named = ids.iter().copied().filter(|id| self.instances.contains_key(id));
+        let grouped = self.instances.iter().filter(|(_, i)| i.parent.is_some_and(|g| tree.contains(&g))).map(|(&id, _)| id);
+        named.chain(grouped).collect()
+    }
+
+    fn dynamic_parts(&self, here: &Model, ids: &BTreeSet<Id>) -> (bool, bool) {
+        let mut todo: Vec<&Instance> = ids.iter().map(|id| &here.instances[id]).collect();
+        let mut seen = BTreeSet::new();
+        let mut dynamic = false;
+        while let Some(i) = todo.pop() {
+            let d = self.definitions.get(&i.def);
+            let attrs = crate::dynamic::attrs_of(i, d);
+            dynamic |= !attrs.is_empty();
+            if attrs.values().any(|v| v.to_ascii_lowercase().contains("parent!")) {
+                return (true, true);
+            }
+            if let Some(d) = d.filter(|_| seen.insert(i.def)) {
+                todo.extend(d.model.instances.values());
+            }
+        }
+        (dynamic, false)
+    }
+
+    fn placed_min(&self, here: &Model, ids: &BTreeSet<Id>) -> Option<DVec3> {
+        let mut todo: Vec<(&Instance, DMat4, usize)> = ids.iter().map(|id| (&here.instances[id], DMat4::IDENTITY, 0)).collect();
+        let mut lo: Option<DVec3> = None;
+        let mut take = |p: DVec3| lo = Some(lo.map_or(p, |a| a.min(p)));
+        let mut budget = crate::nesting::MAX_EXPANDED;
+        while let Some((i, outer, depth)) = todo.pop() {
+            crate::deadline::poll();
+            let t = outer * i.transform;
+            let Some(d) = self.definitions.get(&i.def) else { continue };
+            if d.model.vertices.is_empty() && d.model.instances.is_empty() {
+                take(t.transform_point3(DVec3::ZERO));
+            }
+            for v in d.model.vertices.values() {
+                take(t.transform_point3(v.p));
+            }
+            if depth < crate::nesting::MAX_NEST {
+                for inner in d.model.instances.values().take(budget) {
+                    budget -= 1;
+                    todo.push((inner, t, depth + 1));
+                }
+            }
+        }
+        lo
+    }
+
+    fn take_for_component(&mut self, ids: &[Id], moving: &BTreeSet<Id>, placed_min: Option<DVec3>, keep_origin: bool) -> Result<(Model, DVec3, HashMap<Id, Id>)> {
+        let solid: Vec<Id> = ids.iter().copied().filter(|id| !self.instances.contains_key(id)).collect();
+        let faces = self.faces_of(&solid)?;
+        if faces.is_empty() && moving.is_empty() {
             bail!("nothing to make a component from");
         }
         let mut verts: BTreeSet<Id> = faces.iter().flat_map(|f| self.faces[f].loops().flatten().copied().collect::<Vec<_>>()).collect();
@@ -542,7 +651,8 @@ impl Model {
         for e in &lines {
             verts.extend([self.edges[e].a, self.edges[e].b]);
         }
-        let lo = verts.iter().map(|v| self.p(*v)).fold(DVec3::splat(f64::MAX), |a, p| a.min(p));
+        let corner = verts.iter().map(|v| self.p(*v)).chain(placed_min).fold(DVec3::splat(f64::MAX), |a, p| a.min(p));
+        let lo = if keep_origin { DVec3::ZERO } else { corner };
         let mut def = Model::default();
         let mut map: HashMap<Id, Id> = HashMap::new();
         let mut look = crate::model::Lookup::default();
@@ -584,10 +694,13 @@ impl Model {
                 }
             }
         }
-        // and the components placed in those groups: placements in the new one now
-        for i in self.instances.values().filter(|i| i.parent.is_some_and(|g| tree.contains(&g))) {
+        // and the placements named or in those groups: placements in the new one now
+        for i in moving.iter().filter_map(|id| self.instances.get(id)) {
             let id = def.new_id();
             def.instances.insert(id, Instance { parent: None, transform: DMat4::from_translation(-lo) * i.transform, ..i.clone() });
+        }
+        for id in moving {
+            self.instances.remove(id);
         }
         // remove the originals (and the group, if a whole group was converted)
         for f in &faces {
@@ -609,12 +722,7 @@ impl Model {
         self.edges.retain(|_, e| !(verts.contains(&e.a) && verts.contains(&e.b)) || used.contains(&(e.a.min(e.b), e.a.max(e.b))));
         self.check_deadline()?;
         self.gc();
-        let did = self.new_id();
-        self.definitions.insert(did, Definition { name: name.clone(), model: std::sync::Arc::new(def), attrs: Default::default(), source: None, cuts: false, face_me: false, cut: None });
-        let inst = self.place(did, lo, 0.0, None)?;
-        // the points that went into the component are the component's now: anchors follow them to the placement
-        self.note_remap(true, || crate::anchors::Remap::Vertices { scope: None, from_path: Vec::new(), to_path: vec![inst], map: map.iter().map(|(a, b)| (*a, *b)).collect() });
-        Ok(inst)
+        Ok((def, lo, map))
     }
 
     pub fn find_definition(&self, key: &str) -> Option<Id> {

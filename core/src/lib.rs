@@ -19,6 +19,7 @@ pub mod assets;
 pub mod builders;
 pub mod assemblies;
 pub mod recipe;
+pub mod replace;
 pub mod loft;
 pub mod doorwin;
 pub mod callouts;

@@ -23,6 +23,7 @@ const SUITES = [
   ['read-only', 'tools/ui-tests/read-only.mjs', 240],
   ['gestures-and-escape', 'tools/ui-tests/gestures-and-escape.mjs', 240],
   ['right-click', 'tools/ui-tests/right-click.mjs', 240],
+  ['replace-selected', 'tools/ui-tests/replace-selected.mjs', 240],
   ['overlay-layout', 'tools/ui-tests/overlay-layout.mjs', 300],
   ['editing-button', 'tools/ui-tests/editing-button.mjs', 420],
   ['side-tabs', 'tools/ui-tests/side-tabs.mjs', 300],
