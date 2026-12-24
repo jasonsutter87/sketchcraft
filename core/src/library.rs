@@ -169,7 +169,6 @@ impl Shapes {
         let mut model = (*def.model).clone();
         model.next_id = 0;
         model.active_group = None;
-        model.materials.clear();
         model.definitions.clear();
         for instance in model.instances.values_mut() {
             instance.def = self.of(instance.def, definitions, known, depth + 1);

@@ -173,6 +173,42 @@ fn a_desk_imported_twice_shares_its_edited_leg() {
 }
 
 #[test]
+fn a_leg_with_a_recoloured_material_of_its_own_is_not_shared() {
+    let dir = scratch("recoloured");
+    let oak = |e: &mut Engine, color: [f64; 3]| {
+        ok(e, json!({"cmd": "material", "name": "Oak", "color": color}));
+    };
+    let mut e = Engine::new();
+    let face = square(&mut e, 0.0);
+    oak(&mut e, [0.6, 0.4, 0.2]);
+    ok(&mut e, json!({"cmd": "paint", "ids": [face], "material": "Oak"}));
+    let leg = save(&mut e, &dir, "leg");
+    let desk = furniture_file(&dir, "desk", &leg, 3.0);
+
+    let mut e = Engine::new();
+    let (leg_inst, _) = insert(&mut e, &leg, 0.0);
+    ok(&mut e, json!({"cmd": "edit", "id": leg_inst}));
+    oak(&mut e, [0.1, 0.2, 0.9]);
+    ok(&mut e, json!({"cmd": "close"}));
+    square(&mut e, 4.0);
+    let recoloured = save(&mut e, &dir, "recoloured");
+
+    let mut e = Engine::new();
+    let (_, leg_def) = insert(&mut e, &leg, 0.0);
+    let old = e.model.definitions[&leg_def].model.materials["Oak"].color;
+    let same_def = import(&mut e, &desk, 10.0);
+    assert_eq!(parts_of(&e, same_def), [leg_def]);
+
+    let own_def = import(&mut e, &recoloured, 20.0);
+    assert_eq!(named(&e, "leg").len(), 2);
+    let own = parts_of(&e, own_def)[0];
+    assert_ne!(own, leg_def);
+    let new = e.model.definitions[&own].model.materials["Oak"].color;
+    assert_ne!(new, old);
+    assert_eq!(e.model.definitions[&leg_def].model.materials["Oak"].color, old);
+}
+
+#[test]
 fn a_leg_with_an_edited_component_inside_is_not_shared() {
     let dir = scratch("inside");
     let mut e = Engine::new();
