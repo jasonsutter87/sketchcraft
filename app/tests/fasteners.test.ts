@@ -246,6 +246,42 @@ describe.skipIf(!bin)("Bolts, nuts and washers", () => {
     expect(row(p, "Tapped hole (drill)")).toBe("5.11 mm");
   });
 
+  it("the inch head and hole tables stay as published (ASME B18.3 heads, drill chart clearance holes)", async () => {
+    const IN = 0.0254;
+    // [countersunk head diameter, height], [button head diameter, height] (null: none), [close fit, free fit] clearance holes, all inches
+    const table: Record<string, [number[], number[] | null, number[]]> = {
+      "1/4-20": [[0.531, 0.161], [0.437, 0.132], [0.257, 0.266]],
+      "5/16-18": [[0.656, 0.198], [0.547, 0.166], [0.323, 0.332]],
+      "3/8-16": [[0.781, 0.234], [0.656, 0.199], [0.386, 0.397]],
+      "1/2-13": [[0.938, 0.251], [0.875, 0.265], [0.5156, 0.5312]],
+      "5/8-11": [[1.188, 0.324], [1.0, 0.331], [0.6406, 0.6562]],
+      "3/4-10": [[1.438, 0.396], null, [0.7656, 0.7812]],
+    };
+    const dims = async (size: string, head: string) => {
+      await make("bolt", { size, head, length: 0.03, thread: SMOOTH });
+      const v = await verts(await only());
+      return { height: box(v).size[2] - 0.03, dia: Math.max(...v.map((q) => Math.hypot(q[0], q[1]))) * 2 };
+    };
+    for (const [size, [csk, btn, clr]] of Object.entries(table)) {
+      const name = `${size} UNC`;
+      let d = await dims(name, "Countersunk");
+      near(d.dia, csk[0] * IN, 5e-5);
+      near(d.height, csk[1] * IN, 5e-5);
+      if (btn) {
+        d = await dims(name, "Button");
+        near(d.dia, btn[0] * IN, 5e-5);
+        near(d.height, btn[1] * IN, 5e-5);
+      } else {
+        const p = await make("bolt", { size: name, head: "Button" });
+        expect(p.toasts.at(-1)).toMatch(/no button head screw/);
+      }
+      const p = await make("hole-sizes", { size: name });
+      expect(row(p, "Clearance hole: close fit")).toBe(`${+(clr[0] * 25.4).toFixed(2)} mm`);
+      expect(row(p, "Clearance hole: free fit")).toBe(`${+(clr[1] * 25.4).toFixed(2)} mm`);
+      expect(p.out.shown!.text).toMatch(/check the maker's data/);
+    }
+  }, 120000);
+
   it("refuses bad input with a clear message and leaves the model alone", async () => {
     const bad: [string, object, RegExp][] = [
       ["bolt", { size: "M24", head: "Countersunk" }, /no countersunk screw in M24/],

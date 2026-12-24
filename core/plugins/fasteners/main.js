@@ -5,9 +5,11 @@
 // set already assembled round a clamped thickness, and "Hole sizes…" lists the holes a size needs (clearance, tapped,
 // counterbore). A 3D-print clearance opens the gap between a bolt's thread and a nut's, so printed parts turn.
 //
-// Dimensions are the published ones: metric head, nut and washer sizes are ISO 4017 (hex), ISO 4762 (socket cap),
-// ISO 10642 (countersunk), ISO 7380-1 (button), ISO 4032 (nut) and ISO 7089 (washer), clearance holes ISO 273. The thread is the
-// ISO 68 profile (60 degrees, crest p/8). Inch sizes follow the usual UNC head, nut and washer sizes.
+// Sources. Metric: ISO 4017 (hex bolt), ISO 4762 (socket cap), ISO 10642 (countersunk), ISO 7380-1 (button), ISO 4032 (nut),
+// ISO 7089 (washer); clearance holes ISO 273 (partly from memory). The thread is the ISO 68 profile (60 degrees, crest p/8).
+// Inch (UNC): socket cap, countersunk and button heads follow ASME B18.3 and the hex nut ASME B18.2.2; hex heads and washers are
+// the usual SAE / B18.2.1 nominal sizes (not confirmed in a source); clearance holes are the common drill chart's close and
+// free fits (not the ASME B18.2.8 fits).
 //
 // A part is made in its own frame, axis along blue (z). A bolt's head underside is at z = 0 and the shank goes down; the
 // part is then lifted so it stands on the ground.
@@ -52,12 +54,12 @@ const METRIC = {
 // button, washer (narrow flat), clearance holes [close, normal], tap drill.
 const inch = (x) => x * IN;
 const UNC = {
-  "1/4-20": { d: 0.25, tpi: 20, hex: [7 / 16, 5 / 32], nut: 7 / 32, cap: [3 / 8, 1 / 4, 3 / 16], csk: [0.507, 0.14, 1 / 8], btn: [0.437, 0.135, 5 / 32], wash: [0.281, 0.625, 0.065], clr: [17 / 64, 9 / 32], tap: 0.201 },
-  "5/16-18": { d: 0.3125, tpi: 18, hex: [1 / 2, 13 / 64], nut: 17 / 64, cap: [15 / 32, 5 / 16, 1 / 4], csk: [0.635, 0.176, 5 / 32], btn: [0.547, 0.164, 3 / 16], wash: [0.344, 0.688, 0.065], clr: [21 / 64, 11 / 32], tap: 0.257 },
-  "3/8-16": { d: 0.375, tpi: 16, hex: [9 / 16, 15 / 64], nut: 21 / 64, cap: [9 / 16, 3 / 8, 5 / 16], csk: [0.762, 0.212, 3 / 16], btn: [0.656, 0.199, 7 / 32], wash: [0.406, 0.812, 0.065], clr: [25 / 64, 13 / 32], tap: 0.3125 },
-  "1/2-13": { d: 0.5, tpi: 13, hex: [3 / 4, 5 / 16], nut: 7 / 16, cap: [3 / 4, 1 / 2, 3 / 8], csk: [1.012, 0.281, 5 / 16], btn: [0.875, 0.265, 5 / 16], wash: [0.531, 1.062, 0.095], clr: [33 / 64, 17 / 32], tap: 0.4219 },
-  "5/8-11": { d: 0.625, tpi: 11, hex: [15 / 16, 25 / 64], nut: 35 / 64, cap: [15 / 16, 5 / 8, 1 / 2], csk: [1.262, 0.349, 3 / 8], btn: [1.0937, 0.331, 3 / 8], wash: [0.656, 1.312, 0.095], clr: [41 / 64, 21 / 32], tap: 0.5313 },
-  "3/4-10": { d: 0.75, tpi: 10, hex: [9 / 8, 15 / 32], nut: 41 / 64, cap: [9 / 8, 3 / 4, 5 / 8], csk: [1.512, 0.418, 1 / 2], btn: null, wash: [0.812, 1.469, 0.134], clr: [49 / 64, 25 / 32], tap: 0.6563 },
+  "1/4-20": { d: 0.25, tpi: 20, hex: [7 / 16, 5 / 32], nut: 7 / 32, cap: [3 / 8, 1 / 4, 3 / 16], csk: [0.531, 0.161, 5 / 32], btn: [0.437, 0.132, 5 / 32], wash: [0.281, 0.625, 0.065], clr: [0.257, 0.266], tap: 0.201 },
+  "5/16-18": { d: 0.3125, tpi: 18, hex: [1 / 2, 13 / 64], nut: 17 / 64, cap: [15 / 32, 5 / 16, 1 / 4], csk: [0.656, 0.198, 3 / 16], btn: [0.547, 0.166, 3 / 16], wash: [0.344, 0.688, 0.065], clr: [0.323, 0.332], tap: 0.257 },
+  "3/8-16": { d: 0.375, tpi: 16, hex: [9 / 16, 15 / 64], nut: 21 / 64, cap: [9 / 16, 3 / 8, 5 / 16], csk: [0.781, 0.234, 7 / 32], btn: [0.656, 0.199, 7 / 32], wash: [0.406, 0.812, 0.065], clr: [0.386, 0.397], tap: 0.3125 },
+  "1/2-13": { d: 0.5, tpi: 13, hex: [3 / 4, 5 / 16], nut: 7 / 16, cap: [3 / 4, 1 / 2, 3 / 8], csk: [0.938, 0.251, 5 / 16], btn: [0.875, 0.265, 5 / 16], wash: [0.531, 1.062, 0.095], clr: [0.5156, 0.5312], tap: 0.4219 },
+  "5/8-11": { d: 0.625, tpi: 11, hex: [15 / 16, 25 / 64], nut: 35 / 64, cap: [15 / 16, 5 / 8, 1 / 2], csk: [1.188, 0.324, 3 / 8], btn: [1.0, 0.331, 3 / 8], wash: [0.656, 1.312, 0.095], clr: [0.6406, 0.6562], tap: 0.5313 },
+  "3/4-10": { d: 0.75, tpi: 10, hex: [9 / 8, 15 / 32], nut: 41 / 64, cap: [9 / 8, 3 / 4, 5 / 8], csk: [1.438, 0.396, 1 / 2], btn: null, wash: [0.812, 1.469, 0.134], clr: [0.7656, 0.7812], tap: 0.6563 },
 };
 const SIZE_NAMES = [...Object.keys(METRIC), ...Object.keys(UNC).map((k) => `${k} UNC`)];
 
@@ -86,7 +88,7 @@ function sizeOf(name) {
     csk: { dk: inch(u.csk[0]) * 0.001, k: inch(u.csk[1]) * 0.001, s: inch(u.csk[2]) * 0.001, t: inch(u.csk[1]) * 0.4 * 0.001 },
     btn: u.btn && { dk: inch(u.btn[0]) * 0.001, k: inch(u.btn[1]) * 0.001, s: inch(u.btn[2]) * 0.001, dL: inch(u.btn[0]) * 0.55 * 0.001, t: inch(u.btn[1]) * 0.4 * 0.001 },
     wash: u.wash.map((x) => inch(x) * 0.001), clr: u.clr.map((x) => inch(x) * 0.001), tap: inch(u.tap) * 0.001,
-    clrNames: ["Close", "Normal"],
+    clrNames: ["Close fit", "Free fit"],
   };
 }
 
@@ -654,5 +656,5 @@ sketchcraft.command("hole-sizes", async (ctx) => {
   rows.push(["Counterbore for a socket cap", `${fmt(sz.cap.dk + 0.001)} across, ${fmt(sz.cap.k + 0.0005)} deep`]);
   rows.push(["Washer seat", `${fmt(sz.wash[1])} across`]);
   rows.push(["Nut trap (hex pocket)", `${fmt(sz.nutS + 0.0004)} across flats, ${fmt(sz.nut)} deep`]);
-  ctx.show({ title: `Holes for ${sz.name}`, text: "A tapped hole is drilled to the size shown, then tapped. For 3D prints add the print clearance to a clearance hole.", table: { columns: ["", "Value"], rows } });
+  ctx.show({ title: `Holes for ${sz.name}`, text: "A tapped hole is drilled to the size shown, then tapped. For 3D prints add the print clearance to a clearance hole. For parts that matter, check the maker's data.", table: { columns: ["", "Value"], rows } });
 });
