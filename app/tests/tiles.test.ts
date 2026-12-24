@@ -50,6 +50,23 @@ describe("Tile and paving patterns: the working-out", () => {
     }
   });
 
+  it("cuts a many-cornered concave face quickly, and refuses a face that would take far too long", () => {
+    const star = (n: number) => ({ outer: Array.from({ length: n }, (_, i) => { const r = i % 2 ? 1 : 6, a = (2 * Math.PI * i) / n; return [r * Math.cos(a), r * Math.sin(a), 0]; }), inner: [] });
+    for (const n of [200, 400]) {
+      const t0 = Date.now();
+      const p = lib.planFace(face(star(n)), { ...base });
+      expect(p.error, `${n}-corner star`).toBeUndefined();
+      // (it took 10 to 50 seconds before the clipping was made linear; the limit is generous for a slow CI machine)
+      expect(Date.now() - t0, `${n}-corner star`).toBeLessThan(20000);
+      const area = p.tiles.reduce((s: number, t: any) => s + shoelace(t.ring), 0);
+      expect(Math.abs(area - regionArea(star(n))) / regionArea(star(n)), `${n}-corner star`).toBeLessThan(0.0015);
+    }
+    // small tiles on that face would make over 80,000 faces: refused, with the number
+    const big = lib.planFace(face(star(400)), { ...base, length: 0.1, width: 0.1 });
+    expect(big.tiles).toBeUndefined();
+    expect(big.error).toMatch(/faces in all; the most is 80,000/);
+  });
+
   it("cuts the tiles whose corners sit exactly on the outline, as a hexagon centred on the edge does", () => {
     // hexagons 0.3 across start with a column of centres on the left edge, each touching it at two corners
     const sq = { outer: [[0, 0, 0], [3.2, 0, 0], [3.2, 3.2, 0], [0, 3.2, 0]], inner: [] };

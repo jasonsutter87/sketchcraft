@@ -819,7 +819,7 @@ const NOTE = "The framing is a drawing aid, not an engineered design: check span
 
 /** the two forms; each answer comes back already clamped */
 async function askSettings(ctx, face, fmt) {
-  const first = await ctx.ask({
+  const first = await askForm(ctx, {
     title: "Deck",
     text: (face
       ? `A deck on the face you picked: the smallest rectangle round it, ${fmt(face.length)} by ${fmt(face.width)}. `
@@ -840,7 +840,7 @@ async function askSettings(ctx, face, fmt) {
     ],
   });
   if (!first) return null;
-  const second = await ctx.ask({
+  const second = await askForm(ctx, {
     title: "Deck: frame, stairs and railing",
     text: "The joists sit on a beam on posts and footings. " + NOTE,
     ok: "Build",
@@ -898,6 +898,33 @@ async function buildDeck(ctx, o, frame, at, angle) {
   await kit.emit(parts);
   const id = await kit.wrap("Deck", ["Footings", "Posts", "Beams", "Ledger", "Joists", "Rim joists", "Blocking", "Decking", "Stairs", "Railing"]);
   return { id, parts: parts.length, stairs, plan };
+}
+
+/**
+ * Ask a form and check the answers against the form's own fields, so a wrong kind of answer never reaches the plugin's code:
+ * a choice must be one of its options (otherwise it says so and stops, as if cancelled); a number given as anything but a number or text, a text
+ * or a tick box of the wrong kind falls back to its starting value; a missing answer takes the starting value too.
+ */
+async function askForm(ctx, form) {
+  const got = await ctx.ask(form);
+  if (!got || typeof got !== "object") return null;
+  const out = { ...got };
+  for (const f of form.fields || []) {
+    const v = got[f.id];
+    const start = f.value;
+    if (v === undefined) out[f.id] = start;
+    else if (f.type === "choice") {
+      if (typeof v !== "string" || !f.options.includes(v)) {
+        ctx.toast(`"${f.label || f.id}" must be one of the choices in the list.`);
+        return null;
+      }
+    } else if (f.type === "text") out[f.id] = typeof v === "string" ? v.slice(0, 200) : typeof start === "string" ? start : "";
+    else if (f.type === "check") out[f.id] = typeof v === "boolean" ? v : !!start;
+    else if (f.type === "length" || f.type === "number") {
+      if (typeof v !== "number" && typeof v !== "string") out[f.id] = start;
+    }
+  }
+  return out;
 }
 
 sketchcraft.command("deck-build", async (ctx) => {

@@ -17,6 +17,7 @@ const GAP_EPS = 1e-9;
 const BATCH = 6000;
 const MIN_T = 0.0005;
 const MAX_T = 0.025;
+const MAX_FINGERS = 3000; // all fingers of a box, dividers counted; a 2 m box with 2 mm fingers would need far more
 const PLAY = 0.0003; // the play a sliding lid has in its grooves, in meters
 
 // Sheet materials: [material name, color, roughness, grain seed]. A wood has a grain picture (made here, no files, no network);
@@ -535,9 +536,18 @@ function validate(a) {
     if (!(Number.isInteger(a[k]) && a[k] >= 0 && a[k] <= 9)) throw new Error("Dividers must be a whole number from 0 to 9.");
   }
   if (!LIDS.includes(a.lid)) throw new Error("Pick a lid.");
-  if (!MATERIALS[a.material]) throw new Error("Pick a material.");
-  if (a.second !== SAME && !MATERIALS[a.second]) throw new Error("Pick a second wood from the list, or the same as the first.");
-  for (const k of ["width", "depth", "height"]) if (!(a[k] > 0)) throw new Error(`The ${k} must be more than zero.`);
+  if (!["Outside", "Inside"].includes(a.sizes)) throw new Error("Pick whether the sizes are outside or inside.");
+  if (!["Assembled", "Flat parts", "Both"].includes(a.make)) throw new Error("Pick what to make: assembled, flat parts or both.");
+  const wood = (k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(MATERIALS, k);
+  if (!wood(a.material)) throw new Error("Pick a material.");
+  if (a.second !== SAME && !wood(a.second)) throw new Error("Pick a second wood from the list, or the same as the first.");
+  for (const k of ["width", "depth", "height"]) {
+    if (!(a[k] > 0)) throw new Error(`The ${k} must be more than zero.`);
+    if (a[k] > 2) throw new Error(`The ${k} can be at most 2 m.`);
+  }
+  // the form's other limits, and the total number of fingers, so a huge box with tiny fingers is refused before it is built
+  const fingers = 4 * ["width", "depth", "height"].reduce((n, k) => n + Math.round(a[k] / a.finger / 2) * 2 + 1, 0) * (1 + a.across + a.along);
+  if (fingers > MAX_FINGERS) throw new Error(`That box would have about ${fingers} fingers, more than the ${MAX_FINGERS} this can make. Use wider fingers or a smaller box.`);
   if (a.lid === "Sliding lid" && a.thickness < 0.002) throw new Error("A sliding lid needs sheet at least 2 mm thick for its grooves.");
 }
 
