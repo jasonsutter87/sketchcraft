@@ -7,7 +7,7 @@ use crate::model::{Definition, GroupRepair, Id, Instance, Model};
 use crate::render::{self, RenderOpts};
 use anyhow::{bail, Context, Result};
 use glam::{DMat4, DVec3};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 pub const EXTS: [&str; 4] = ["sketchcraft", "skp", "fbx", "obj"];
@@ -147,14 +147,75 @@ pub fn ready_to_place(m: &mut Model, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Move a loaded model into `root` as one component; its own components come
-/// along under new ids. Returns the new component.
-pub fn adopt(root: &mut Model, mut src: Model, name: &str, source: Option<String>) -> Id {
-    let mut map: HashMap<Id, Id> = HashMap::new();
-    let olds: Vec<Id> = src.definitions.keys().copied().collect();
-    for old in &olds {
-        map.insert(*old, root.new_id());
+fn same_part(a: &Definition, b: &Definition) -> bool {
+    let Some(source) = a.source.as_deref() else { return false };
+    b.source.as_deref() == Some(source)
+        && a.cuts == b.cuts
+        && a.face_me == b.face_me
+        && (!source.starts_with("builtin:") || a.model.instances.is_empty() && serde_json::to_vec(&*a.model).ok() == serde_json::to_vec(&*b.model).ok())
+}
+
+fn place_parts(root: &mut Model, src: &Model) -> (HashMap<Id, Id>, BTreeMap<Id, Id>) {
+    let mut map = HashMap::new();
+    let mut fresh: BTreeMap<Id, Id> = BTreeMap::new();
+    let mut by_source: HashMap<String, Vec<Id>> = HashMap::new();
+
+    for (&id, def) in &root.definitions {
+        if let Some(source) = &def.source {
+            by_source.entry(source.clone()).or_default().push(id);
+        }
     }
+
+    for (&old, def) in &src.definitions {
+        let found = def.source.as_ref().and_then(|source| by_source.get(source)).and_then(|ids| {
+            ids.iter().copied().find(|id| {
+                let candidate = match fresh.get(id) {
+                    Some(from) => &src.definitions[from],
+                    None => &root.definitions[id],
+                };
+                same_part(def, candidate)
+            })
+        });
+
+        let new = match found {
+            Some(id) => id,
+            None => {
+                let id = root.new_id();
+                fresh.insert(id, old);
+                if let Some(source) = &def.source {
+                    by_source.entry(source.clone()).or_default().push(id);
+                }
+                id
+            }
+        };
+        map.insert(old, new);
+    }
+
+    (map, fresh)
+}
+
+fn needed_parts(src: &Model, map: &HashMap<Id, Id>, fresh: &BTreeMap<Id, Id>) -> BTreeMap<Id, Id> {
+    let placed: BTreeSet<Id> = src.definitions.values().flat_map(|d| d.model.instances.values().map(|i| i.def)).collect();
+    let unplaced = src.definitions.keys().copied().filter(|id| !placed.contains(id));
+    let mut todo: Vec<Id> = src.instances.values().map(|i| i.def).chain(unplaced).collect();
+    let mut needed = BTreeMap::new();
+
+    while let Some(old) = todo.pop() {
+        let Some(&new) = map.get(&old) else { continue };
+        let Some(&from) = fresh.get(&new) else { continue };
+        if needed.insert(new, from).is_none() {
+            todo.extend(src.definitions[&from].model.instances.values().map(|i| i.def));
+        }
+    }
+
+    needed
+}
+
+/// Move a loaded model into `root` as one component; its own components come along under new ids,
+/// except those `root` already has from the same source. Returns the new component.
+pub fn adopt(root: &mut Model, mut src: Model, name: &str, source: Option<String>) -> Id {
+    let (map, fresh) = place_parts(root, &src);
+    let needed = needed_parts(&src, &map, &fresh);
     let remap = |m: &mut Model, map: &HashMap<Id, Id>| {
         for i in m.instances.values_mut() {
             if let Some(n) = map.get(&i.def) {
@@ -162,14 +223,15 @@ pub fn adopt(root: &mut Model, mut src: Model, name: &str, source: Option<String
             }
         }
     };
-    for old in olds {
+    for (new, old) in needed {
         let mut d = src.definitions.remove(&old).unwrap();
         remap(std::sync::Arc::make_mut(&mut d.model), &map);
         for (k, mat) in &d.model.materials {
             root.materials.entry(k.clone()).or_insert(mat.clone());
         }
-        root.definitions.insert(map[&old], d);
+        root.definitions.insert(new, d);
     }
+    src.definitions.clear();
     remap(&mut src, &map);
     for (k, mat) in &src.materials {
         root.materials.entry(k.clone()).or_insert(mat.clone());
@@ -271,6 +333,7 @@ pub fn thumbnail_of(root: &Model, def: Id, px: u32) -> Result<Vec<u8>> {
     }
     let mut scene = Model { definitions: root.definitions.clone(), materials: root.materials.clone(), ..Default::default() };
     scene.instances.insert(u32::MAX - 1, Instance { parent: None, def, name: String::new(), transform: DMat4::IDENTITY, tag: None, hidden: false, attrs: Default::default() });
+    scene.check_nesting(crate::nesting::MAX_EXPANDED).map_err(|why| anyhow::anyhow!("component {def} can't be drawn: {why}"))?;
     let opts = RenderOpts { width: px, height: px, paper: true, grid: false, annotations: false, view: "iso".into(), ..Default::default() };
     let img = render::render(&scene, &opts);
     let mut out = std::io::Cursor::new(Vec::new());

@@ -92,7 +92,7 @@ impl Model {
     pub fn make_unique(&mut self, inst: Id) -> Result<Id> {
         let Some(i) = self.instances.get(&inst) else { bail!("no component placement {inst}") };
         let old = i.def;
-        if self.instances.values().filter(|x| x.def == old).count() < 2 {
+        if self.instances.values().chain(self.definitions.values().flat_map(|d| d.model.instances.values())).filter(|x| x.def == old).count() < 2 {
             return Ok(old); // already the only one
         }
         let d = &self.definitions[&old];
@@ -104,6 +104,7 @@ impl Model {
             n += 1;
         }
         copy.name = format!("{base} #{n}");
+        copy.source = copy.source.filter(|s| s.starts_with("builtin:"));
         let id = self.new_id();
         self.definitions.insert(id, copy);
         self.instances.get_mut(&inst).unwrap().def = id;
