@@ -236,7 +236,7 @@ plugins there are, and that they are all free, run offline and need no account.
 
 - **Browse** shows every plugin as a card with a picture, a one-line description, who made it, a badge (**Official**, for
   example) and its topics. Narrow it with **Search plugins**, the **All / Official / Reviewed / Community**
-  buttons, or a topic: **Architecture**, **Concept art**, **Game dev**, **Utilities**, **Woodworking**, **Terrain**. **Install**
+  buttons, or a topic: **Architecture**, **Concept art**, **Game dev**, **Utilities**, **Woodworking**, **Terrain**, **Drawings**, **Mechanical**. **Install**
   adds the plugin.
 - **Installed** lists what you have. Turn each plugin on or off with its tick box, run its commands from here, and
   remove ones you added (they're moved aside, not deleted). **Check for updates** looks now; **Check for plugin updates once a
