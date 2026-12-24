@@ -353,20 +353,44 @@ await story('W-01: a walk key let go inside a window stops the walk', async () =
   await p.getByRole('menuitem', { name: /^Walk/ }).first().click();
   await p.mouse.move(700, 500);
   await wait(400);
-  const start = await eye();
-  await p.keyboard.down('w');
-  await wait(500);
-  check(far(await eye(), start) > 0.05, 'holding W walks');
-  await p.locator('[role=menubar] > .menubar-item > button[data-menu="help"]').click();
-  await p.getByRole('menuitem', { name: /^Welcome/ }).click();
-  await p.waitForSelector('.sheet.welcome');
-  await p.keyboard.up('w');
-  await p.keyboard.press('Escape');
-  await p.waitForSelector('.sheet.welcome', { state: 'detached' });
+  for (const where of ['a button', 'a text field']) {
+    const from = await eye();
+    await p.keyboard.down('w');
+    await wait(500);
+    check(far(await eye(), from) > 0.05, `${where}: holding W walks`);
+    const field = where === 'a text field';
+    if (field) await openTool(/^Bend/);
+    else {
+      await p.locator('[role=menubar] > .menubar-item > button[data-menu="help"]').click();
+      await p.getByRole('menuitem', { name: /^Welcome/ }).click();
+      await p.waitForSelector('.sheet.welcome');
+    }
+    if (field) await p.locator('.sheet.staged input[aria-label^="Angle"]').focus();
+    await p.keyboard.up('w');
+    await p.keyboard.press('Escape');
+    await p.waitForSelector('.sheet-backdrop', { state: 'detached' });
+    await wait(300);
+    const at = await eye();
+    await wait(800);
+    check(far(await eye(), at) < 0.001, `${where}: let go inside the window, the camera stands still after it`);
+  }
+  // Space the same: held on the drawing, let go in a field, a drag draws a selection box again and does not orbit
+  await p.mouse.move(700, 500);
+  await p.keyboard.press('Space'); // tapped: the Select tool
   await wait(300);
-  const at = await eye();
-  await wait(800);
-  check(far(await eye(), at) < 0.001, 'let go inside the window, the camera stands still after it');
+  await p.keyboard.down('Space');
+  await openTool(/^Bend/);
+  await p.locator('.sheet.staged input[aria-label^="Angle"]').focus();
+  await p.keyboard.up('Space');
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('.sheet-backdrop', { state: 'detached' });
+  const still = await eye();
+  await p.mouse.move(400, 300);
+  await p.mouse.down();
+  await p.mouse.move(520, 380, { steps: 6 });
+  await p.mouse.up();
+  await wait(300);
+  check(far(await eye(), still) < 0.001, 'a Space let go in a field does not leave the drawing orbiting');
 });
 
 await done();
