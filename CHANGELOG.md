@@ -6,37 +6,33 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.26] - 2026-12-23
+
+The picture first version: windows show your model while you change it, there is a new welcome screen, and nine new plugins
+build decks, fences, furniture, plants, tiles, panels, gears, bolts and boxes.
+
 ### Added
-- **Gears plugin (download).** True involute spur, helical, herringbone, ring, rack and bevel gears by module or diametral pitch, with
-  backlash, a bore with an ISO keyway, a hub, and undercut handled or warned about. **Gear pair…** makes two that mesh, at the
-  right centre distance and turned to fit. Refs #865.
-- **Bolts, nuts and washers plugin (download).** Metric M3 to M24 and inch 1/4 to 3/4 (UNC) hex, socket cap, countersunk and button head screws with a real helical thread, a light ring thread or a smooth shank, hex and jam nuts, flat washers, a bolt set put together round the thickness it clamps, a 3D-print clearance that opens the thread so printed parts turn, and the clearance, tapped, counterbore and nut trap hole sizes for each size. Refs #865.
-- **Finger-joint boxes plugin (download).** Boxes of flat sheet for a laser cutter or CNC router, joined by fingers that fit exactly (the corners are always filled and nothing overlaps). Inside or outside size, sheet thickness, finger width and kerf, a closed, open or sliding lid, and dividers across and along. Makes the box put together (a group per part), the parts laid flat for the Cut plan and DXF export, or both. Refs #865.
-- **Trees and plants plugin (a download).** Grow a broadleaf tree, conifer (spruce, pine or cypress), palm, birch, willow,
-  shrub, hedge, grass clump or potted plant from a seed. Choose its height, spread, season, leaf colour, flowers and a
-  detail from low poly to detailed; the triangle count is shown. Each plant is a component with its bark and leaves as
-  separate painted parts, so Scatter can spread it.
-- **Tile and paving patterns plugin (a download).** Select a face of any outline, holes too, and lay a grid, brick bond, herringbone, basket weave,
-  hexagon, Versailles, ashlar, crazy paving, wood plank or chevron pattern on it, with tile size, joint, thickness, turn, start point and up to three
-  colours. Tiles at the edges are cut cleanly to the outline. Before building it shows whole and cut tiles and the waste.
-- **Panels and lattices plugin (a download).** Fill a selected flat face with a real cut-through panel: honeycomb, Voronoi, louvres (a frame with
-  tilted slats), slats, round or slot holes, diamond lattice or a Moorish-style star pattern. Choose the border width, bar thickness and depth.
-  The panel is one closed solid, ready for 3D printing, and the openings are cut to the border.
-- **Deck builder, a plugin you can download.** Type a size, or pick a flat face, and get a deck with its framing: boards (size, gap,
-  direction, an optional picture-frame border), joists, a beam, posts and footings, stairs and a railing with balusters or
-  cable, at the height above the ground you choose. Every part is named for what it is and its lumber size, so Quantities and
-  Cut list count them. The framing is a drawing aid: check your local building code.
-- **Fences and gates, a plugin you can download.** Pick edges for the path (or type a length) and choose picket, privacy,
-  horizontal slat, post and rail, wrought iron or mesh. Posts stand at corners and equal spacing, the fence follows sloping ground
-  (raked or stepped), and a single or double gate goes where you say, with heavier posts, a braced frame, hinges and a latch.
-- **Furniture, a plugin you can download.** Build a dining table, coffee table, side table, desk, bench, bed or chair in a
-  Shaker, mid-century or modern style, in oak, walnut, ash, cherry or paint. Sizes start at what suits people (a dining table
-  75 cm high, a chair seat 46 cm, a queen mattress 152 x 203 cm) and you can type your own. Edges are really rounded, a desk
-  gets drawers with fronts, sides, backs and bottoms, a bed gets slats, pillows and a blanket, woods carry a grain, and every
-  part is named so Quantities and Cut list count them.
 - **Drop a SketchUp file on the window.** A `.skp` dragged in from your files is imported into the model you have open.
   On a Mac, SketchCraft is also listed under **Open With** for `.skp` files; SketchUp stays the default if you have it.
   Thanks to Fenrir.
+- **Nine new plugins to download**, from **Plugins** in the app or trysketchcraft.com/plugins. They are free and work offline.
+  - **Deck builder.** A deck from a size or a face, with its framing, posts, stairs and railing. Every part is named, so
+    Quantities and Cut list count them. The framing is a drawing aid: check your local building code.
+  - **Fences and gates.** Picket, privacy, slat, post and rail, wrought iron or mesh along a path, following sloping ground,
+    with single or double gates.
+  - **Furniture.** Tables, desks, benches, beds and chairs in Shaker, mid-century or modern styles, with soft edges, drawers
+    and wood grain.
+  - **Trees and plants.** Broadleaf trees, conifers, palms, birches, willows, shrubs, hedges, grasses and potted plants grown
+    from a seed, from low poly to detailed. Each is a component, so Scatter can spread it.
+  - **Tile and paving patterns.** Ten patterns, from herringbone to crazy paving, cut to the outline of any face, with a count
+    of whole and cut tiles and the waste.
+  - **Panels and lattices.** Honeycomb, Voronoi, louvre, slat, perforated, diamond and star panels, each one closed solid
+    ready for 3D printing.
+  - **Gears.** Spur, helical, herringbone, ring, rack and bevel gears with true involute teeth, and pairs that mesh.
+  - **Bolts, nuts and washers.** Metric M3 to M24 and inch 1/4 to 3/4 with real threads, a bolt set, and hole sizes. For parts
+    that matter, check the maker's data.
+  - **Finger-joint boxes.** Laser and CNC boxes with exact joints, lids and dividers, in one wood or two, put together or laid
+    flat for the Cut plan.
 
 ### Changed
 - **Windows with your model in them.** Simplify, Print check, Bend / Taper / Twist and Render now show your model beside
@@ -2517,7 +2513,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.25...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.26...HEAD
+[0.3.26]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.25...v0.3.26
 [0.3.25]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.24...v0.3.25
 [0.3.24]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.23...v0.3.24
 [0.3.23]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.22...v0.3.23
