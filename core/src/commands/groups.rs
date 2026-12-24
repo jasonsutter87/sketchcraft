@@ -236,10 +236,15 @@ impl Engine {
                     (None, Some(asset)) => Target::Asset(asset),
                     _ => bail!("replace_component takes exactly one of component (an id in the model) or asset (a built-in)"),
                 };
-                replaced_reply(self.model.replace_instances(self.ctx, &ids, target, align)?)
+                let ctx = self.ctx;
+                let limit = self_untrusted.then_some(UNTRUSTED_COPY_SECONDS);
+                replaced_reply(self.model.with_deadline(limit, |root| root.replace_instances(ctx, &ids, target, align))?)
             }
             Command::ReplaceComponentFile { ids, path, align } => {
-                replaced_reply(self.model.replace_instances(self.ctx, &ids, Target::File(&path), align)?)
+                let ctx = self.ctx;
+                let limit = self_untrusted.then_some(UNTRUSTED_COPY_SECONDS);
+                let target = Target::File(&path);
+                replaced_reply(self.model.with_deadline(limit, |root| root.replace_instances(ctx, &ids, target, align))?)
             }
             Command::Connected { id, all } => {
                 let (faces, edges) = m.connected(id, all)?;

@@ -174,19 +174,24 @@ impl Model {
         let old: BTreeMap<Id, (String, bool, DMat4)> = ids
             .iter()
             .map(|&id| {
+                self.check_deadline()?;
                 let i = &here.instances[&id];
                 let d = &self.definitions[&i.def];
                 let in_component = i.parent.is_none() && ctx.is_some();
                 let transform = self.aligned(i, component, align, in_component, walls.as_ref(), &mut bounds);
-                (id, (d.name.clone(), d.cuts, transform))
+                Ok((id, (d.name.clone(), d.cuts, transform)))
             })
-            .collect();
+            .collect::<Result<_>>()?;
         let newly_cutting: Vec<Id> = ids.iter().copied().filter(|id| !old[id].1).collect();
 
         let lent = ctx.and_then(|open| crate::editing::lend(self, open));
-        let outcome = self.container_mut(ctx).keep_closed(|m| {
+        let limit = self.deadline;
+        let here = self.container_mut(ctx);
+        let before = std::mem::replace(&mut here.deadline, limit);
+        let outcome = here.keep_closed(|m| {
             let cuts = m.cuts_before(ids);
             for id in ids {
+                m.check_deadline()?;
                 let i = m.instances.get_mut(id).unwrap();
                 if i.name == old[id].0 {
                     i.name = new_name.clone();
@@ -199,6 +204,7 @@ impl Model {
             m.cut_where_they_lie(&newly_cutting)?;
             Ok(left)
         });
+        here.deadline = before;
         if let Some(lent) = lent {
             crate::editing::give_back(self, lent);
         }

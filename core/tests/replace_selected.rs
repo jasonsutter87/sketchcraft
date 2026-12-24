@@ -1238,3 +1238,35 @@ fn a_taller_door_inside_an_opened_component_stays_on_the_wall_foot() {
     let world = instance(&e, facade).transform * placed;
     assert!(world.w_axis.z.abs() < 1e-6, "{:?}", world.w_axis);
 }
+
+#[test]
+fn replacing_stops_at_an_agents_time_limit_and_is_put_back() {
+    let mut e = Engine::new();
+    let (a, leg) = boxed(&mut e, "Leg", 0.0, [0.1, 0.1, 0.7]);
+    let b = place(&mut e, leg, 1.0);
+    let (_, peg) = boxed(&mut e, "Peg", 8.0, [0.05, 0.05, 0.7]);
+    let dir = std::env::temp_dir().join(format!("sc-replace-limit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Post.sketchcraft");
+    let mut part = Engine::new();
+    ok(&mut part, json!({"cmd": "rect", "from": [0, 0, 0], "to": [0.2, 0.2, 0]}));
+    ok(&mut part, json!({"cmd": "save", "path": file}));
+    let definitions = e.model.definitions.len();
+
+    e.model.deadline = Some(std::time::Instant::now());
+    let by_id = json!({"cmd": "replace_component", "ids": [a, b], "component": peg});
+    let by_file = json!({"cmd": "replace_component_file", "ids": [a, b], "path": file});
+    let agent = Caller::Mcp(Workspace::anywhere());
+    for (caller, command) in [(agent.clone(), &by_id), (Caller::Plugin, &by_id), (agent, &by_file)] {
+        let r = e.exec_json_as(&caller, &command.to_string());
+        assert_eq!(r["ok"], false, "{command} -> {r}");
+        assert!(r["error"].as_str().unwrap().contains("too long"), "{r}");
+        assert_eq!((instance(&e, a).def, instance(&e, b).def), (leg, leg), "put back");
+        assert_eq!(e.model.definitions.len(), definitions, "put back");
+    }
+
+    e.model.deadline = None;
+    ok(&mut e, by_id);
+    assert_eq!((instance(&e, a).def, instance(&e, b).def), (peg, peg));
+    std::fs::remove_dir_all(&dir).ok();
+}
