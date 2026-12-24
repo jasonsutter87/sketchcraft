@@ -183,7 +183,8 @@ impl Model {
             .collect();
         let newly_cutting: Vec<Id> = ids.iter().copied().filter(|id| !old[id].1).collect();
 
-        self.container_mut(ctx).keep_closed(|m| {
+        let lent = ctx.and_then(|open| crate::editing::lend(self, open));
+        let outcome = self.container_mut(ctx).keep_closed(|m| {
             let cuts = m.cuts_before(ids);
             for id in ids {
                 let i = m.instances.get_mut(id).unwrap();
@@ -197,7 +198,12 @@ impl Model {
             let left = m.recut_after(&cuts)?;
             m.cut_where_they_lie(&newly_cutting)?;
             Ok(left)
-        })
+        });
+        if let Some(lent) = lent {
+            crate::editing::give_back(self, lent);
+        }
+
+        outcome
     }
 
     fn walls_without(&self, ctx: Option<Id>, ids: &[Id], component: Id) -> Result<Option<Model>> {
@@ -208,6 +214,9 @@ impl Model {
         }
 
         let mut walls = here.clone();
+        if ctx.is_some() {
+            walls.definitions = self.definitions.clone();
+        }
         let cuts = walls.cuts_before(ids);
         for id in ids {
             walls.instances.remove(id);

@@ -39,7 +39,7 @@ MODIFY
 - move {ids, by}; rotate {ids, center, axis?=[0,0,1], angle(deg)}; scale {ids, center, factor: n | [x,y,z]}. Moving an edge/vertex reshapes faces (raise a ridge line for a gable; bent faces auto-fold).
 - duplicate {ids, by}; array {ids, by, count}; copy {group, by}; delete {ids}; reverse {ids}; paint {ids, color:[r,g,b] 0..1}
 ORGANIZE
-- begin_group {name} / end_group; group {ids, name?}; edit {id} (open a group or component) / close
+- begin_group {name} / end_group; group {ids, name?}; edit {id} (open a group or component placement found where you are, at any depth) / close (one level out; all: true for all of them)
 - make_component {ids: faces, groups and component placements, name}; place {component(id|name), at, rotate?}; explode {id}; components
 - room_info {name}: READ-ONLY, a room by name, matched loosely ("master" finds "Primary Bedroom", "bed 2" finds "Bedroom 2"; ambiguous names list the candidates): its floor area (between wall centerlines) in m² AND ft², perimeter, size, level. Answer area/size questions with it; never compute areas yourself.
 - check {group?, tolerance?=0.01}: READ-ONLY, measured facts about the model (or one group): overall and per-group sizes, counts by name (doors, windows, stairs), solids closed or open, floating parts (resting on nothing), overlapping parts, and rooms (floor area, enclosed, which rooms connect through doorways, reachable from an exterior door, unreachable list). Use it to test your own work instead of assuming it; `problems` lists what is wrong, in words

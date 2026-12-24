@@ -1806,7 +1806,7 @@ export default {
   "app.bg.default": "Polos dengan grid",
   "app.extensions": "Ekstensi",
   "app.lineWeights": "Ketebalan garis",
-  "app.closeFirst": "Tutup komponen yang sedang Anda edit dulu: tidak bisa menempatkan ke dalam komponen saat mengedit satu.",
+  "app.closeFirst": "Tutup komponen yang sedang Anda edit dulu.",
   "app.trayEmpty": "Pilih sesuatu untuk melihat detailnya.",
   "app.document": "Dokumen",
   "app.groups": "Grup",

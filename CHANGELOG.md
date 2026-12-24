@@ -12,12 +12,17 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Sharp corners on curves.** While you edit a curve, pick a point and choose **Sharp corner**: the curve is straight
   between two corners and bends through the other points.
 - **Perspective on or off for a Layout view.** A 3D view on a page has a **Perspective** box; off, it is parallel and to scale.
+- **Open a component inside a component.** Double-click a desk, then a leg in it, and edit the leg: every desk
+  changes. Esc or a click outside steps out one level. While a component is open you can select its parts, and placing
+  from the Library puts the new part inside it.
 - **Replace selected.** Select components, then right-click another one in the Library (one already in the model, a
   saved part or a built-in) to swap them in place, in one undo step. Each keeps its tag, its material and the name you
   gave it. A part inside a component keeps its top where it was. A part on its own in the model or in a group keeps its
   bottom, and doors and windows keep their head height. **Replace selected, keep bottom** keeps the bottom of any part.
 
 ### Changed
+- The `close` command steps out one level; `{"cmd":"close","all":true}` goes back to the model. While a component is
+  open, `edit` opens only what is inside it.
 - **Make unique on several parts.** The selected copies of a component now get one new component to share. If you
   select every copy, that component stays as it is.
 - **Make component from components.** Select components, alone or with faces and groups, to wrap them in a new one.
@@ -31,6 +36,9 @@ What changed in each SketchCraft release, newest first. The format follows
 - **A curve that closes a shape makes a face,** as lines do, whichever is drawn first. Before, a shape with more than about
   14 edges got none.
 - **Editing a welded outline keeps its straight sides.** Lines welded to a curve stay lines when you move the curve's points.
+- The copy of a component you double-click is the one you edit, not the first one placed.
+- Exploding a component no longer loses the components placed inside it.
+- Explode, Vertex Paint and listing components work while a component is open.
 
 ## [0.3.26] - 2026-12-23
 

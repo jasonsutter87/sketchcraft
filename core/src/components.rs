@@ -144,6 +144,20 @@ impl Model {
         out
     }
 
+    pub(crate) fn faces_placed_in(&self, root: &Model, t: DMat4) -> Vec<WFace> {
+        let mut out = Vec::new();
+        self.collect_faces(root, t, None, None, None, &Default::default(), &mut out, 1, None);
+        out.retain(|f| f.face.is_none());
+        out
+    }
+
+    pub(crate) fn edges_placed_in(&self, root: &Model, t: DMat4) -> Vec<WEdge> {
+        let mut out = Vec::new();
+        self.collect_edges(root, t, None, &Default::default(), &std::sync::Arc::from(Vec::new()), None, &mut out, 1, None);
+        out.retain(|e| !e.path.is_empty());
+        out
+    }
+
     /// What a component definition draws, in its own coordinates (the placement's transform not applied), with every
     /// placement inside it expanded: what each copy of it adds to `world_faces` (#33, instancing). `owner` is `Some(0)`.
     pub(crate) fn definition_faces(root: &Model, def: &Definition) -> Vec<WFace> {
@@ -574,10 +588,15 @@ impl Model {
         let did = self.new_id();
         self.definitions.insert(did, Definition { name: name.clone(), model: std::sync::Arc::new(def), attrs: Default::default(), source: None, cuts: false, face_me: false, cut: None });
 
+        let floor = self.next_id;
         let here = self.container_mut(ctx);
+        here.next_id = here.next_id.max(floor);
         let inst = here.new_id();
         let parent = shared_parent.unwrap_or(here.active_group);
         here.instances.insert(inst, Instance { parent, def: did, name, transform: DMat4::from_translation(lo), tag: None, hidden: false, attrs: Default::default() });
+        let used = here.next_id;
+        self.next_id = self.next_id.max(used);
+
         // the points that went into the component are the component's now: anchors follow them to the placement
         self.note_remap(true, || crate::anchors::Remap::Vertices { scope: ctx, from_path: Vec::new(), to_path: vec![inst], map: map.iter().map(|(a, b)| (*a, *b)).collect() });
         Ok(inst)
@@ -788,7 +807,12 @@ impl Model {
         let def = self.definitions[&i.def].model.clone();
         let gid = self.new_id();
         let cut = self.definitions[&i.def].cut.clone();
-        self.groups.insert(gid, Group { name: i.name.clone(), cut, ..Default::default() });
+        self.groups.insert(gid, Group { name: i.name.clone(), parent: i.parent, cut, ..Default::default() });
+        for child in def.instances.values() {
+            self.check_deadline()?;
+            let id = self.new_id();
+            self.instances.insert(id, Instance { parent: Some(gid), transform: i.transform * child.transform, ..child.clone() });
+        }
         let mut map: HashMap<Id, Id> = HashMap::new();
         // one lookup of the edges by their ends (a search of every edge for each of the component's made this quadratic)
         let mut look = crate::model::Lookup::default();

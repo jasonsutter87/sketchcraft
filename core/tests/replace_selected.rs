@@ -1123,3 +1123,118 @@ fn copies_of_a_turned_and_stretched_part_are_taken_along_its_own_red_axis() {
     replace(&mut e, &[a], row);
     assert_span(span(&e, a), [-1.0, 0.0, 0.0], [0.0, 4.0, 1.0]);
 }
+
+fn drawers(e: &mut Engine) -> (u32, u32, u32, u32) {
+    let (handle, short) = boxed(e, "Handle", 0.0, [0.1, 0.1, 0.1]);
+    let (drawer, inner_handle) = wrapped(e, handle);
+    let (desk, inner_drawer) = wrapped(e, drawer);
+    e.model.instances.get_mut(&desk).unwrap().transform = DMat4::from_translation(DVec3::new(0.0, 0.0, 1.0));
+    assert_eq!(e.model.definitions.len(), 3, "{short}");
+    (desk, inner_drawer, inner_handle, short)
+}
+
+fn def_in(e: &Engine, component: u32, inst: u32) -> u32 {
+    e.model.definitions[&component].model.instances[&inst].def
+}
+
+#[test]
+fn a_handle_two_components_deep_keeps_its_top() {
+    let mut e = Engine::new();
+    let (desk, drawer, handle, _) = drawers(&mut e);
+    let (_, long) = boxed(&mut e, "Long handle", 8.0, [0.1, 0.1, 0.3]);
+    let desk_def = instance(&e, desk).def;
+    let second = place(&mut e, desk_def, 3.0);
+    let was = [span(&e, desk), span(&e, second)];
+
+    ok(&mut e, json!({"cmd": "edit", "id": desk}));
+    ok(&mut e, json!({"cmd": "edit", "id": drawer}));
+    replace(&mut e, &[handle], long);
+    ok(&mut e, json!({"cmd": "close", "all": true}));
+
+    for (was, shown) in was.into_iter().zip([desk, second]) {
+        let now = span(&e, shown);
+        assert!((now.1.z - was.1.z).abs() < 1e-9, "{now:?} {was:?}");
+        assert!((now.0.z - (was.0.z - 0.2)).abs() < 1e-9, "{now:?} {was:?}");
+    }
+}
+
+fn make_unique_in_an_opened_component(levels: usize) {
+    let mut e = Engine::new();
+    let (desk, drawer, handle, short) = drawers(&mut e);
+    let desk_def = instance(&e, desk).def;
+    let drawer_def = def_in(&e, desk_def, drawer);
+    let path = [desk, drawer];
+    let (open, part, shared) = match levels {
+        1 => (desk_def, drawer, drawer_def),
+        _ => (drawer_def, handle, short),
+    };
+    place(&mut e, shared, 5.0);
+
+    for id in &path[..levels] {
+        ok(&mut e, json!({"cmd": "edit", "id": id}));
+    }
+    let r = ok(&mut e, json!({"cmd": "make_unique", "id": part}));
+    ok(&mut e, json!({"cmd": "close", "all": true}));
+
+    let copy = id(&r["component"]);
+    assert_ne!(copy, shared, "{r}");
+    assert_eq!(def_in(&e, open, part), copy);
+    let outside = e.model.instances.values().filter(|i| i.def == shared).count();
+    assert_eq!(outside, 1);
+}
+
+#[test]
+fn make_unique_one_component_deep_counts_placements_in_the_whole_model() {
+    make_unique_in_an_opened_component(1);
+}
+
+#[test]
+fn make_unique_two_components_deep_counts_placements_in_the_whole_model() {
+    make_unique_in_an_opened_component(2);
+}
+
+#[test]
+fn a_door_from_a_low_window_inside_an_opened_component_stands_on_the_wall_foot_and_cuts() {
+    let mut e = Engine::new();
+    let g = id(&ok(&mut e, json!({"cmd": "wall", "points": [[0, 0, 0], [6, 0, 0]], "thickness": 0.2, "height": 2.7}))["group"]);
+    let window = id(&ok(&mut e, json!({"cmd": "insert", "asset": "window", "at": [3, -0.1, 0.3]}))["instance"]);
+    let made = ok(&mut e, json!({"cmd": "make_component", "ids": [g, window], "name": "Facade"}));
+    let facade = id(&made["instance"]);
+    let def = instance(&e, facade).def;
+    let origin = instance(&e, facade).transform.w_axis.truncate();
+    let inner = *e.model.definitions[&def].model.instances.keys().next().unwrap();
+
+    ok(&mut e, json!({"cmd": "edit", "id": facade}));
+    ok(&mut e, json!({"cmd": "replace_component", "ids": [inner], "asset": "door"}));
+    ok(&mut e, json!({"cmd": "close"}));
+
+    let model = &e.model.definitions[&def].model;
+    let placed = &model.instances[&inner];
+    let height = placed.transform.w_axis.z + origin.z;
+    let open_at = |z: f64| {
+        let p = DVec3::new(3.6, -0.1, z) - origin;
+        !model.faces.keys().any(|&k| model.contains(k, p))
+    };
+    assert!(height.abs() < 1e-6, "{height}");
+    assert!(open_at(0.1));
+    assert!(open_at(1.9));
+    assert!(!open_at(2.4));
+}
+
+#[test]
+fn a_taller_door_inside_an_opened_component_stays_on_the_wall_foot() {
+    let mut e = Engine::new();
+    let (g, front) = wall(&mut e);
+    let (short, _) = opening(&mut e, front, "door", 3.0, 0.9, 1.6, 0.0);
+    let facade = id(&ok(&mut e, json!({"cmd": "make_component", "ids": [g, short], "name": "Facade"}))["instance"]);
+    let def = instance(&e, facade).def;
+    let inner = *e.model.definitions[&def].model.instances.keys().next().unwrap();
+
+    ok(&mut e, json!({"cmd": "edit", "id": facade}));
+    ok(&mut e, json!({"cmd": "replace_component", "ids": [inner], "asset": "door"}));
+    ok(&mut e, json!({"cmd": "close"}));
+
+    let placed = e.model.definitions[&def].model.instances[&inner].transform;
+    let world = instance(&e, facade).transform * placed;
+    assert!(world.w_axis.z.abs() < 1e-6, "{:?}", world.w_axis);
+}
