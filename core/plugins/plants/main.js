@@ -176,6 +176,7 @@ async function buildPlant(ctx, plant, name, at) {
       await ctx.run({ cmd: "material", name: bm.name, color: bm.color, roughness: bm.rough ?? 0.9, metalness: 0 });
     }
   }
+  if (ctx.progress) ctx.progress(`Building ${plant.parts.reduce((n, p) => n + tris(p), 0).toLocaleString("en-US")} triangles...`);
   const outer = await ctx.run({ cmd: "begin_group", name });
   if (!outer.ok) return null;
   const inner = [];
@@ -185,8 +186,8 @@ async function buildPlant(ctx, plant, name, at) {
       const g = await ctx.run({ cmd: "begin_group", name: part.name });
       if (!g.ok) continue;
       const faceIds = [];
-      for (let at = 0; at < part.faces.length; at += 5000) {
-        const r = await ctx.run({ cmd: "polygons", exact: true, items: part.faces.slice(at, at + 5000) });
+      for (let at = 0; at < part.faces.length; at += 20000) {
+        const r = await ctx.run({ cmd: "polygons", exact: true, items: part.faces.slice(at, at + 20000) });
         if (r.ok) for (const f of r.faces) if (f != null) faceIds.push(f);
       }
       await ctx.run({ cmd: "end_group" });
@@ -690,7 +691,7 @@ function cardFoliage(g, P, D, o, cols, rnd, spec) {
     let c = [a[0] + (rnd() - 0.5) * 2 * r, a[1] + (rnd() - 0.5) * 2 * r, a[2] + (rnd() - 0.5) * 2 * r * 0.8];
     if (rnd() < (spec.fill ?? 0)) {
       // a card in the crown's outer shell, so the outline is round whatever the branches did
-      const z = lerp(P.zBase + h * 0.1, P.H - size * 0.4, Math.pow(rnd(), 0.85));
+      const z = lerp(P.zBase + h * (spec.floor ?? 0.1), P.H - size * 0.4, Math.pow(rnd(), 0.85));
       const w = P.R * P.profile(clamp((z - P.zBase) / h, 0, 1)) * between(rnd, 0.55, 0.98);
       const an = rnd() * 6.28;
       c = [P.cx + Math.cos(an) * w, P.cy + Math.sin(an) * w, z];
@@ -713,19 +714,54 @@ function cardFoliage(g, P, D, o, cols, rnd, spec) {
   return { parts, centres };
 }
 
+
+/** A small flat leaf card (two triangles) at c, facing nrm, L long and W wide. */
+function addCard(part, c, nrm, L, W, rnd) {
+  let t1 = cross(nrm, [rnd() - 0.5, rnd() - 0.5, rnd() - 0.5]);
+  if (len(t1) < 1e-4) t1 = [1, 0, 0];
+  t1 = norm(t1);
+  const t2 = cross(nrm, t1);
+  const p = [add(c, mul(t1, L)), add(c, mul(t2, W * 0.5)), add(c, mul(t1, -L * 0.45)), add(c, mul(t2, -W * 0.5))].map(round6);
+  part.faces.push([p[0], p[1], p[2]], [p[0], p[2], p[3]]);
+}
+
+/** Three two-sided needle parts (light, mid, shade). */
+function needleParts(cols) {
+  const mk = (name, c, back) => newPart(name, material(name, c, 0.9), { twoSided: true, backMaterial: material(name + " underside", mix(c, back, 0.3), 0.9) });
+  return [mk("Needles (new growth)", cols[0], [0.8, 0.95, 0.5]), mk("Needles", cols[1], [0.55, 0.75, 0.4]), mk("Needles (shade)", cols[2], [0.4, 0.55, 0.35])];
+}
+
+/** A tuft of `n` needles fanning from p along dir, each about L long: thin triangles you can see between. */
+function needleTuft(part, p, dir, L, n, rnd, fan = 0.55) {
+  for (let k = 0; k < n; k++) {
+    const nd = norm(add(dir, [(rnd() - 0.5) * 2 * fan, (rnd() - 0.5) * 2 * fan, (rnd() - 0.5) * 2 * fan]));
+    let sd = cross(nd, [rnd() - 0.5, rnd() - 0.5, rnd() - 0.5]);
+    if (len(sd) < 1e-4) sd = [1, 0, 0];
+    sd = norm(sd);
+    const l = L * between(rnd, 0.7, 1.1), w = L * 0.09;
+    part.faces.push([round6(add(p, mul(sd, -w))), round6(add(p, mul(sd, w))), round6(add(p, mul(nd, l)))]);
+  }
+}
+
 /** Little flowers (octahedra) scattered on the outside of the leaf clumps. */
 function flowersOn(centres, o, rnd, D, count) {
   const hexc = FLOWER[o.flowers];
   if (!hexc || !count) return null;
   const part = newPart("Flowers", material("Flowers", rgb(hexc), 0.7));
-  for (let j = 0; j < count; j++) {
+  // small clusters of three to five blooms
+  const clusters = D.i === 0 ? count : Math.max(1, Math.round(count / 4));
+  for (let j = 0; j < clusters; j++) {
     const [c, s] = centres[Math.floor(rnd() * centres.length)];
     const a = rnd() * 6.28, e = between(rnd, -0.2, 1) * 1.2;
     const dir = norm([Math.cos(a) * Math.cos(e), Math.sin(a) * Math.cos(e), Math.sin(e)]);
-    const p = add(c, mul(dir, s * 0.95));
-    const r = Math.max(0.01, s * 0.18);
-    const o6 = [[r, 0, 0], [-r, 0, 0], [0, r, 0], [0, -r, 0], [0, 0, r], [0, 0, -r]].map((q) => round6(add(p, q)));
-    for (const [a1, b1, c1] of [[0, 2, 4], [2, 1, 4], [1, 3, 4], [3, 0, 4], [2, 0, 5], [1, 2, 5], [3, 1, 5], [0, 3, 5]]) part.faces.push([o6[a1], o6[b1], o6[c1]]);
+    const base = add(c, mul(dir, s * 0.95));
+    const per = D.i === 0 ? 1 : 3 + Math.floor(rnd() * 3);
+    for (let m = 0; m < per; m++) {
+      const p = per === 1 ? base : add(base, [(rnd() - 0.5) * s * 0.5, (rnd() - 0.5) * s * 0.5, (rnd() - 0.5) * s * 0.4]);
+      const r = Math.max(0.008, s * (D.i === 0 ? 0.18 : 0.1));
+      const o6 = [[r, 0, 0], [-r, 0, 0], [0, r, 0], [0, -r, 0], [0, 0, r], [0, 0, -r]].map((q) => round6(add(p, q)));
+      for (const [a1, b1, c1] of [[0, 2, 4], [2, 1, 4], [1, 3, 4], [3, 0, 4], [2, 0, 5], [1, 2, 5], [3, 1, 5], [0, 3, 5]]) part.faces.push([o6[a1], o6[b1], o6[c1]]);
+    }
   }
   return part;
 }
@@ -906,6 +942,7 @@ function willowStrands(parts, g, P, D, o, cols, rnd) {
 // ---- conifers ------------------------------------------------------------------------------------------------------
 
 function conifer(o, H, S, D, rnd) {
+  if (D.i > 0) return coniferTufts(o, H, S, D, rnd);
   if (o.style === "Pine") return deciduous(o, H, S, D, rnd, "pine");
   const R = S / 2;
   const cols = leafColours(o, true);
@@ -1032,6 +1069,109 @@ function conifer(o, H, S, D, rnd) {
   return { parts };
 }
 
+
+/**
+ * Pine, spruce and cypress at Medium and Detailed: real branches carrying tufts of needles (thin triangles you see through), not
+ * stacked cones. Pine: a bare reddish trunk and an open, irregular crown of upswept branches. Spruce: layers of drooping branches.
+ * Cypress: a narrow dense flame of short upright tufts.
+ */
+function coniferTufts(o, H, S, D, rnd) {
+  const style = o.style;
+  const R = S / 2;
+  const cols = leafColours(o, true);
+  const needles = needleParts(cols);
+  const barkHex = style === "Pine" ? "#8f4d33" : style === "Cypress" ? "#5a4636" : "#5b4030";
+  const bark = newPart("Trunk and branches", material("Bark", rgb(barkHex), 0.95), { soften: true });
+  const pine = style === "Pine", cypress = style === "Cypress";
+  const trunkR = Math.max(0.02, H * (pine ? 0.022 : cypress ? 0.012 : 0.018));
+  const bare = H * (pine ? 0.4 : cypress ? 0.04 : 0.08);
+  const nT = 10;
+  const ph = rnd() * 6.28;
+  const sway = H * (pine ? 0.018 : 0.006);
+  const trunk = [], trad = [];
+  for (let i = 0; i <= nT; i++) {
+    const s = i / nT;
+    trunk.push(round6([Math.sin(s * 3 + ph) * sway * s, Math.cos(s * 2.4 + ph) * sway * s, H * 0.985 * s]));
+    trad.push(trunkR * (1 - 0.95 * Math.pow(s, pine ? 0.7 : 0.9)) * (1 + 0.6 * Math.exp(-s * 22)));
+  }
+  trad[nT] = 0;
+  const tm = barkMod(rnd, nT, 0.5, 0.1, H);
+  tube(bark, trunk, trad, D.i === 1 ? 7 : 9, (i, a) => tm(i, a, trunk[i][2]));
+  const at = (z) => {
+    const s = clamp(z / (H * 0.985), 0, 1) * nT;
+    const i = Math.min(nT - 1, Math.floor(s));
+    return { p: mix(trunk[i], trunk[i + 1], s - i), r: lerp(trad[i], trad[i + 1], s - i) };
+  };
+  const tone = (u) => (rnd() < 0.15 + 0.5 * u ? 0 : rnd() < 0.6 ? 1 : 2);
+  const tuftL = H * (cypress ? 0.05 : pine ? 0.085 : 0.055);
+  const nNeedles = pine ? 9 : D.i === 1 ? 5 : 7;
+  if (cypress) {
+    const count = [0, 750, 1700][D.i];
+    for (let j = 0; j < count; j++) {
+      const u = Math.pow(rnd(), 0.9);
+      const z = lerp(bare + H * 0.04, H * 0.97, u);
+      const prof = Math.pow(Math.sin(Math.PI * (0.1 + 0.85 * Math.pow(u, 0.6))), 0.75) * (1 - 0.15 * u);
+      const rr = R * prof * between(rnd, 0.35, 1);
+      const a = rnd() * 6.28;
+      const p = [Math.cos(a) * rr, Math.sin(a) * rr, z];
+      const dir = norm([Math.cos(a) * 0.45, Math.sin(a) * 0.45, 1]);
+      needleTuft(needles[tone(u * 0.8 + rr / R * 0.2)], p, dir, tuftL * between(rnd, 0.8, 1.2), nNeedles - 1, rnd, 0.4);
+    }
+    // a few bare-ish twigs inside, so it is not a solid column
+    for (let k = 0; k < 6; k++) {
+      const z = lerp(bare, H * 0.6, k / 5), a = rnd() * 6.28;
+      const { p, r } = at(z);
+      const e = [p[0] + Math.cos(a) * R * 0.35, p[1] + Math.sin(a) * R * 0.35, z + H * 0.08];
+      tube(bark, [p, e].map(round6), [Math.max(0.004, r * 0.35), 0.002], 3);
+    }
+    return { parts: [bark, ...needles] };
+  }
+  const tiers = pine ? [0, 10, 16][D.i] : [0, 12, 20][D.i];
+  for (let j = 0; j < tiers; j++) {
+    const u = j / (tiers - 1);
+    const z0 = bare, z1 = H * (pine ? 0.93 : 0.95);
+    const z = lerp(z0, z1, u) + (pine ? between(rnd, -0.03, 0.03) * H : 0);
+    const per = pine ? 3 + Math.floor(rnd() * 3) + (D.i === 2 ? 1 : 0) : 5 + (j % 2) + (D.i === 2 ? 1 : 0);
+    const base = rnd() * 6.28;
+    const profile = pine ? (0.4 + 0.6 * Math.pow(1 - u, 0.6)) * (0.75 + 0.5 * rnd()) : Math.pow(1 - u, 0.9) * 0.94 + 0.07;
+    for (let k = 0; k < per; k++) {
+      const a = base + (k / per) * 2 * Math.PI + between(rnd, -0.35, 0.35);
+      const reach = R * profile * between(rnd, 0.7, 1.1);
+      if (reach < 0.15) continue;
+      const { p, r } = at(z + between(rnd, -0.02, 0.02) * H);
+      const h = [Math.cos(a), Math.sin(a)];
+      const m = pine ? 5 : 6;
+      // pine: starts out then sweeps up; spruce: out and down, the tip turning up
+      const rise = pine ? between(rnd, 0.22, 0.4) + 0.2 * u : 0;
+      const droop = pine ? 0 : between(rnd, 0.16, 0.26) + 0.1 * (1 - u);
+      const pts = [], rad = [];
+      for (let i = 0; i <= m; i++) {
+        const s = i / m;
+        pts.push(round6([p[0] + h[0] * reach * s, p[1] + h[1] * reach * s, p[2] + reach * (pine ? rise * s + 0.25 * s * s : 0.04 * s - droop * s * s + 0.16 * s ** 4)]));
+        rad.push(Math.max(0.003, r * 0.4 * (1 - s)));
+      }
+      rad[m] = 0;
+      tube(bark, pts, rad, 3);
+      // needle tufts along the outer part of the branch and at its end
+      const start = pine ? 0.55 : 0.2;
+      for (let i = 1; i <= m; i++) {
+        const s = i / m;
+        if (s < start) continue;
+        const tang = norm(sub(pts[i], pts[i - 1]));
+        const tufts = i === m ? (pine ? 6 : 3) : pine ? 3 : D.i === 1 ? 2 : 3;
+        for (let q = 0; q < tufts; q++) {
+          const dir = pine ? norm(add(tang, [0, 0, 0.5 + rnd() * 0.4])) : norm(add(mul(tang, 0.4), [(rnd() - 0.5) * 0.8 * -h[1], (rnd() - 0.5) * 0.8 * h[0], -0.7 - rnd() * 0.3]));
+          const sd = pine ? [(rnd() - 0.5) * 0.04, (rnd() - 0.5) * 0.04, 0] : [0, 0, 0];
+          needleTuft(needles[tone(u)], add(pts[i], sd), dir, tuftL * between(rnd, 0.8, 1.25) * (pine && i === m ? 1.2 : 1), nNeedles, rnd, 0.6);
+        }
+      }
+    }
+  }
+  // the leader's own tuft
+  needleTuft(needles[0], [0, 0, H * 0.96], [0, 0, 1], tuftL * 1.3, nNeedles, rnd, 0.5);
+  return { parts: [bark, ...needles] };
+}
+
 // ---- palms ---------------------------------------------------------------------------------------------------------
 
 /** One frond: an arching rachis with leaflets either side; `leaf` is the ribbon part, `rach` the stalk part. */
@@ -1127,7 +1267,9 @@ function shrub(o, H, S, D, rnd, nScale = 1) {
   let centres = [];
   if (!win) {
     const n = Math.round([9, 24, 40][D.i] * nScale);
-    const f = foliage(g.tips, P, D, o, cols, rnd, { n, cover: 2.6, tipShare: 0.6, flat: 0.8, volume: 0.9, floor: 0 });
+    const f = D.i === 0
+      ? foliage(g.tips, P, D, o, cols, rnd, { n, cover: 2.6, tipShare: 0.6, flat: 0.8, volume: 0.9, floor: 0 })
+      : cardFoliage(g, P, D, o, cols, rnd, { cards: Math.round([0, 1000, 3000][D.i] * nScale), size: Math.max(0.03, H * 0.06), spread: 1.3, from: 0.3, wide: 0.7, weightTip: true, deep: 1, up: 0.4, fill: 0.35, floor: 0.22 });
     parts.push(...f.parts);
     centres = f.centres;
   }
@@ -1141,7 +1283,7 @@ function shrub(o, H, S, D, rnd, nScale = 1) {
 function hedge(o, H, S, D, rnd) {
   const L = o.hedgeLength;
   const cols = leafColours(o, true);
-  const body = newPart("Hedge", material("Hedge", mix(cols[1], cols[2], 0.35), 0.95), { soften: true });
+  const body = newPart("Hedge", material("Hedge", D.i === 0 ? mix(cols[1], cols[2], 0.35) : mix(cols[2], [0.1, 0.18, 0.08], 0.4), 0.95), { soften: true });
   const T = S;
   const rr = Math.min(T * 0.3, H * 0.22);
   // the profile, counter-clockwise seen from +x (y across, z up): flat base, upright sides, rounded top corners
@@ -1183,18 +1325,26 @@ function hedge(o, H, S, D, rnd) {
   const parts = [body];
   void ring0;
   if (D.i > 0) {
-    // lumps of leaf standing proud of the clipped surface, light on top and darker on the sides
-    const lump = [newPart("Leaf lumps", material("Hedge lumps", cols[0], 0.9), { soften: true }), newPart("Leaf lumps (shade)", material("Hedge lumps dark", cols[2], 0.92), { soften: true })];
-    const count = [0, 220, 420][D.i];
+    // many small leaf cards standing proud of the clipped surface: light on top, darker on the sides
+    const lv = [newPart("Leaves (light)", material("Hedge leaves light", cols[0], 0.9), { twoSided: true, backMaterial: material("Hedge leaves light underside", mix(cols[0], [0.8, 0.9, 0.5], 0.3), 0.9) }), newPart("Leaves", material("Hedge leaves", cols[1], 0.9), { twoSided: true, backMaterial: material("Hedge leaves underside", mix(cols[1], [0.6, 0.8, 0.4], 0.3), 0.9) }), newPart("Leaves (shade)", material("Hedge leaves shade", cols[2], 0.92), { twoSided: true, backMaterial: material("Hedge leaves shade underside", mix(cols[2], [0.5, 0.65, 0.35], 0.3), 0.92) })];
+    const cs = (0.045 + 0.04 * Math.min(H, 2)) * (D.i === 2 ? 0.75 : 1);
+    const cardArea = cs * 0.7 * cs * 1.45 * 0.5;
+    const count = Math.min(D.i === 2 ? 5200 : 2400, Math.round(([0, 1.3, 2.4][D.i] * (L * T + 2 * L * H)) / cardArea));
     for (let j = 0; j < count; j++) {
-      const x = between(rnd, -L / 2 + 0.05, L / 2 - 0.05);
-      const topSide = rnd() < 0.55;
+      const x = between(rnd, -L / 2 + 0.02, L / 2 - 0.02);
+      const topSide = rnd() < 0.5;
       const sg = rnd() < 0.5 ? -1 : 1;
-      const c = topSide ? [x, between(rnd, -T / 2 + rr, T / 2 - rr), H - 0.01] : [x, sg * (T / 2 - 0.005), between(rnd, H * 0.15, H - rr)];
-      const s = between(rnd, 0.07, 0.15) * Math.min(1.2, H + 0.3);
-      blob(lump[topSide ? 0 : 1], c, [s, s, s * 0.75], rnd() * 6.28, 0, 0.25, rnd, 0.7);
+      if (rnd() < 0.05) {
+        // the cut ends of the hedge are leafy too
+        addCard(lv[1 + (rnd() < 0.4 ? 1 : 0)], [sg * (L / 2 + between(rnd, -0.02, 0.03)), between(rnd, -T / 2, T / 2), between(rnd, H * 0.05, H)], norm([sg, (rnd() - 0.5) * 0.6, (rnd() - 0.5) * 0.6]), cs, cs * 0.7, rnd);
+        continue;
+      }
+      const c = topSide ? [x, between(rnd, -T / 2 + rr * 0.5, T / 2 - rr * 0.5), H + between(rnd, -0.02, 0.03)] : [x, sg * (T / 2 + between(rnd, -0.02, 0.03)), between(rnd, H * 0.08, H - rr * 0.5)];
+      const nrm = norm(topSide ? [(rnd() - 0.5) * 0.9, (rnd() - 0.5) * 0.9, 1] : [(rnd() - 0.5) * 0.9, sg + (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.7]);
+      const part = lv[topSide ? (rnd() < 0.6 ? 0 : 1) : rnd() < 0.45 ? 0 : rnd() < 0.6 ? 1 : 2];
+      addCard(part, c, nrm, cs * between(rnd, 0.7, 1.2), cs * 0.7, rnd);
     }
-    parts.push(...lump);
+    parts.push(...lv);
   }
   return { parts, fit: false };
 }

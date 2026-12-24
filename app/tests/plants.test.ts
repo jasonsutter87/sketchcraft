@@ -98,8 +98,42 @@ describe("Trees and plants: the working-out", () => {
     }
   });
 
+  it("makes pines, spruces, cypresses, shrubs and hedges from needle tufts and leaf cards at Medium and Detailed", () => {
+    for (const detail of ["Medium", "Detailed"]) {
+      for (const style of ["Pine", "Spruce", "Cypress"]) {
+        const plant = grow({ kind: "Conifer", style, detail, height: 10, spread: 5 });
+        const needles = plant.parts.filter((p: any) => /^Needles/.test(p.name));
+        expect(needles.every((p: any) => p.twoSided), `${style} ${detail}`).toBe(true);
+        // thin triangles, not stacked cones: lots of them, each small
+        const n = needles.reduce((c: number, p: any) => c + p.faces.length, 0);
+        expect(n, `${style} ${detail}`).toBeGreaterThan(detail === "Medium" ? 600 : 1500);
+        for (const p of needles) for (const f of p.faces.slice(0, 300)) {
+          const xs = f.map((q: number[]) => q[0]), ys = f.map((q: number[]) => q[1]), zs = f.map((q: number[]) => q[2]);
+          expect(Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), Math.max(...zs) - Math.min(...zs))).toBeLessThan(1.2);
+        }
+      }
+      // a pine: a bare reddish lower trunk, the branches start high
+      const pine = grow({ kind: "Conifer", style: "Pine", detail, height: 12, spread: 7 });
+      const bark = pine.parts.find((p: any) => p.name === "Trunk and branches");
+      expect(bark.material.color[0]).toBeGreaterThan(bark.material.color[2] * 1.8);
+      const lowReach = pine.parts.filter((p: any) => /^Needles/.test(p.name)).flatMap((p: any) => p.faces.flat()).filter((q: number[]) => q[2] < 12 * 0.33).length;
+      expect(lowReach).toBe(0);
+      // shrub and hedge: leaf cards
+      for (const kind of ["Shrub", "Hedge"]) {
+        const plant = grow({ kind, detail, height: 1.5, spread: kind === "Hedge" ? 0 : 1.8 });
+        const leaves = plant.parts.filter((p: any) => /^Leaves/.test(p.name));
+        expect(leaves.length, `${kind} ${detail}`).toBeGreaterThan(0);
+        expect(leaves.every((p: any) => p.twoSided), `${kind} ${detail}`).toBe(true);
+        expect(leaves.reduce((c: number, p: any) => c + p.faces.length / 2, 0), `${kind} ${detail}`).toBeGreaterThan(detail === "Medium" ? 400 : 1200);
+      }
+    }
+    // flowers come as small clusters
+    const fl = grow({ kind: "Shrub", detail: "Medium", flowers: "Pink", season: "Spring", height: 1.5, spread: 1.8 }).parts.find((p: any) => p.name === "Flowers");
+    expect(fl.faces.length).toBeGreaterThan(8 * 20);
+  });
+
   it("is finer at a higher detail, with the triangle count kept sensible", () => {
-    const limits: Record<string, number[]> = { "Broadleaf tree": [1500, 6500, 25000], Conifer: [300, 7000, 20000], Palm: [1500, 4000, 8000], Birch: [2000, 6500, 25000], Willow: [2500, 6500, 25000], Shrub: [1600, 7000, 18000], Hedge: [400, 6000, 12000], "Grass clump": [200, 1500, 4000], "Potted plant": [1800, 5000, 12000] };
+    const limits: Record<string, number[]> = { "Broadleaf tree": [1500, 6500, 25000], Conifer: [300, 6500, 25000], Palm: [1500, 4000, 8000], Birch: [2000, 6500, 25000], Willow: [2500, 6500, 25000], Shrub: [1600, 6500, 18000], Hedge: [400, 6500, 14000], "Grass clump": [200, 1500, 4000], "Potted plant": [1800, 5000, 12000] };
     for (const kind of KINDS) {
       const n = DETAILS.map((detail) => grow({ kind, detail }).triangles);
       expect(n[0], kind).toBeLessThan(n[1]);
