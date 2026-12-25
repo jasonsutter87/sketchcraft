@@ -103,8 +103,8 @@ sample file of its own (Trace a GIF has a dancing bird).
   over the picture, before anything is built. **Build** makes the rooms, walls, doors and windows (set the wall height and
   thickness first; stairs are optional) and runs the model check, which tells you if a room isn't closed in or has no
   door to it. One Undo takes the build back. It is plain image analysis, not a person's eye: one floor, straight walls,
-  and it reads walls best. Doors and windows are right most of the time on clean plans, less so on blurry scans, and
-  stairs are the weakest: look at the preview, then at the result.
+  and it reads walls best. Doors, windows and stairs are right nearly every time on clean plans; on a blurry scan one can
+  be missed or misread, so look at the preview, then at the result.
 
 - **Map region:** a real place from OpenStreetMap. Drag the map so the square
   sits over the place you want (or paste a latitude and longitude from any map

@@ -6,6 +6,11 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **Blueprint trace reads scans far better.** On our test scans it now finds every staircase (it found about one in three),
+  almost every door it reports is a door, and it sees more of the windows. Outside walls thicker than about 27 cm are found,
+  with thin partitions beside them, and a room's name or a door's leaf is no longer taken for a wall (#530).
+
 ### Fixed
 - **LayOut pages look like they did in LayOut.** A `.layout` page now shows its coloured shapes and pictures on the sheet,
   not only its lines, with pictures the right way up. The page keeps its own border and title block, without one of ours
