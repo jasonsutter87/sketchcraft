@@ -150,9 +150,22 @@ try {
   await setText('Width', '500mm');
   await setText('Shelves \\(open fronts have at least 3\\)', '2');
   await pick('Doors', 'Two');
+  // the model reaches the window late, so one from halfway the rebuild arrives after the new cabinet is selected
+  const slow = async (r) => {
+    const reply = await r.fetch();
+    await wait(1500);
+    await r.fulfill({ response: reply }).catch(() => {});
+  };
+  await p.route('**/scene.bin*', slow);
+  // and on a slow computer
+  const cpu = await p.context().newCDPSession(p);
+  await cpu.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await submit();
   await until(async () => (await parts()).length === 86 && !(await p.getByText('Cabinets is running…').count()), 60000);
   check((await parts()).length === 86, 'Rebuild: a shelf and a door more, 86 boards');
+  await wait(8000);
+  await cpu.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  await p.unroute('**/scene.bin*', slow);
   const after = await sel();
   check(after.groups.length === 1 && after.groups[0] !== picked[0], 'the new cabinet is selected');
   const ps2 = await parts();

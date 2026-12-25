@@ -1030,7 +1030,7 @@ fn add_scenes(m: &mut Model, file: &SkpFile, placements: &HashMap<u32, Id>, cuts
         let named = sc.cuts.as_deref().unwrap_or_default();
         let section = named.iter().find_map(|id| cuts.get(id).copied());
         cutting_parts += named.iter().any(|id| !cuts.contains_key(id)) as usize;
-        m.views.push(crate::model::View { name, eye: (at + c.eye * INCH).to_array(), target: (at + c.target * INCH).to_array(), fov: c.fov, photo: None, style: None, tags, hidden, section, only: None, axes: None, sun: None, active_tag: None });
+        m.views.push(crate::model::View { name, eye: (at + c.eye * INCH).to_array(), target: (at + c.target * INCH).to_array(), fov: c.fov, photo: None, style: Some(serde_json::json!({"parallel": !c.perspective})), tags, hidden, section, only: None, axes: None, sun: None, active_tag: None });
         n += 1;
     }
     (n, untagged, partly_hidden, cutting_parts)

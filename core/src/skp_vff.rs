@@ -386,8 +386,8 @@ pub fn parse(d: &[u8], version: String) -> Result<SkpFile> {
     Ok(file)
 }
 
-/// A camera record (0x34bc): the eye, the target and the up direction (inches), a perspective flag (0x34c2) and the
-/// field of view in degrees (0x34c4).
+/// A camera record (0x34bc): the eye, the target and the up direction (inches), a perspective flag (0x34c2), how
+/// tall a parallel view is (0x34c3, inches) and the field of view in degrees (0x34c4).
 fn camera_of(c: &Node) -> Option<crate::skp::SkpCamera> {
     let v = |t: u16| -> Option<DVec3> {
         let f = c.get(t)?.f64s();
@@ -396,6 +396,10 @@ fn camera_of(c: &Node) -> Option<crate::skp::SkpCamera> {
     let (eye, target, up) = (v(0x34bd)?, v(0x34be)?, v(0x34bf)?);
     let fov = c.get(0x34c4)?.f64s().first().copied()?;
     let perspective = c.get(0x34c2).is_none_or(|p| p.num() != 0);
+    // a parallel view has a height, not a field of view: the one that shows as much at the target (views keep a parallel
+    // camera that way)
+    let tall = c.get(0x34c3).and_then(|h| h.f64s().first().copied()).filter(|h| !perspective && h.is_finite() && *h > 0.0);
+    let fov = tall.map(|h| 2.0 * (0.5 * h / eye.distance(target)).atan().to_degrees()).filter(|f| f.is_finite()).map_or(fov, |f| f.clamp(1.0, 170.0));
     let sane = |p: DVec3| p.is_finite() && p.abs().max_element() < 1e7;
     let ok = sane(eye) && sane(target) && eye.distance(target) > 1e-6 && up.is_finite() && (up.length() - 1.0).abs() < 1e-3 && (1.0..=170.0).contains(&fov);
     ok.then_some(crate::skp::SkpCamera { eye, target, up, fov, perspective })
