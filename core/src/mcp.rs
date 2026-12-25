@@ -494,13 +494,12 @@ fn call(live: &mut Live, caller: &Caller, params: &Value, limits: Option<&Limite
                         lines.push(format!("stopped at: {}", quoted(c)));
                         break;
                     }
-                    let cmd = c["cmd"].as_str().unwrap_or("");
                     if let (Some(o), Some(w)) = (asking, &mut watch) {
-                        w.before(&o.borrow(), cmd, &live.engine.model);
+                        w.before(&o.borrow(), c, &live.engine.model);
                     }
                     let mut r = live.exec_as(caller, c);
                     if let (Some(o), Some(w)) = (asking, &mut watch) {
-                        w.after(&o.borrow(), cmd, &live.engine.model);
+                        w.after(&o.borrow(), c, &live.engine.model);
                     }
                     clean_reply(&mut r, Words::Ours);
                     lines.push(r.to_string());

@@ -328,3 +328,37 @@ fn the_agent_can_take_its_own_changes_of_form_back() {
     let (bad, text) = run(&mut r, &l, json!([{"cmd": "delete", "ids": out}]));
     assert!(bad, "{text}");
 }
+
+#[test]
+fn taking_a_door_out_asks_about_the_door_and_not_the_wall() {
+    let (mut r, _, drive) = room("door");
+    ok(&mut r.live, json!({"cmd": "scale", "ids": [drive], "center": [5, 0, 0], "factor": [4, 0.2, 3]}));
+    let face = r.live.engine.model.faces.iter().find(|(id, f)| f.group == Some(drive as _) && r.live.engine.model.normal(**id).y < -0.9).map(|(id, _)| *id).unwrap();
+    let door = ok(&mut r.live, json!({"cmd": "opening", "kind": "window", "host": face, "at": [7, 0, 1.5], "width": 1, "height": 1}));
+    let door = door["instance"].as_u64().or_else(|| door["ids"][0].as_u64()).unwrap_or_else(|| panic!("{door}"));
+    let l = limits(&r.live, &[], true, None);
+    let gone = json!([{"cmd": "delete", "ids": [door]}]);
+    let (bad, text) = run(&mut r, &l, gone.clone());
+    let v: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    assert!(bad && v["things"].as_array().unwrap().len() == 1 && v["things"][0]["id"] == door, "{text}");
+    let l = Limited::new(Limits { ask_deletes: true, may_delete: vec![door as _], ..Default::default() }, &r.live.engine.model);
+    done(&mut r, &l, gone);
+    let wall = a_face(&r, drive);
+    refused(&mut r, &l, "Drive", json!([{"cmd": "delete", "ids": [wall]}]));
+}
+
+#[test]
+fn a_yes_to_a_loose_face_is_not_one_to_the_next() {
+    let (mut r, _, _) = room("loose");
+    let [a, b] = [20.0, 30.0].map(|x| ok(&mut r.live, json!({"cmd": "rect", "from": [x, 0, 0], "to": [x + 1.0, 1, 0]}))["face"].clone());
+    let l = limits(&r.live, &[], true, None);
+    // a new group round it doesn't make it the agent's
+    refused(&mut r, &l, "", json!([{"cmd": "group", "ids": [a], "name": "Mine"}, {"cmd": "undo"}, {"cmd": "delete", "ids": [a]}]));
+    let keys = keys_of(&mut r, &l, json!([{"cmd": "delete", "ids": [a]}]));
+    let l = Limited::new(Limits { ask_deletes: true, may_delete_also: keys, ..Default::default() }, &r.live.engine.model);
+    refused(&mut r, &l, "", json!([{"cmd": "delete", "ids": [b]}]));
+    done(&mut r, &l, json!([{"cmd": "delete", "ids": [a]}]));
+    done(&mut r, &l, json!([{"cmd": "group", "ids": [b], "name": "Mine"}]));
+    let mine = *r.live.engine.model.groups.iter().find(|(_, g)| g.name == "Mine").unwrap().0;
+    refused(&mut r, &l, "Mine", json!([{"cmd": "delete", "ids": [mine]}]));
+}

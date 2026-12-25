@@ -179,35 +179,44 @@ fn has_shape(m: &Model, k: &Key) -> bool {
     model_of(m, k.0).is_some_and(|m| m.faces.contains_key(&k.1) || m.edges.contains_key(&k.1))
 }
 
-/// Something else a person makes in a model (a page, a scene, a note, a guide...), by what it is and which one.
-type Extra = (&'static str, String);
+/// Something else a person makes in a model (a page, a scene, a note, a guide...): what it is, and its id or else its name.
+type Extra = (&'static str, Id, String);
 
-/// All of them, with their names.
-fn extras_of(m: &Model) -> BTreeMap<Extra, String> {
-    let mut out = BTreeMap::new();
-    let mut add = |kind: &'static str, which: String, name: &str| drop(out.insert((kind, which), if name.is_empty() { kind.to_string() } else { name.to_string() }));
-    m.sheets.iter().for_each(|(id, s)| add("sheet", id.to_string(), &s.name));
-    m.sheet_items.keys().for_each(|id| add("item", id.to_string(), ""));
-    m.views.iter().for_each(|v| add("scene", v.name.clone(), &v.name));
-    m.guides.iter().for_each(|g| add("guide", g.id.to_string(), ""));
-    m.annotations.iter().for_each(|a| add("note", a.id().to_string(), ""));
-    m.sections.iter().for_each(|s| add("section", s.id.to_string(), &s.name));
-    m.clouds.keys().for_each(|id| add("scan", id.to_string(), ""));
-    m.materials.keys().for_each(|n| add("material", n.clone(), n));
-    if m.anim.has_keys() {
-        add("animation", String::new(), "");
-    }
+/// All of them. (Looked at after every command, so nothing is written out here that has an id.)
+fn extras_of(m: &Model) -> BTreeSet<Extra> {
+    let ids = |kind: &'static str, id: Id| (kind, id, String::new());
+    let mut out: BTreeSet<Extra> = m.sheets.keys().map(|id| ids("sheet", *id)).collect();
+    out.extend(m.sheet_items.keys().map(|id| ids("item", *id)));
+    out.extend(m.guides.iter().map(|g| ids("guide", g.id)));
+    out.extend(m.annotations.iter().map(|a| ids("note", a.id())));
+    out.extend(m.sections.iter().map(|s| ids("section", s.id)));
+    out.extend(m.clouds.keys().map(|id| ids("scan", *id)));
+    out.extend(m.views.iter().map(|v| ("scene", 0, v.name.clone())));
+    out.extend(m.materials.keys().map(|n| ("material", 0, n.clone())));
+    out.extend(m.anim.has_keys().then(|| ids("animation", 0)));
     out
 }
 
-/// What a yes to deleting an extra is given by: no words of the model in it, as it goes through the agent and a command line.
-fn extra_key(e: &Extra) -> String {
-    format!("{}:{}", e.0, &crate::safety::sha256_hex(e.1.as_bytes())[..16])
+/// What the person calls it.
+fn extra_name(m: &Model, (kind, id, name): &Extra) -> String {
+    let own = match *kind {
+        "sheet" => m.sheets.get(id).map(|s| s.name.clone()),
+        "section" => m.sections.iter().find(|s| s.id == *id).map(|s| s.name.clone()),
+        _ => Some(name.clone()),
+    };
+    own.filter(|n| !n.is_empty()).unwrap_or_else(|| kind.to_string())
 }
 
-fn page_of(m: &Model, item: &str) -> Option<Extra> {
-    let item = m.sheet_items.get(&item.parse().ok()?)?;
-    Some(("sheet", item.sheet()?.to_string()))
+/// What a yes to deleting an extra is given by: no words of the model in it, as it goes through the agent and a command line.
+fn extra_key((kind, id, name): &Extra) -> String {
+    if name.is_empty() {
+        return format!("{kind}:{id}");
+    }
+    format!("{kind}:{}", &crate::safety::sha256_hex(name.as_bytes())[..16])
+}
+
+fn page_of(m: &Model, item: Id) -> Option<Extra> {
+    Some(("sheet", m.sheet_items.get(&item)?.sheet()?, String::new()))
 }
 
 /// The components something in the model is a placement of, at any depth.
@@ -236,14 +245,15 @@ impl Original {
         let shared = used_outside(m, &free);
         let mut parts: BTreeSet<Id> = free.iter().filter_map(|id| m.instances.get(id)).map(|i| i.def).filter(|d| !shared.contains(d)).collect();
         parts.extend(m.definitions.keys().filter(|d| said(&format!("part:{d}"))));
-        let loose = said("loose");
+        let all_loose = said("loose");
+        let loose: BTreeSet<Id> = also.iter().filter_map(|k| k.strip_prefix("loose:")?.parse().ok()).collect();
         let kept = |d: Option<Id>, own: Option<Id>| match (d, own) {
             (Some(d), _) => !parts.contains(&d),
             (None, Some(o)) => !free.contains(&o),
-            (None, None) => !loose,
+            (None, None) => !all_loose,
         };
-        let shapes = each_model(m).flat_map(|(d, m)| m.faces.iter().map(|(id, f)| (*id, f.group)).chain(m.edges.iter().map(|(id, e)| (*id, e.group))).filter(move |(_, g)| kept(d, *g)).map(move |(id, _)| (d, id)));
-        let extras = extras_of(m).into_keys().filter(|e| !said(&extra_key(e)) && !(e.0 == "item" && page_of(m, &e.1).is_some_and(|p| said(&extra_key(&p)))));
+        let shapes = each_model(m).flat_map(|(d, m)| m.faces.iter().map(|(id, f)| (*id, f.group)).chain(m.edges.iter().map(|(id, e)| (*id, e.group))).map(move |(id, g)| (d, id, g))).filter(|(d, id, g)| kept(*d, *g) && !(d.is_none() && g.is_none() && loose.contains(id))).map(|(d, id, _)| (d, id));
+        let extras = extras_of(m).into_iter().filter(|e| !said(&extra_key(e)) && !(e.0 == "item" && page_of(m, e.1).is_some_and(|p| said(&extra_key(&p)))));
         Original {
             things: things_of(m).into_iter().filter(|k| kept(k.0, Some(k.1))).collect(),
             shapes: shapes.collect(),
@@ -256,7 +266,7 @@ impl Original {
 
     /// Follow one call, command by command.
     pub fn watch(&self, m: &Model) -> Watch {
-        let mut w = Watch { new_things: self.new_things.clone(), new_shapes: self.new_shapes.clone(), emptied: self.emptied.clone(), extras: extras_of(m).into_keys().collect(), ..Watch::default() };
+        let mut w = Watch { new_things: self.new_things.clone(), new_shapes: self.new_shapes.clone(), emptied: self.emptied.clone(), extras: extras_of(m), ..Watch::default() };
         w.gone = self.things.iter().chain(&w.new_things).filter(|k| !has_thing(m, k)).copied().collect();
         w
     }
@@ -290,6 +300,26 @@ pub struct Watch {
     was: Option<(BTreeSet<Key>, BTreeSet<Key>, BTreeSet<Id>)>,
     /// a run of deleting commands: the shapes missing before the first of them
     run: Option<BTreeSet<Key>>,
+    /// the run is one delete of whole objects: the shapes in them. (Taking a door out closes its hole, which swaps the
+    /// wall's faces for whole ones; that takes nothing from the wall.)
+    aimed: Option<BTreeSet<Key>>,
+}
+
+/// The shapes in the objects a delete names; None when it names a face or an edge too.
+fn aimed_at(m: &Model, c: &serde_json::Value) -> Option<BTreeSet<Key>> {
+    let ids: Vec<Id> = c["ids"].as_array()?.iter().map(|v| v.as_u64().and_then(|v| Id::try_from(v).ok())).collect::<Option<_>>()?;
+    // (which model the ids are in depends on what is open: a number that is a shape in any of them counts as one)
+    if each_model(m).any(|(_, m)| ids.iter().any(|id| m.faces.contains_key(id) || m.edges.contains_key(id))) {
+        return None;
+    }
+    let mut out = BTreeSet::new();
+    for (d, m) in each_model(m).filter(|(_, m)| ids.iter().any(|id| m.groups.contains_key(id))) {
+        let all = m.subtrees(&ids);
+        let own = |g: Option<Id>| g.is_some_and(|g| all.contains(&g));
+        out.extend(m.faces.iter().filter(|(_, f)| own(f.group)).map(|(id, _)| (d, *id)));
+        out.extend(m.edges.iter().filter(|(_, e)| own(e.group)).map(|(id, _)| (d, *id)));
+    }
+    Some(out)
 }
 
 impl Watch {
@@ -307,13 +337,16 @@ impl Watch {
 
     fn end_run(&mut self, o: &Original, m: &Model) {
         let Some(shapes) = self.run.take() else { return };
-        let lost: Vec<Key> = self.missing(o, m).difference(&shapes).filter(|k| !k.0.is_some_and(|d| self.idle.contains(&d))).copied().collect();
+        let aimed = self.aimed.take();
+        let lost: Vec<Key> = self.missing(o, m).difference(&shapes).filter(|k| !k.0.is_some_and(|d| self.idle.contains(&d))).filter(|k| aimed.as_ref().is_none_or(|a| a.contains(k))).copied().collect();
         self.lost_shapes.extend(lost);
     }
 
-    pub fn before(&mut self, o: &Original, cmd: &str, m: &Model) {
+    pub fn before(&mut self, o: &Original, c: &serde_json::Value, m: &Model) {
+        let cmd = c["cmd"].as_str().unwrap_or("");
+        let aimed = if cmd == "delete" { aimed_at(m, c) } else { None };
         // stepping back is looked at on its own: what the agent made of something goes, and the thing itself is back
-        if cmd == "undo" || !deletes(cmd) {
+        if cmd == "undo" || !deletes(cmd) || aimed.is_some() || self.aimed.is_some() {
             self.end_run(o, m);
         }
         if self.run.is_none() {
@@ -322,14 +355,16 @@ impl Watch {
         if deletes(cmd) {
             if self.run.is_none() {
                 self.run = Some(self.missing(o, m));
+                self.aimed = aimed;
             }
             return;
         }
         self.was = keeps(cmd).then(|| (things_of(m), shapes_of(m), used(m)));
     }
 
-    pub fn after(&mut self, o: &Original, cmd: &str, m: &Model) {
-        let extras: BTreeSet<Extra> = extras_of(m).into_keys().collect();
+    pub fn after(&mut self, o: &Original, c: &serde_json::Value, m: &Model) {
+        let cmd = c["cmd"].as_str().unwrap_or("");
+        let extras = extras_of(m);
         let count = |all: &BTreeSet<Extra>, kind: &str| all.iter().filter(|e| e.0 == kind).count();
         for e in self.extras.difference(&extras) {
             // a scene or a material under another name is still there
@@ -368,6 +403,9 @@ impl Watch {
     pub fn deleted(&mut self, o: &Original, base: &Model, after: &Model) -> Vec<Thing> {
         self.end_run(o, after);
         let loose = || Thing { kind: "loose", id: None, name: String::new(), key: Some("loose".into()) };
+        // a yes to loose lines and faces is for these ones, unless they are too many to list
+        let mut bare: BTreeSet<Id> = BTreeSet::new();
+        let is_bare = |id: &Id| base.faces.get(id).map(|f| f.group).or_else(|| base.edges.get(id).map(|e| e.group)) == Some(None);
         // something inside a component: a placement of it, as that is what they see (of several, no single one can be meant)
         let named = |d: Option<Id>, own: Option<Id>| match d {
             None => own.map_or_else(loose, |id| object(base, id)),
@@ -389,6 +427,10 @@ impl Watch {
             }
         }
         for k in &self.lost_shapes {
+            if k.0.is_none() && is_bare(&k.1) {
+                bare.insert(k.1);
+                continue;
+            }
             match model_of(base, k.0).filter(|_| has_shape(base, k)) {
                 Some(m) => drop(out.insert(named(k.0, m.faces.get(&k.1).map(|f| f.group).or_else(|| m.edges.get(&k.1).map(|e| e.group)).flatten()))),
                 None => unknown = true,
@@ -398,18 +440,24 @@ impl Watch {
         if unknown {
             let from: Vec<Thing> = self.changed.iter().filter(|k| has_thing(base, k)).map(|k| named(k.0, Some(k.1))).collect();
             if from.is_empty() {
-                out.insert(loose());
+                bare.extend(o.shapes.iter().filter(|k| k.0.is_none() && is_bare(&k.1) && !has_shape(after, k)).map(|k| k.1));
+                if bare.is_empty() {
+                    out.insert(loose());
+                }
             }
             out.extend(from);
         }
-        let names = extras_of(base);
+        match bare.len() {
+            0..=100 => out.extend(bare.iter().map(|id| Thing { key: Some(format!("loose:{id}")), ..loose() })),
+            _ => drop(out.insert(loose())),
+        }
         for e in &self.lost_extras {
             // a page is named once, not with everything on it
-            if e.0 == "item" && page_of(base, &e.1).is_some_and(|p| self.lost_extras.contains(&p)) {
+            if e.0 == "item" && page_of(base, e.1).is_some_and(|p| self.lost_extras.contains(&p)) {
                 continue;
             }
             let kind = if e.0 == "material" { "material" } else { "setting" };
-            out.insert(Thing { kind, id: None, name: names.get(e).cloned().unwrap_or_else(|| e.0.to_string()), key: Some(extra_key(e)) });
+            out.insert(Thing { kind, id: None, name: extra_name(base, e), key: Some(extra_key(e)) });
         }
         out.into_iter().collect()
     }

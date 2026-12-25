@@ -149,11 +149,24 @@ const MAX_FILL_EDGES: usize = 800;
 /// ... and at most this many times that they start, end and cross: a scribble that crosses itself more is left to the triangulator.
 const MAX_FILL_HEIGHTS: usize = 20_000;
 
+/// How much work the tangled outlines of one cut may take together; the ones after that are left to the triangulator.
+pub struct FillBudget {
+    heights: usize,
+    /// edges looked at, height by height
+    looks: usize,
+}
+
+impl Default for FillBudget {
+    fn default() -> Self {
+        FillBudget { heights: 100_000, looks: 40_000_000 }
+    }
+}
+
 /// The triangles of a cut surface: what lies inside an odd number of the rings. A cut's outline can touch or cross itself
 /// (a door skin running into its frame, a stud wrapped in its board), which the triangulator doesn't take: it answers with
 /// triangles across the room (#942). When its triangles don't add up to the area the rings enclose, the surface is cut
 /// into level strips instead.
-pub fn fill(outer: &[DVec3], holes: &[Vec<DVec3>], n: DVec3) -> Vec<[DVec3; 3]> {
+pub fn fill(outer: &[DVec3], holes: &[Vec<DVec3>], n: DVec3, left: &mut FillBudget) -> Vec<[DVec3; 3]> {
     let tris = triangulate(outer, holes, n);
     let drawn: f64 = tris.iter().map(|[a, b, c]| (*b - *a).cross(*c - *a).length() / 2.0).sum();
     let ringed = area(outer) - holes.iter().map(|h| area(h)).sum::<f64>();
@@ -161,11 +174,11 @@ pub fn fill(outer: &[DVec3], holes: &[Vec<DVec3>], n: DVec3) -> Vec<[DVec3; 3]> 
     if (drawn - ringed).abs() <= 1e-3 * ringed.abs() + 1e-9 || edges > MAX_FILL_EDGES {
         return tris;
     }
-    fill_strips(outer, holes, n).unwrap_or(tris)
+    fill_strips(outer, holes, n, left).unwrap_or(tris)
 }
 
 /// The even-odd surface of the rings as strips between the heights where an edge starts, ends or meets another.
-fn fill_strips(outer: &[DVec3], holes: &[Vec<DVec3>], n: DVec3) -> Option<Vec<[DVec3; 3]>> {
+fn fill_strips(outer: &[DVec3], holes: &[Vec<DVec3>], n: DVec3, left: &mut FillBudget) -> Option<Vec<[DVec3; 3]>> {
     let n = n.try_normalize()?;
     let (u, v) = basis(n);
     let o = *outer.first()?;
@@ -185,7 +198,7 @@ fn fill_strips(outer: &[DVec3], holes: &[Vec<DVec3>], n: DVec3) -> Option<Vec<[D
     }
     for (i, (a, b)) in edges.iter().enumerate() {
         crate::deadline::poll();
-        if heights.len() > MAX_FILL_HEIGHTS {
+        if heights.len() > MAX_FILL_HEIGHTS.min(left.heights) {
             return None;
         }
         for (c, d) in &edges[i + 1..] {
@@ -200,8 +213,17 @@ fn fill_strips(outer: &[DVec3], holes: &[Vec<DVec3>], n: DVec3) -> Option<Vec<[D
             }
         }
     }
+    let pairs = edges.len() * edges.len() / 2;
     heights.sort_by(f64::total_cmp);
     heights.dedup_by(|b, a| *b - *a < 1e-7);
+    let looks = pairs + heights.len() * edges.len();
+    if looks > left.looks || heights.len() > left.heights {
+        // (finding that out was work too)
+        left.looks = left.looks.saturating_sub(pairs);
+        return None;
+    }
+    left.looks -= looks;
+    left.heights -= heights.len();
     let to3 = |x: f64, y: f64| o + u * x + v * y;
     let at = |e: usize, y: f64| {
         let (a, b) = edges[e];

@@ -164,7 +164,7 @@ fn a_cut_outline_that_touches_or_crosses_itself_is_filled_inside_only() {
     let p = |x: f64, z: f64| DVec3::new(x, 0.0, z);
     let fill = |r: &[DVec3], holes: &[Vec<DVec3>]| {
         let both = [DVec3::Y, -DVec3::Y].map(|n| {
-            let t = sketchcraft::geom::fill(r, holes, n);
+            let t = sketchcraft::geom::fill(r, holes, n, &mut Default::default());
             assert!(t.iter().all(|t| (t[1] - t[0]).cross(t[2] - t[0]).dot(n) > 0.0));
             t.iter().map(|t| (t[1] - t[0]).cross(t[2] - t[0]).length() / 2.0).sum::<f64>()
         });
@@ -186,8 +186,8 @@ fn a_cut_outline_that_touches_or_crosses_itself_is_filled_inside_only() {
     let sq = |a: f64, b: f64| vec![p(a, a), p(b, a), p(b, b), p(a, b)];
     assert!((fill(&sq(0.0, 3.0), &[sq(1.0, 2.0)]) - 8.0).abs() < 1e-9);
     // nothing to fill, or a broken point: no panic
-    assert_eq!(sketchcraft::geom::fill(&[p(0.0, 0.0), p(1.0, 0.0), p(2.0, 0.0), p(1.0, 0.0)], &[], DVec3::Y).len(), 0);
-    sketchcraft::geom::fill(&[p(0.0, 0.0), p(f64::NAN, 0.0), p(2.0, 1.0), p(1.0, 0.0)], &[], DVec3::Y);
+    assert_eq!(sketchcraft::geom::fill(&[p(0.0, 0.0), p(1.0, 0.0), p(2.0, 0.0), p(1.0, 0.0)], &[], DVec3::Y, &mut Default::default()).len(), 0);
+    sketchcraft::geom::fill(&[p(0.0, 0.0), p(f64::NAN, 0.0), p(2.0, 1.0), p(1.0, 0.0)], &[], DVec3::Y, &mut Default::default());
 }
 
 #[test]
@@ -209,13 +209,13 @@ fn an_outline_that_crosses_itself_thousands_of_times_is_quick_to_fill() {
     let began = std::time::Instant::now();
     let area = |t: &[[DVec3; 3]]| t.iter().map(|[a, b, c]| (*b - *a).cross(*c - *a).length() / 2.0).sum::<f64>();
     // the five-pointed star: its points, and not its middle
-    let five = sketchcraft::geom::fill(&star(5, 2), &[], DVec3::Z);
+    let five = sketchcraft::geom::fill(&star(5, 2), &[], DVec3::Z, &mut Default::default());
     let (long, short) = (1.0f64, (std::f64::consts::PI / 10.0).sin() / (std::f64::consts::PI * 3.0 / 10.0).sin());
     let whole = 5.0 * long * short * (std::f64::consts::PI / 5.0).sin();
     let middle = 2.5 * short * short * (std::f64::consts::TAU / 5.0).sin();
     assert!((area(&five) - (whole - middle)).abs() < 1e-6, "{} of {}", area(&five), whole - middle);
     for (n, step) in [(399, 25), (399, 199), (799, 399)] {
-        let t = sketchcraft::geom::fill(&star(n, step), &[], DVec3::Z);
+        let t = sketchcraft::geom::fill(&star(n, step), &[], DVec3::Z, &mut Default::default());
         assert!(t.len() < 100_000, "{n}/{step}: {} triangles", t.len());
     }
     assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
@@ -235,7 +235,7 @@ fn a_filled_scribble_covers_what_lies_inside_an_odd_number_of_turns() {
         for _ in 0..10 {
             let outer: Vec<DVec3> = (0..n).map(|_| DVec3::new(rnd(), rnd(), 0.0)).collect();
             let hole: Vec<DVec3> = (0..5).map(|_| DVec3::new(0.3 + rnd() * 0.4, 0.3 + rnd() * 0.4, 0.0)).collect();
-            let tris = sketchcraft::geom::fill(&outer, &[hole.clone()], DVec3::Z);
+            let tris = sketchcraft::geom::fill(&outer, &[hole.clone()], DVec3::Z, &mut Default::default());
             let wrong = (0..400).filter(|_| {
                 let p = DVec3::new(rnd(), rnd(), 0.0);
                 let odd = (inside(&outer, p) + inside(&hole, p)) % 2 == 1;
@@ -244,4 +244,15 @@ fn a_filled_scribble_covers_what_lies_inside_an_odd_number_of_turns() {
             assert_eq!(wrong, 0, "{n} corners");
         }
     }
+}
+
+#[test]
+fn a_thousand_scribbles_in_one_cut_share_one_limit() {
+    use glam::DVec3;
+    let star: Vec<DVec3> = (0..199).map(|i| (i * 99 % 199) as f64 / 199.0 * std::f64::consts::TAU).map(|a| DVec3::new(a.cos(), a.sin(), 0.0)).collect();
+    let began = std::time::Instant::now();
+    let mut left = Default::default();
+    let all: usize = (0..1000).map(|_| sketchcraft::geom::fill(&star, &[], DVec3::Z, &mut left).len()).sum();
+    assert!(all < 1_000_000, "{all} triangles");
+    assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
 }

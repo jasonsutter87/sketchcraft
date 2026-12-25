@@ -33,6 +33,7 @@ pub fn plane(clip: Option<[f64; 6]>) -> Option<(DVec3, DVec3)> {
 pub fn caps(m: &Model, faces: &[WFace], (o, d): (DVec3, DVec3)) -> Vec<Cap> {
     let Ok(cut) = m.section_of(faces, o, d, &m.drafting) else { return vec![] };
     let mut out: Vec<Cap> = vec![];
+    let mut budget = crate::geom::FillBudget::default();
     for r in &cut.regions {
         crate::deadline::poll();
         let tag = r.tag.as_deref();
@@ -43,7 +44,7 @@ pub fn caps(m: &Model, faces: &[WFace], (o, d): (DVec3, DVec3)) -> Vec<Cap> {
             _ => POCHE,
         };
         // seen from the side that was cut away
-        let tris: Vec<[DVec3; 3]> = crate::geom::fill(&r.outer, &r.holes, -d).into_iter().map(|t| t.map(|p| p - d * LIFT)).collect();
+        let tris: Vec<[DVec3; 3]> = crate::geom::fill(&r.outer, &r.holes, -d, &mut budget).into_iter().map(|t| t.map(|p| p - d * LIFT)).collect();
         match out.iter_mut().find(|c| c.color == color) {
             Some(c) => c.tris.extend(tris),
             None => out.push(Cap { color, tris }),
