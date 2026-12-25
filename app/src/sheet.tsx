@@ -7,6 +7,7 @@ const sheetWidth = (width: number) => `min(${width}px, calc(100vw - 32px))`;
 
 /** The open dialogs, newest last: Escape closes only the top one. */
 const open: object[] = [];
+export const dialogOpen = () => open.length > 0;
 
 /** Escape closes the dialog or menu on top (and nothing underneath). Every dialog frame and menu uses it. */
 export function useEscapeToClose(onClose: () => void, active = true) {

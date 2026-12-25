@@ -304,7 +304,7 @@ await story('the Model panel: a modeler\'s panel, typed values', async () => {
   const panel = p.locator('.model-transform');
   check((await panel.count()) === 1, 'click the block: the right panel shows its Transform');
   check((await p.locator('.model-paint[open]').count()) === 0, 'paint and textures are folded away (Model is for modeling)');
-  const field = (row, axis) => p.locator('.model-transform .channels .channel').nth(row * 3 + 'XYZ'.indexOf(axis)).locator('input');
+  const field = (row, axis) => p.locator('.model-transform .channels .channel').nth(row * 3 + (row > 1 ? 1 : 0) + 'XYZ'.indexOf(axis)).locator('input');
   const box = async () => {
     const s = await scene();
     const pts = s.faces.flatMap((f) => f.outer);
