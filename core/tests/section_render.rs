@@ -249,10 +249,16 @@ fn a_filled_scribble_covers_what_lies_inside_an_odd_number_of_turns() {
 #[test]
 fn a_thousand_scribbles_in_one_cut_share_one_limit() {
     use glam::DVec3;
-    let star: Vec<DVec3> = (0..199).map(|i| (i * 99 % 199) as f64 / 199.0 * std::f64::consts::TAU).map(|a| DVec3::new(a.cos(), a.sin(), 0.0)).collect();
+    let ring = |n: usize, step: usize| -> Vec<DVec3> { (0..n).map(|i| (i * step % n) as f64 / n as f64 * std::f64::consts::TAU).map(|a| DVec3::new(a.cos(), a.sin(), 0.0)).collect() };
+    let star = ring(199, 99);
     let began = std::time::Instant::now();
     let mut left = Default::default();
     let all: usize = (0..1000).map(|_| sketchcraft::geom::fill(&star, &[], DVec3::Z, &mut left).len()).sum();
     assert!(all < 1_000_000, "{all} triangles");
+    // longer ones than are filled, too; a plain outline as long as that still is
+    let long = ring(1999, 999);
+    let mut left = Default::default();
+    (0..100).for_each(|_| drop(sketchcraft::geom::fill(&long, &[], DVec3::Z, &mut left)));
+    assert_eq!(sketchcraft::geom::fill(&ring(2000, 1), &[], DVec3::Z, &mut Default::default()).len(), 1998);
     assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
 }
