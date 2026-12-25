@@ -131,9 +131,37 @@ fn many_big_turned_pictures_stay_within_the_pages_pixels() {
         format!(r#"<e:image id="{id}"><e:affineTransform m11="{c}" m12="{s}" m21="{}" m22="{c}" tx="2" ty="0"/><e:imageFileReference r:id="im"/><e:rectangleBase x="0" y="0" width="7" height="7"/></e:image>"#, -s)
     }).collect();
     let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
-    import(&mut e, &pkg(&ents, &refs, 1, Some(&picture())), json!({"replace": true}));
-    let px: u64 = drawn(&e).iter().filter_map(|p| if let Prim::Image(i) = p { Some(i.rgb.width() as u64 * i.rgb.height() as u64) } else { None }).sum();
-    assert!(px > 1_000_000 && px <= 64_001_000, "{px}");
+    let r = import(&mut e, &pkg(&ents, &refs, 1, Some(&picture())), json!({"replace": true}));
+    assert_eq!(r["ok"], true, "{r}");
+    let sizes: Vec<u64> = drawn(&e).iter().filter_map(|p| if let Prim::Image(i) = p { Some(i.rgb.width() as u64 * i.rgb.height() as u64) } else { None }).collect();
+    let px: u64 = sizes.iter().sum();
+    // the budget, and one pixel for each piece drawn after it is spent
+    assert!(px > 1_000_000 && px <= 64_000_000 + sizes.len() as u64, "{px} in {} {r}", sizes.len());
+}
+
+#[test]
+fn a_picture_on_a_coloured_box_keeps_both() {
+    let mut e = Engine::new();
+    // a box, a picture inside it, and a smaller box over the picture's corner
+    let ents = format!("{}{}{}", rect("a", 0xff88bbff, 0.5, 0.5, 5.0), image_at("i", 1.0, ""), rect("b", 0xffffcc00, 2.5, 2.5, 1.0));
+    let r = import(&mut e, &pkg(&ents, &["a", "i", "b"], 1, Some(&picture())), json!({"replace": true}));
+    assert_eq!(r["ok"], true, "{r}");
+    let mut order: Vec<&str> = drawn(&e).iter().filter_map(|p| match p {
+        Prim::Image(i) => {
+            // the whole picture's size, its red still at the top left, though the box over it cut its face
+            assert!((i.rect[2] - 50.8).abs() < 0.01 && (i.rect[3] - 50.8).abs() < 0.01, "{:?}", i.rect);
+            assert_eq!(i.rgb.get_pixel(i.rgb.width() / 8, i.rgb.height() / 8).0, [255, 0, 0]);
+            Some("picture")
+        }
+        Prim::Path(p) => p.fill.as_ref().and_then(|f| match f.rgb { [0x88, 0xbb, 0xff] => Some("box"), [0xff, 0xcc, 0] => Some("over"), _ => None }),
+        _ => None,
+    }).collect();
+    order.dedup();
+    assert_eq!(order, ["box", "picture", "over"], "{r}");
+    // no piece is left without its colour, and only the boxes' own sides show as lines
+    assert!(e.model.faces.values().all(|f| f.material.is_some()), "a white hole where two shapes cross");
+    let shown: f64 = e.model.edges.values().filter(|x| !x.soft).map(|x| e.model.vertices[&x.a].p.distance(e.model.vertices[&x.b].p) / 0.0254).sum();
+    assert!((shown - 4.0 * (5.0 + 1.0)).abs() < 1e-3, "{shown} inches of line");
 }
 
 #[test]
@@ -143,7 +171,7 @@ fn a_fill_painted_another_colour_is_drawn_in_it() {
     let fills = |e: &Engine| -> Vec<[u8; 3]> { drawn(e).iter().filter_map(|p| if let Prim::Path(p) = p { p.fill.as_ref().map(|f| f.rgb) } else { None }).collect() };
     assert!(fills(&e).contains(&[0x88, 0xbb, 0xff]));
     let face = *e.model.faces.keys().next().unwrap();
-    let r = e.exec_json(&json!({"cmd": "paint", "ids": [face], "color": "#00aa00"}).to_string());
+    let r = e.exec_json(&json!({"cmd": "paint", "ids": [face], "color": [0.0, 170.0 / 255.0, 0.0]}).to_string());
     assert_eq!(r["ok"], true, "{r}");
     assert!(fills(&e).contains(&[0, 0xaa, 0]), "the sheet is drawn again, not taken from before: {:?}", fills(&e));
 }

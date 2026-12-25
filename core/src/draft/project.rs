@@ -538,9 +538,16 @@ fn page_art(m: &Model, proj: &Proj, rect: [f64; 4]) -> Vec<Prim> {
                 })
                 .clone()
         });
-        let corners = f.uv.as_ref().map(|(o, _)| o).filter(|o| o.len() == rings[0].len());
+        // where the picture lies: by the face's corners, or by its place when a shape across it cut the face
+        let corners: Option<Vec<[f64; 2]>> = match &f.uv {
+            Some((o, _)) if o.len() == rings[0].len() => Some(o.iter().map(|t| t.map(f64::from)).collect()),
+            _ => f.place.as_ref().and(mat.texture.as_ref()).map(|t| {
+                let map = crate::texmap::Mapping::of_face(t, f);
+                f.outer.iter().map(|p| map.uv(*p)).collect()
+            }),
+        };
         let prim = match (picture, corners) {
-            (Some(img), Some(uv)) => Prim::Image(placed_picture(&img, &rings[0], uv, lo, hi, &mut left)),
+            (Some(img), Some(uv)) => Prim::Image(placed_picture(&img, &rings[0], &uv, lo, hi, &mut left)),
             _ => {
                 let mut segs = Vec::new();
                 for r in rings.iter().filter(|r| r.len() >= 3) {
@@ -556,16 +563,16 @@ fn page_art(m: &Model, proj: &Proj, rect: [f64; 4]) -> Vec<Prim> {
 }
 
 /// A picture as it lies on the page, filling the box `lo`..`hi` around `ring`. One that stands straight is used as it
-/// is (made smaller when it has more pixels than the page can show); a turned one is drawn into its box, see-through
-/// where the box reaches past it. `left` is how many pixels the page may still make.
-fn placed_picture(img: &std::sync::Arc<image::RgbImage>, ring: &[[f64; 2]], uv: &[[f32; 2]], lo: [f64; 2], hi: [f64; 2], left: &mut usize) -> ImagePrim {
+/// is (made smaller when it has more pixels than the page can show); a turned one, or a
+/// piece of one, is drawn into its box, see-through where the box reaches past it. `left` is how many pixels the page may still make.
+fn placed_picture(img: &std::sync::Arc<image::RgbImage>, ring: &[[f64; 2]], uv: &[[f64; 2]], lo: [f64; 2], hi: [f64; 2], left: &mut usize) -> ImagePrim {
     let size = [hi[0] - lo[0], hi[1] - lo[1]];
     let rect = [lo[0], lo[1], size[0], size[1]];
     let full = size.map(|s| (s * ART_PX_PER_MM).ceil().clamp(1.0, ART_MAX_PX));
     let coarser = (*left as f64 / (full[0] * full[1])).sqrt().min(1.0);
     let most = full.map(|n| (n * coarser).floor().max(1.0) as u32);
     let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
-    let straight = ring.len() == 4 && ring.iter().zip(uv).all(|(p, t)| near((p[0] - lo[0]) / size[0], t[0] as f64) && near((hi[1] - p[1]) / size[1], t[1] as f64));
+    let straight = ring.len() == 4 && ring.iter().zip(uv).all(|(p, t)| near((p[0] - lo[0]) / size[0], t[0]) && near((hi[1] - p[1]) / size[1], t[1]));
     if straight && img.width() as f64 <= full[0] && img.height() as f64 <= full[1] {
         return ImagePrim { rgb: img.clone(), rect, jpeg: None, alpha: None };
     }
@@ -576,20 +583,38 @@ fn placed_picture(img: &std::sync::Arc<image::RgbImage>, ring: &[[f64; 2]], uv: 
         return ImagePrim::new(image::imageops::thumbnail(&**img, w, h), rect);
     }
     spend(most[0], most[1]);
-    // the picture's corners fix a flat map from the page to the picture
-    let (a, b, c) = (ring[0], ring[1], ring[2]);
-    let (e1, e2) = ([b[0] - a[0], b[1] - a[1]], [c[0] - a[0], c[1] - a[1]]);
-    let det = e1[0] * e2[1] - e1[1] * e2[0];
-    let turned = image::RgbaImage::from_fn(most[0], most[1], |x, y| {
-        let q = [lo[0] + (x as f64 + 0.5) / most[0] as f64 * size[0] - a[0], lo[1] + (y as f64 + 0.5) / most[1] as f64 * size[1] - a[1]];
-        let (s, t) = ((q[0] * e2[1] - q[1] * e2[0]) / det, (e1[0] * q[1] - e1[1] * q[0]) / det);
-        let at = [0, 1].map(|i| uv[0][i] as f64 + s * (uv[1][i] - uv[0][i]) as f64 + t * (uv[2][i] - uv[0][i]) as f64);
-        if !at.iter().all(|v| (0.0..=1.0).contains(v)) {
-            return image::Rgba([255, 255, 255, 0]);
+    // three corners fix a flat map from the page to the picture: the first, the one furthest from it, and the one that
+    // makes the biggest triangle with them (a cut face can have corners in line)
+    let from = |i: usize| [ring[i][0] - ring[0][0], ring[i][1] - ring[0][1]];
+    let cross = |a: [f64; 2], b: [f64; 2]| a[0] * b[1] - a[1] * b[0];
+    let widest = |f: &dyn Fn(usize) -> f64| (1..ring.len()).max_by(|a, b| f(*a).total_cmp(&f(*b))).unwrap_or(0);
+    let b = widest(&|i| from(i)[0].hypot(from(i)[1]));
+    let c = widest(&|i| cross(from(b), from(i)).abs());
+    let (e1, e2) = (from(b), from(c));
+    let det = cross(e1, e2);
+    let mut turned = image::RgbaImage::from_pixel(most[0], most[1], image::Rgba([255, 255, 255, 0]));
+    let step = [size[0] / most[0] as f64, size[1] / most[1] as f64];
+    let mut cuts: Vec<f64> = Vec::new();
+    for row in 0..most[1] {
+        crate::deadline::poll();
+        // where this row crosses the outline: inside from every odd crossing to the next
+        let y = lo[1] + (row as f64 + 0.5) * step[1];
+        cuts.clear();
+        cuts.extend(ring.iter().zip(ring.iter().cycle().skip(1)).filter(|(p, q)| (p[1] <= y) != (q[1] <= y)).map(|(p, q)| p[0] + (y - p[1]) / (q[1] - p[1]) * (q[0] - p[0])));
+        cuts.sort_by(f64::total_cmp);
+        for span in cuts.chunks_exact(2) {
+            let col = |x: f64| ((x - lo[0]) / step[0] - 0.5).ceil().clamp(0.0, most[0] as f64) as u32;
+            for x in col(span[0])..col(span[1]) {
+                let q = [lo[0] + (x as f64 + 0.5) * step[0] - ring[0][0], y - ring[0][1]];
+                let (s, t) = (cross(q, e2) / det, cross(e1, q) / det);
+                let at = [0, 1].map(|i| uv[0][i] + s * (uv[b][i] - uv[0][i]) + t * (uv[c][i] - uv[0][i]));
+                if at.iter().all(|v| v.is_finite()) {
+                    let [r, g, b] = crate::texmap::sample(img, at.map(|v| v.clamp(0.0, 1.0 - 1e-9))).map(|c| (c * 255.0).round() as u8);
+                    turned.put_pixel(x, row, image::Rgba([r, g, b, 255]));
+                }
+            }
         }
-        let [r, g, b] = crate::texmap::sample(img, at.map(|v| v.min(1.0 - 1e-9))).map(|c| (c * 255.0).round() as u8);
-        image::Rgba([r, g, b, 255])
-    });
+    }
     ImagePrim::from_rgba(&turned, rect)
 }
 
