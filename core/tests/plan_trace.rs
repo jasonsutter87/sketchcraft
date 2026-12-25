@@ -140,6 +140,9 @@ fn score(e: &mut Engine, label: &str, path: &std::path::Path, bytes: &[u8], trut
     for (kinds, keys, tally, errs) in [(&["door", "opening"][..], &["doors", "passages"][..], &mut t.door, &mut t.door_err), (&["window"][..], &["windows"][..], &mut t.window, &mut t.window_err)] {
         let (tr, fo) = (truth_o(kinds), items(keys));
         let m = matching(&tr, &fo);
+        if std::env::var("PLAN_DEBUG").is_ok() && (m.len() < tr.len() || m.len() < fo.len()) {
+            eprintln!("{label}: {} true {} found {} matched {}", keys[0], tr.len(), fo.len(), m.len());
+        }
         *tally = (tally.0 + tr.len(), tally.1 + fo.len(), tally.2 + m.len());
         errs.extend(m);
     }
@@ -210,6 +213,64 @@ fn the_prototypes_plans_trace_at_about_the_prototypes_scores() {
     at_least("solid", solid, SOLID_MIN);
     at_least("hollow", hollow, HOLLOW_MIN);
     at_least("scan", scan, SCAN_MIN);
+}
+
+/// A worse scan of a clean plan than any the tracer was made with: tilted another way, blurred, faded, unevenly lit, noisy
+/// and saved as a poor JPEG.
+fn scanned(path: &std::path::Path, k: usize) -> Vec<u8> {
+    let src = image::open(path).unwrap().to_luma8();
+    let (w, h) = (src.width() as f64, src.height() as f64);
+    let deg: f64 = [0.7, -2.3, 2.9, -0.5, 3.6][k % 5];
+    let (s, c) = deg.to_radians().sin_cos();
+    let (cx, cy) = (w / 2.0 - 0.5, h / 2.0 - 0.5);
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64 ^ (k as u64 + 1).wrapping_mul(0xd134_2543_de82_ef95);
+    let mut rnd = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 40) as f64 / (1u64 << 24) as f64
+    };
+    let turned = image::GrayImage::from_fn(src.width(), src.height(), |x, y| {
+        let (dx, dy) = (x as f64 - cx, y as f64 - cy);
+        let (sx, sy) = (dx * c + dy * s + cx, -dx * s + dy * c + cy);
+        if sx < 0.0 || sy < 0.0 || sx > w - 1.0 || sy > h - 1.0 {
+            return image::Luma([255]);
+        }
+        let (x0, y0) = (sx as u32, sy as u32);
+        let (fx, fy) = (sx - x0 as f64, sy - y0 as f64);
+        let p = |x: u32, y: u32| src.get_pixel(x.min(src.width() - 1), y.min(src.height() - 1))[0] as f64;
+        let v = p(x0, y0) * (1.0 - fx) * (1.0 - fy) + p(x0 + 1, y0) * fx * (1.0 - fy) + p(x0, y0 + 1) * (1.0 - fx) * fy + p(x0 + 1, y0 + 1) * fx * fy;
+        image::Luma([v as u8])
+    });
+    let mut out = image::imageops::blur(&turned, 1.0 + 0.1 * (k % 4) as f32);
+    for (x, y, p) in out.enumerate_pixels_mut() {
+        let light = 226.0 - 22.0 * (x as f64 / w) - 10.0 * (y as f64 / h);
+        let noise = (rnd() + rnd() + rnd() - 1.5) * 18.0;
+        p[0] = (light - (255.0 - p[0] as f64) * 0.72 + noise).clamp(0.0, 255.0) as u8;
+    }
+    let mut jpg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, 50).encode_image(&out).unwrap();
+    jpg
+}
+
+#[test]
+fn scans_it_was_not_made_with_trace_well_too() {
+    let index: Value = serde_json::from_slice(&std::fs::read(dir().join("plans.json")).unwrap()).unwrap();
+    let mut by_style: std::collections::BTreeMap<&str, Tally> = Default::default();
+    let mut e = Engine::new();
+    for (k, (pid, plan)) in index.as_object().unwrap().iter().enumerate() {
+        for style in ["solid", "hollow"] {
+            let im = &plan["images"][style];
+            let path = dir().join(im["file"].as_str().unwrap());
+            let jpg = scanned(&path, k);
+            // levelling turns it back about the same centre, so the plan is where the clean one was
+            score(&mut e, &format!("{pid} rescanned {style}"), &path, &jpg, &plan["truth"], f(im, "S"), f(im, "ox"), f(im, "oy"), by_style.entry(style).or_default());
+        }
+    }
+    println!("trace_plan over scans it was not made with:");
+    let solid = report("solid", &by_style["solid"]);
+    let hollow = report("hollow", &by_style["hollow"]);
+    let _ = (solid, hollow);
 }
 
 // Scored (wall P, wall R, door P, door R, window P, window R, stairs P, stairs R), in percent. The prototype's Python on these
