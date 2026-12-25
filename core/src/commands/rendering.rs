@@ -3,6 +3,16 @@
 
 use super::*;
 
+/// The user's sky multiplier also controls an embedded HDRI. Only dim the procedural
+/// sky at twilight. A lamp or an HDRI can light the model at any time of day.
+fn daylight(altitude: f64, hdri: bool, sun: &mut f32, sky: &mut f32) {
+    *sun *= altitude.clamp(0.0, 1.0) as f32;
+    if !hdri && altitude < 0.0 {
+        // Fade to a faint sky over the twelve degrees after sunset.
+        *sky *= (altitude.max(-12.0) as f32 * 0.5).exp2();
+    }
+}
+
 impl Engine {
     pub(super) fn run_rendering(&mut self, cmd: Command) -> Result<Value> {
         match cmd {
@@ -15,7 +25,7 @@ impl Engine {
                     None => json!({"found": false, "error": crate::blender::not_found_message(blender.as_deref()), "get": "https://www.blender.org/download/"}),
                 });
             }
-            Command::RenderBlender { blender, samples, mut sun_azimuth, mut sun_altitude, date, time, utc_offset, sun_strength, sky_strength, exposure, warmth, haze, denoise, ground, ground_color, background, video, start, end, fps, fixed_camera, opts } => {
+            Command::RenderBlender { blender, samples, mut sun_azimuth, mut sun_altitude, date, time, utc_offset, mut sun_strength, mut sky_strength, exposure, warmth, haze, denoise, ground, ground_color, background, video, start, end, fps, fixed_camera, opts } => {
                 let Some(path) = crate::blender::find(blender.as_deref()) else {
                     bail!("{}", crate::blender::not_found_message(blender.as_deref()));
                 };
@@ -23,10 +33,8 @@ impl Engine {
                 let model: &Model = laid.as_ref().unwrap_or(&self.model);
                 if date.is_some() || time.is_some() {
                     let s = sun_at(model, date.as_deref(), time.as_deref(), utc_offset)?;
-                    if s.altitude < 1.0 {
-                        bail!("the sun is down then ({:.0}° below the horizon); pick a daytime hour", -s.altitude);
-                    }
-                    sun_azimuth = Some(s.azimuth);
+                    daylight(s.altitude, model.hdri.is_some(), &mut sun_strength, &mut sky_strength);
+                    sun_azimuth = Some(s.scene_azimuth);
                     sun_altitude = s.altitude;
                 }
                 let mut camera = crate::pt::camera(model, &opts);
@@ -53,6 +61,13 @@ impl Engine {
                 }
                 if let Some(c) = background.as_deref() {
                     extra["background"] = json!(hex_rgb(c)?);
+                }
+                // a section cut: the plane, and (in a still) its filled cut surfaces
+                if let Some((o, d)) = crate::cutaway::plane(opts.clip) {
+                    extra["cut"] = json!({"origin": o.to_array(), "keep": d.to_array()});
+                    if video.is_none() {
+                        extra["caps"] = json!(crate::cutaway::caps(model, &model.world_faces(), (o, d)).iter().map(|c| json!({"color": c.color, "tris": c.tris.iter().map(|t| t.map(|p| p.to_array())).collect::<Vec<_>>()})).collect::<Vec<_>>());
+                    }
                 }
                 // a video: the frames of the animation's range (or the ones asked for) at the asked rate
                 let animation = match &video {
@@ -134,17 +149,15 @@ impl Engine {
                 }
                 return Ok(json!({}));
             }
-            Command::AnimRender { path, start, end, fps, samples, bounces, mut sun_azimuth, mut sun_altitude, date, time, utc_offset, sun_strength, denoise, exposure, sky_strength, background, ground, ground_color, warmth, fixed_camera, opts } => {
+            Command::AnimRender { path, start, end, fps, samples, bounces, mut sun_azimuth, mut sun_altitude, date, time, utc_offset, mut sun_strength, denoise, exposure, mut sky_strength, background, ground, ground_color, warmth, fixed_camera, opts } => {
                 let model = self.model.clone();
                 if !model.anim.has_keys() {
                     bail!("{}", crate::anim::NOTHING_KEYED);
                 }
                 if date.is_some() || time.is_some() {
                     let s = sun_at(&model, date.as_deref(), time.as_deref(), utc_offset)?;
-                    if s.altitude < 1.0 {
-                        bail!("the sun is down then ({:.0}° below the horizon); pick a daytime hour", -s.altitude);
-                    }
-                    sun_azimuth = Some(s.azimuth);
+                    daylight(s.altitude, model.hdri.is_some(), &mut sun_strength, &mut sky_strength);
+                    sun_azimuth = Some(s.scene_azimuth);
                     sun_altitude = s.altitude;
                 }
                 let fps = fps.unwrap_or(model.anim.fps).clamp(1.0, 60.0);
@@ -172,6 +185,7 @@ impl Engine {
                     ground,
                     ground_color: ground_color.as_deref().map(hex_rgb).transpose()?,
                     warmth: warmth.clamp(-1.0, 1.0),
+                    clip: opts.clip,
                 }
                 .limited();
                 // H.264 wants an even size
@@ -224,17 +238,15 @@ impl Engine {
     fn run_rendering_model(&mut self, cmd: Command) -> Result<Value> {
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
-            Command::Photoreal { out, samples, bounces, mut sun_azimuth, mut sun_altitude, sun_strength, denoise, exposure, sky_strength, background, ground, ground_color, warmth, date, time, utc_offset, progressive, last_pass, opts } => {
+            Command::Photoreal { out, samples, bounces, mut sun_azimuth, mut sun_altitude, mut sun_strength, denoise, exposure, mut sky_strength, background, ground, ground_color, warmth, date, time, utc_offset, progressive, last_pass, opts } => {
                 // laid out, the photoreal picture shows what the view shows (an owned copy: `self.pt` changes below)
                 let laid = self.display_override();
                 let model: &Model = laid.as_ref().unwrap_or(&self.model);
                 let mut sun_note = None;
                 if date.is_some() || time.is_some() {
                     let s = sun_at(model, date.as_deref(), time.as_deref(), utc_offset)?;
-                    if s.altitude < 1.0 {
-                        bail!("the sun is down then ({:.0}° below the horizon); pick a daytime hour", -s.altitude);
-                    }
-                    sun_azimuth = Some(s.azimuth);
+                    daylight(s.altitude, model.hdri.is_some(), &mut sun_strength, &mut sky_strength);
+                    sun_azimuth = Some(s.scene_azimuth);
                     sun_altitude = s.altitude;
                     sun_note = Some(serde_json::to_value(&s)?);
                 }
@@ -266,16 +278,19 @@ impl Engine {
                     ground,
                     ground_color: ground_color.as_deref().map(hex_rgb).transpose()?,
                     warmth: warmth.clamp(-1.0, 1.0),
+                    clip: opts.clip,
                 }
                 .limited();
                 let t0 = crate::clock::Instant::now();
                 let mut spp = po.samples;
+                let mut device = None;
                 let img = if progressive {
                     // same picture as last time? keep adding to it
                     // switching to or from the laid-out parts changes the picture, though not the model
-                    let key = format!("{}{}|{:?}|{:?}|{}|{}|{}|{}|{}", self.revision, self.laid_out.as_ref().map(|r| format!("L{:?}{:?}", r.ids, r.gap)).unwrap_or_default() + &format!("A{:?}", self.anim_at), po.camera.eye, po.camera.target, po.camera.fov, po.width, po.height, po.sun, po.bounces) + &format!("|{}|{}|{}|{:?}|{}|{:?}|{}", po.sun_strength, po.exposure, po.sky_strength, po.background, po.ground, po.ground_color, po.warmth);
+                    let key = format!("{}{}|{:?}|{:?}|{}|{}|{}|{}|{}", self.revision, self.laid_out.as_ref().map(|r| format!("L{:?}{:?}", r.ids, r.gap)).unwrap_or_default() + &format!("A{:?}", self.anim_at), po.camera.eye, po.camera.target, po.camera.fov, po.width, po.height, po.sun, po.bounces) + &format!("|{:?}|{}|{}|{}|{:?}|{}|{:?}|{}", po.clip, po.sun_strength, po.exposure, po.sky_strength, po.background, po.ground, po.ground_color, po.warmth);
                     let (p, img) = crate::pt::progressive(self.pt.take(), key, model, &po, last_pass);
                     spp = p.spp;
+                    device = Some(p.last_device);
                     self.pt = Some(p);
                     img
                 } else {
@@ -294,7 +309,7 @@ impl Engine {
                     img.write_to(&mut buf, image::ImageFormat::Png)?;
                     Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(buf.into_inner())))
                 };
-                json!({"out": out, "data": data, "seconds": secs, "spp": spp, "sun": sun_note, "camera": {"eye": camera.eye, "target": camera.target, "fov": camera.fov}})
+                json!({"out": out, "data": data, "seconds": secs, "spp": spp, "pass_device": device, "sun": sun_note, "camera": {"eye": camera.eye, "target": camera.target, "fov": camera.fov}})
             }
             Command::Render { out, opts } => {
                 // laid out, a render shows what the view shows
@@ -319,15 +334,19 @@ impl Engine {
                 let png = crate::geo::map_tile(z, x, y)?;
                 json!({"data": format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))})
             }
-            Command::AddLocation { lat, lon, size, cells, imagery } => {
-                let p = crate::geo::add_location(m, lat, lon, size, cells, imagery, &crate::geo::fetch)?;
+            Command::AddLocation { lat, lon, north, size, cells, imagery } => {
+                let p = crate::geo::add_location(m, lat, lon, north, size, cells, imagery, &crate::geo::fetch)?;
                 json!({"group": p.group, "elevation": p.elevation, "zoom": p.zoom})
+            }
+            Command::SetLocation { lat, lon, north } => {
+                crate::geo::set_location(m, lat, lon, north)?;
+                json!({"lat": lat, "lon": lon, "north": crate::geo::norm_north(north)})
             }
             Command::Thumbnail { component, asset, path, size } => {
                 use base64::Engine as _;
                 let px = size.clamp(32, 512);
                 let png = if let Some(c) = component {
-                    crate::library::thumbnail_of(m, c, px)?
+                    crate::library::thumbnail_of(&self.model, c, px)?
                 } else if let Some(a) = asset {
                     let mut scratch = Model::default();
                     let id = crate::assets::definition(&mut scratch, &a)?;
@@ -354,5 +373,24 @@ impl Engine {
             }
             other => unreachable!("command routed to the wrong group: {other:?}"),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::daylight;
+
+    #[test]
+    fn twilight_fades_only_the_procedural_sky() {
+        let at = |altitude, hdri| {
+            let (mut sun, mut sky) = (2.0, 1.0);
+            daylight(altitude, hdri, &mut sun, &mut sky);
+            (sun, sky)
+        };
+        assert_eq!(at(30.0, false), (2.0, 1.0));
+        assert_eq!(at(0.0, false), (0.0, 1.0));
+        assert_eq!(at(-6.0, false), (0.0, 0.125));
+        assert_eq!(at(-30.0, false), (0.0, 1.0 / 64.0));
+        assert_eq!(at(-30.0, true), (0.0, 1.0));
     }
 }

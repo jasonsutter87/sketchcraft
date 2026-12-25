@@ -5,11 +5,15 @@ import { isHeavyImport } from "./simplify";
 import { type ExampleData, exampleText } from "./templates";
 import { stopWatching as stopPhotoCraft } from "./photocraft";
 import { stopWatching as stopTextureCraft } from "./texturecraft";
+import { isGltf, isDroppable } from "./modelpath";
 import { MAX_BROWSER_FILE, fileTooBig } from "./filelimits";
 import type { RefObject } from "react";
 import type { Reply, Scene } from "./engine";
 import { exec, inTauri, onMobileApp, type Vec3 } from "./engine";
-import { confirm } from "./ask";
+import { choose, confirm } from "./ask";
+import { mayReplace } from "./startfresh";
+import { type DocFile, fileName, replyStamp, samePath, saveOutcome, startEmpty } from "./filestamp";
+import { skpWarning } from "./skpexport";
 import { useLocale } from "./locale";
 import { padSaved, writePadToModel } from "./scratchpad/store";
 
@@ -20,7 +24,6 @@ const stopWatching = () => {
 };
 import { isModelPath, pickOpen, pickSave } from "./files";
 import { isStagedPath } from "./androidsave";
-import { addRecent, forgetRecent } from "./recent";
 import { parseReport, readReportWhen, reportHeadline, shouldShow, type NamedReport } from "./importreport";
 import type { Sel } from "./selection";
 import { EMPTY } from "./selection";
@@ -73,17 +76,17 @@ function pickFileHere(accept?: string): Promise<File | null> {
 }
 
 /** what the phone can import from bytes (Open of a .sketchcraft and the scan/IFC imports still need a path) */
-const MOBILE_IMPORT = /\.(skp|layout|fbx|dxf|obj)$/i;
+const MOBILE_IMPORT = /\.(skp|layout|gltf|glb|fbx|dxf|obj|stl|3mf)$/i;
 /** in a browser: picked files, not typed paths (scans, IFC and DWG still need the desktop app, which reads them from disk) */
 const inBrowser = !inTauri;
-const BROWSER_OPEN = /\.(sketchcraft|skp|layout|fbx|dxf|obj)$/i;
-const BROWSER_ACCEPT = ".sketchcraft,.skp,.layout,.fbx,.dxf,.obj";
-const BROWSER_ONLY = "In a browser SketchCraft opens .sketchcraft, .skp, .layout, .fbx, .dxf and .obj files; scans, IFC and DWG open in the desktop app";
+const BROWSER_OPEN = /\.(sketchcraft|skp|layout|gltf|glb|fbx|dxf|obj|stl|3mf)$/i;
+const BROWSER_ACCEPT = ".sketchcraft,.skp,.layout,.gltf,.glb,.fbx,.dxf,.obj,.stl,.3mf";
+const BROWSER_ONLY = "In a browser SketchCraft opens .sketchcraft, .skp, .layout, .gltf, .glb, .fbx, .dxf, .obj, .stl and .3mf files; scans, IFC and DWG open in the desktop app";
 
 /** The model's name without its folder or extension (what a saved file is called after). */
 export const modelBase = (file: string | null) => (file?.split("/").pop() ?? "model").replace(/\.sketchcraft$/, "");
 
-export function useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, setSel, onReport, onHeavy, onLayout }: {
+export function useFileActions({ run, say, refresh, api, scene, figure, currentFile, setCurrentFile, doc, setSel, onReport, onHeavy, onLayout }: {
   run: (cmd: Record<string, unknown>) => Promise<Reply>;
   say: (text: string, bad?: boolean) => void;
   refresh: () => Promise<void>;
@@ -91,7 +94,10 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
   scene: Scene | null;
   figure: FigureChoice;
   currentFile: string | null;
-  setCurrentFile: (p: string | null) => void;
+  /** another document is in the window: its file (if any) and the stamp of the version on disk it was read from */
+  setCurrentFile: (p: string | null, stamp?: string | null) => void;
+  /** the open document's file and its stamp on disk, for saving it without writing over somebody else's newer version */
+  doc: DocFile;
   setSel: (s: Sel) => void;
   /** a SketchUp import finished: what came across and what did not */
   onReport?: (r: NamedReport) => void;
@@ -103,16 +109,35 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
   const { t: tr } = useLocale();
   /** Open a bundled example (templates.ts EXAMPLES) in place of the model; the one open is kept in Backups first. */
   const openExample = async (name: string, data: ExampleData) => {
-    if ((scene?.faces.length ?? 0) > 0 && !(await confirm(`Open the ${name} example?`, "It takes the place of the model you have open. That one is kept: File › Restore from backup… brings it back.", "Open example"))) return;
+    if (!(await mayReplace(scene, tr("replace.exampleTitle").replace("{name}", () => name), tr, confirm, tr("replace.example")))) return;
     stopWatching();
-    const r = await run({ cmd: "open", data: await exampleText(data) });
-    if (!r.ok) return;
+    const data_ = await exampleText(data);
+    const swap = doc.detach();
+    const r = await run({ cmd: "open", data: data_ });
+    if (!r.ok) return swap.undo();
+    // another open started meanwhile: the window is that one's now
+    if (!swap.latest()) return;
     setCurrentFile(null);
     setSel(EMPTY);
     pickDimension(null); // a picked dimension belonged to the document before
     api.current?.fitSoon();
     await refresh();
     say(`Opened the ${name} example. File › Save As… keeps a copy of your own.`);
+  };
+
+  /** Before a file is opened as a new model (an import, a LayOut document): the window's file is let go of first, and
+   *  with `fresh` the engine starts a new model, which belongs to no file from the moment it is made, whatever the import
+   *  does next. Returns `failed`, what to do if the import then fails (a LayOut document replaces the model by itself,
+   *  all or nothing: the file is given back), and `latest` (see `DocFile.detach`); or null when the new model couldn't
+   *  be made (nothing changed) or another open has started since. */
+  const replaceWithNew = async (fresh: boolean): Promise<{ failed: () => Promise<unknown> | void; latest: () => boolean } | null> => {
+    const swap = doc.detach();
+    if (!fresh) return { failed: swap.undo, latest: swap.latest };
+    const empty = await startEmpty(run, swap);
+    if (!empty || !swap.latest()) return null;
+    setCurrentFile(null);
+    // the import failed: the model that was open comes back with its file name (a file that can't be read must not leave a blank window)
+    return { failed: empty.failed, latest: swap.latest };
   };
 
   const runTemplate = async (lines: string[]) => {
@@ -151,7 +176,11 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
     const summary = lower.endsWith(".layout")
       ? `${opened ? "Opened" : "Imported"} ${name}: ${r.pages ?? 0} page${r.pages === 1 ? "" : "s"}${opened ? " in the Layout workspace" : ""}, ${r.edges ?? 0} editable edges, ${r.faces ?? 0} filled/picture faces, ${r.labels ?? 0} labels and ${r.dimensions ?? 0} dimensions${layoutSkipped ? `; ${layoutSkipped} unsupported item${layoutSkipped === 1 ? "" : "s"} skipped` : ""}`
       : r.layers != null ? cadSummary(name, r) : `Imported ${name}: ${r.faces} faces`;
-    say(`${summary}${importedSkips(r)}${report ? ` (${reportHeadline(report)})` : ""}`, importedSkips(r) !== "" || layoutSkipped > 0 || !!left);
+    const motion = Number(r.animation_clips) || 0;
+    const lost = Number(r.skipped_channels) || 0;
+    const kept = motion ? ` · ${motion} animation clip${motion === 1 ? "" : "s"} kept for glTF export (static preview)` : "";
+    const warning = lost ? ` · ${lost} animation channel${lost === 1 ? "" : "s"} could not be preserved` : "";
+    say(`${summary}${kept}${warning}${importedSkips(r)}${report ? ` (${reportHeadline(report)})` : ""}`, importedSkips(r) !== "" || layoutSkipped > 0 || lost > 0 || !!left);
     if (report && onReport && shouldShow(report, readReportWhen())) onReport({ ...report, name });
     if (isHeavyImport(r)) onHeavy?.(r.instance as number);
     // a LayOut document is a set of pages: show them in the Layout workspace
@@ -182,12 +211,12 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
     if (typeof r.instance === "number") setSel({ ...EMPTY, instances: [r.instance] });
   };
 
-  /** files dropped on the window (a browser gives File objects, the desktop app gives paths): a .sketchcraft model or
-   *  .layout document is imported into the open one; anything else is pointed to File › Import / Open, never navigated to */
+  /** files dropped on the window (a browser gives File objects, the desktop app gives paths): a .sketchcraft or
+   *  SketchUp model, .layout document or glTF scene is imported into the open one; anything else is pointed to File › Import / Open, never navigated to */
   const dropFiles = async (items: (File | string)[]) => {
     const nameOf = (i: File | string) => (typeof i === "string" ? i.split(/[\\/]/).pop()! : i.name);
-    const models = items.filter((i) => /\.(sketchcraft|layout)$/i.test(nameOf(i)));
-    if (models.length === 0) return say(`${nameOf(items[0])}: drop a .sketchcraft model or .layout document here to import it; other files open with File › Import`, true);
+    const models = items.filter((i) => isDroppable(nameOf(i)));
+    if (models.length === 0) return say(`${nameOf(items[0])}: drop a .sketchcraft, .skp, .layout, .gltf or .glb file here to import it; other files open with File › Import`, true);
     for (const i of models) {
       if (typeof i === "string") await importPath(i);
       else await importFile(i);
@@ -206,17 +235,19 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
       if (r.ok) await reportModelImport(r, file.name);
       return r.ok;
     }
-    if (lower.endsWith(".skp") || lower.endsWith(".layout") || lower.endsWith(".fbx")) {
+    const gltf = isGltf(lower);
+    const printMesh = /\.(stl|3mf)$/.test(lower);
+    if (gltf || printMesh || lower.endsWith(".skp") || lower.endsWith(".layout") || lower.endsWith(".fbx")) {
       const bytes = new Uint8Array(await file.arrayBuffer());
       let bin = "";
       for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
       const fbx = lower.endsWith(".fbx");
       const layout = lower.endsWith(".layout");
       r = await run({
-        cmd: fbx ? "import_fbx" : layout ? "import_layout" : "import_skp",
+        cmd: gltf ? "import_gltf" : fbx ? "import_fbx" : lower.endsWith(".stl") ? "import_stl" : lower.endsWith(".3mf") ? "import_3mf" : layout ? "import_layout" : "import_skp",
         data: btoa(bin),
-        name: file.name.replace(/\.(skp|layout|fbx)$/i, ""),
-        ...(opened && layout ? { top_level: true, replace: true } : opened && !fbx ? { top_level: true } : {}),
+        name: file.name.replace(/\.(skp|layout|gltf|glb|fbx|stl|3mf)$/i, ""),
+        ...(opened && layout ? { top_level: true, replace: true } : opened && !gltf && !fbx && !printMesh ? { top_level: true } : {}),
       });
     } else if (lower.endsWith(".dxf")) {
       r = await run({ cmd: "import_dxf", text: await file.text(), name: file.name.replace(/\.dxf$/i, "") });
@@ -262,8 +293,13 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
       ? await run({ cmd: "import_skp", path, ...(opened ? { top_level: true } : {}) })
       : lower.endsWith(".layout")
         ? await run({ cmd: "import_layout", path, ...(opened ? { top_level: true, replace: true } : {}) })
+        : isGltf(lower) ? await run({ cmd: "import_gltf", path })
         : lower.endsWith(".fbx")
           ? await run({ cmd: "import_fbx", path })
+          : lower.endsWith(".stl")
+            ? await run({ cmd: "import_stl", path })
+            : lower.endsWith(".3mf")
+              ? await run({ cmd: "import_3mf", path })
           : lower.endsWith(".dxf")
             ? await run({ cmd: "import_dxf", path })
             : lower.endsWith(".dwg")
@@ -276,7 +312,9 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
   const file = {
     new: async () => {
       stopWatching();
-      await run({ cmd: "new", figure: figureToday(figure) });
+      const swap = doc.detach();
+      if (!(await run({ cmd: "new", figure: figureToday(figure) })).ok) return swap.undo();
+      if (!swap.latest()) return;
       setCurrentFile(null);
       setSel(EMPTY);
       pickDimension(null); // a picked dimension belonged to the document before
@@ -286,12 +324,14 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
       if (onMobileApp) {
         const f = await pickFileHere();
         if (!f) return;
-        if (!MOBILE_IMPORT.test(f.name)) return say(`${f.name}: on the phone SketchCraft can open .skp, .layout, .fbx, .dxf and .obj files for now`, true);
+        if (!MOBILE_IMPORT.test(f.name)) return say(`${f.name}: on the phone SketchCraft can open .skp, .layout, .gltf, .glb, .fbx, .dxf, .obj, .stl and .3mf files for now`, true);
         // A LayOut document replaces the model atomically in the engine. The
         // other formats still need a fresh model before they are imported.
-        if (!/\.layout$/i.test(f.name)) await run({ cmd: "new" });
+        const swap = await replaceWithNew(!/\.layout$/i.test(f.name));
+        if (!swap) return;
         const ok = await importFile(f, true);
-        if (!ok) return;
+        if (!ok) return void (await swap.failed());
+        if (!swap.latest()) return;
         setCurrentFile(null);
         setSel(EMPTY);
         pickDimension(null); // a picked dimension belonged to the document before
@@ -304,20 +344,26 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
         if (fileTooBig(f)) return say(`${f.name} is too big to open here (the most is ${MAX_BROWSER_FILE / 1024 / 1024} MB)`, true);
         if (/\.sketchcraft$/i.test(f.name)) {
           // no path in a browser: ⌘S asks where to save
-          const r = await run({ cmd: "open", data: await f.text() });
-          if (!r.ok) return;
+          const text = await f.text();
+          const swap = doc.detach();
+          const r = await run({ cmd: "open", data: text });
+          if (!r.ok) return swap.undo();
+          if (!swap.latest()) return;
           stopWatching();
           api.current?.fitSoon();
           await refresh();
+          if (!swap.latest()) return;
           setCurrentFile(null);
           setSel(EMPTY);
           pickDimension(null); // a picked dimension belonged to the document before
           return;
         }
         // A LayOut document replaces the model atomically in the engine.
-        if (!/\.layout$/i.test(f.name)) await run({ cmd: "new" });
+        const swap = await replaceWithNew(!/\.layout$/i.test(f.name));
+        if (!swap) return;
         const ok = await importFile(f, true);
-        if (!ok) return;
+        if (!ok) return void (await swap.failed());
+        if (!swap.latest()) return;
         setCurrentFile(null);
         setSel(EMPTY);
         pickDimension(null); // a picked dimension belonged to the document before
@@ -326,11 +372,12 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
       const path = await pickOpen();
       if (!path) return;
       if (path.toLowerCase().endsWith(".sketchcraft")) {
+        const swap = doc.detach();
         const r = await run({ cmd: "open", path });
-        if (!r.ok) return;
+        if (!r.ok) return swap.undo();
+        if (!swap.latest()) return;
         stopWatching();
-        setCurrentFile(path);
-        addRecent(path);
+        setCurrentFile(path, replyStamp(r));
         api.current?.fitSoon();
         await refresh();
         setSel(EMPTY);
@@ -338,45 +385,93 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
         return;
       }
       // A LayOut document replaces the model atomically in the engine.
-      if (!path.toLowerCase().endsWith(".layout")) {
-        stopWatching();
-        await run({ cmd: "new" });
+      const layout = path.toLowerCase().endsWith(".layout");
+      if (!layout) stopWatching();
+      const swap = await replaceWithNew(!layout);
+      if (!swap) return;
+      if (!layout) {
         setSel(EMPTY);
         pickDimension(null); // a picked dimension belonged to the document before
       }
-      if (await importPath(path, true)) {
+      if (!(await importPath(path, true))) await swap.failed();
+      else if (swap.latest()) {
         setCurrentFile(null);
         setSel(EMPTY);
         pickDimension(null); // a picked dimension belonged to the document before
       }
     },
     save: async (as = false) => {
+      // the document this save is for: if another takes the window's place while it waits (the picker, the sketches,
+      // the engine), it stops at its next step instead of writing the new one somewhere
+      const gen = doc.gen;
+      const stale = () => doc.gen !== gen;
       // a remembered path is checked again here: it only ever names a .sketchcraft file
-      let path = isModelPath(currentFile) ? currentFile : null;
+      let path = isModelPath(doc.path) ? doc.path : null;
       if (!path || as) {
-        path = await pickSave(currentFile?.split("/").pop() ?? "Untitled.sketchcraft", "sketchcraft", "SketchCraft model");
-        if (!path) return;
+        path = await pickSave(doc.path ? fileName(doc.path) : "Untitled.sketchcraft", "sketchcraft", tr("skp.native"));
+        if (!path || stale()) return;
         if (!path.toLowerCase().endsWith(".sketchcraft")) path += ".sketchcraft";
       }
+      const to: string = path;
       // the sketches go into the file when the person asked for that (and come out of it when they no longer do)
       const sketchesKept = await writePadToModel();
+      if (stale()) return;
       if (!sketchesKept) say(tr("pad.tooBig"), true);
-      const r = await run({ cmd: "save", path });
-      if (r.ok) {
-        if (sketchesKept) padSaved();
-        // Android: the file went to a document the system picker chose, which has no path to remember (⌘S asks again)
-        if (!isStagedPath(path)) {
-          setCurrentFile(path);
-          addRecent(path);
+      // saving to the document's own file (⌘S, or Save As… to the same name) checks that nobody else changed it since it
+      // was opened or last saved here; another name was chosen in the system's picker, which already asked about replacing
+      const own = samePath(to, doc.path);
+      // what the save expects: the document's own stamp (read when the save is sent), or what the person agreed to save over
+      let want: { expect?: string; expect_missing?: true } | null = null;
+      for (;;) {
+        const unknown = own && !want && doc.unknown;
+        const r = await doc.serial(async () => {
+          if (stale()) return { ok: false, error: "" };
+          const expect = own ? doc.expectFor(to) : undefined;
+          return run({ cmd: "save", path: to, ...(want ?? (expect ? { expect } : {})) });
+        });
+        if (stale()) return;
+        const out = saveOutcome(r);
+        if (out.kind === "failed") return;
+        if (out.kind === "saved") {
+          if (sketchesKept) padSaved();
+          // Android: the file went to a document the system picker chose, which has no path to remember (⌘S asks again)
+          if (!isStagedPath(to)) {
+            if (own) doc.saved(gen, to, out.stamp);
+            else setCurrentFile(to, out.stamp);
+          }
+          say(`Saved ${fileName(to)}`);
+          return;
         }
-        say(`Saved ${path.split("/").pop()}`);
+        // the file on disk is not the one this model came from: nothing was written. The autosave leaves it alone too,
+        // until the person decides here.
+        doc.autosaveHeld = true;
+        const name = fileName(to);
+        if (out.kind === "changed") {
+          // without the version that is there now, nothing can be saved over it on purpose either
+          if (!out.found) return say(`${name} was not saved: it isn't the version opened or last saved here`, true);
+          const [title, hint] = unknown ? (["save.unknownTitle", "save.unknownHint"] as const) : (["save.changedTitle", "save.changedHint"] as const);
+          const c = await choose(tr(title).replace("{name}", () => name), tr(hint), tr("menu.saveAs"), tr("save.overwrite"));
+          if (stale()) return;
+          if (c === "ok") {
+            await file.save(true);
+            return;
+          }
+          if (c !== "also") return;
+          // saving over it expects the version that was there: a newer one still is caught
+          want = { expect: out.found };
+        } else {
+          if (!(await confirm(tr("save.missingTitle").replace("{name}", () => name), tr("save.missingHint"), tr("save.recreate")))) return;
+          if (stale()) return;
+          // made only while there is still nothing there: a file that came back meanwhile is not written over
+          want = { expect_missing: true };
+        }
       }
     },
     import: async () => {
       if (onMobileApp) {
         const f = await pickFileHere();
         if (!f) return;
-        if (!MOBILE_IMPORT.test(f.name)) return say(`${f.name}: on the phone SketchCraft can import .skp, .layout, .fbx, .dxf and .obj files for now`, true);
+        if (!MOBILE_IMPORT.test(f.name)) return say(`${f.name}: on the phone SketchCraft can import .skp, .layout, .gltf, .glb, .fbx, .dxf, .obj, .stl and .3mf files for now`, true);
         return importFile(f);
       }
       if (inBrowser) {
@@ -388,10 +483,20 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
       const path = await pickOpen();
       if (path) await importPath(path);
     },
-    export: async (kind: "obj" | "glb" | "fbx" | "stl" | "3mf" | "dae" | "dxf" | "dwg" | "pdf" | "ifc") => {
+    export: async (kind: "obj" | "glb" | "gltf" | "fbx" | "stl" | "3mf" | "skp" | "dae" | "kmz" | "3ds" | "usdz" | "dxf" | "dwg" | "pdf" | "ifc") => {
+      const gen = doc.gen;
+      if (kind === "skp") {
+        // A read-only check should not reload the viewport or trigger a live export.
+        const check = await exec({ cmd: "skp_export_report" });
+        if (gen !== doc.gen) return;
+        if (!check.ok) return say(check.error ?? tr("app.didntWork"), true);
+        const warning = skpWarning(check.report, tr);
+        if (warning && !(await confirm(tr("skp.title"), warning, tr("skp.copy")))) return;
+        if (gen !== doc.gen) return;
+      }
       const base = modelBase(currentFile);
-      const path = await pickSave(`${base}.${kind}`, kind, kind.toUpperCase());
-      if (!path) return;
+      const path = await pickSave(kind === "skp" ? `${base}-copy.skp` : `${base}.${kind}`, kind, kind.toUpperCase());
+      if (!path || (kind === "skp" && gen !== doc.gen)) return;
       const cmd =
         kind === "stl"
           ? { cmd: "export_stl", path, scale: 1000 }
@@ -459,30 +564,49 @@ export function useFileActions({ run, say, refresh, api, scene, figure, currentF
       if (r.ok) say(`Rendered ${path.split("/").pop()}`);
     },
   };
-  /** Open a model by its path (a recent file or a file the system handed the app): one that can't be opened any more
-   *  comes off the recent list. A LayOut document opens into a new, unsaved SketchCraft model. */
-  const openPath = async (path: string): Promise<boolean> => {
+  /** A disconnected drive may come back, so a failed open keeps its recent entry.
+   * A LayOut document or a SketchUp file becomes an unsaved model. A reload keeps the current view. */
+  const openPath = async (path: string, reload = false): Promise<boolean> => {
     const layout = path.toLowerCase().endsWith(".layout");
-    if (!layout && !isModelPath(path)) return false;
-    if (layout) {
+    const skp = path.toLowerCase().endsWith(".skp");
+    if (!layout && !skp && !isModelPath(path)) return false;
+    if (skp) {
+      // as File > Open does it: a new model that belongs to no file, so ⌘S asks where to save and never writes to the .skp
+      stopWatching();
+      const swap = await replaceWithNew(true);
+      if (!swap) return false;
+      setSel(EMPTY);
+      pickDimension(null); // a picked dimension belonged to the document before
       const ok = await importPath(path, true);
-      if (!ok) return false;
+      if (!ok) await swap.failed();
+      return ok;
+    }
+    if (layout) {
+      const swap = (await replaceWithNew(false))!;
+      const ok = await importPath(path, true);
+      if (!ok) {
+        await swap.failed();
+        return false;
+      }
+      if (!swap.latest()) return true;
       setCurrentFile(null);
       setSel(EMPTY);
       pickDimension(null); // a picked dimension belonged to the document before
       return true;
     }
     stopWatching();
+    const swap = doc.detach();
     const r = await run({ cmd: "open", path });
     if (!r.ok) {
-      forgetRecent(path);
+      swap.undo();
       return false;
     }
-    setCurrentFile(path);
-    addRecent(path);
+    // another open started meanwhile: the window is that one's now (this file did open, so it stays on the list)
+    if (!swap.latest()) return true;
+    setCurrentFile(path, replyStamp(r));
     setSel(EMPTY);
     pickDimension(null); // a picked dimension belonged to the document before
-    api.current?.fitSoon();
+    if (!reload) api.current?.fitSoon();
     await refresh();
     return true;
   };

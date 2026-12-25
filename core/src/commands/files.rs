@@ -25,7 +25,7 @@ impl Engine {
                 base64::engine::general_purpose::STANDARD.decode(b64.trim())?
             }
             (None, Some(p)) => {
-                let len = std::fs::metadata(p)?.len();
+                let len = crate::safety::regular_len(std::path::Path::new(p))?;
                 if len > crate::sketchup_layout::MAX_LAYOUT_BYTES {
                     bail!(
                         "{p} is {} MB; SketchCraft imports LayOut files up to {} MB",
@@ -33,7 +33,7 @@ impl Engine {
                         crate::sketchup_layout::MAX_LAYOUT_BYTES >> 20
                     );
                 }
-                std::fs::read(p)?
+                crate::safety::read_regular(std::path::Path::new(p), crate::sketchup_layout::MAX_LAYOUT_BYTES)?
             }
             _ => bail!("import_layout needs a path or data"),
         };
@@ -82,18 +82,43 @@ impl Engine {
             self.model = opened;
             self.oversize = self.model.over_limits();
             self.read_only = None;
-            self.ctx = None;
+            self.close_all();
             self.batch = None;
             self.names.clear();
             return Ok(layout_result(r, None));
         }
         let m: &mut Model = active_model!(self);
         Ok(match cmd {
-            Command::Save { path } => {
+            Command::Save { path, expect, expect_missing } => {
                 // never write a model with NaN or absurd numbers: it couldn't be opened again
                 self.model.check_sane()?;
-                crate::safety::write_atomic(&path, crate::format::to_string(&self.model)?.as_bytes())?;
-                json!({"path": path})
+                let want = match (expect, expect_missing) {
+                    (Some(_), true) => bail!("save takes \"expect\" or \"expect_missing\", not both"),
+                    // a token that isn't a version of this build ("unknown", an older build's) matches nothing
+                    (Some(t), false) => Expect::Version(t),
+                    (None, true) => Expect::Missing,
+                    (None, false) => Expect::Unchecked,
+                };
+                let bytes = crate::format::to_string(&self.model)?;
+                let version = save_checked(std::path::Path::new(&path), bytes.as_bytes(), want)?;
+                json!({"path": path, "stamp": version.map(|v| v.to_token())})
+            }
+            Command::FileStatus { path, stamp, seen } => {
+                use crate::safety::{poll_version, FileVersion};
+                let Some(stamp) = FileVersion::from_token(&stamp) else { return Ok(json!({"status": "unavailable"})) };
+                let seen = if let Some(t) = seen {
+                    let Some(v) = FileVersion::from_token(&t) else { return Ok(json!({"status": "unavailable"})) };
+                    Some(v)
+                } else {
+                    None
+                };
+                match poll_version(std::path::Path::new(&path), stamp, seen) {
+                    Ok(Some(v)) if v == stamp => json!({"status": "unchanged"}),
+                    Ok(Some(v)) if Some(v) != seen && v.same_content(&stamp) => json!({"status": "unchanged", "stamp": v.to_token()}),
+                    Ok(Some(v)) => json!({"status": "changed", "found": v.to_token()}),
+                    Ok(None) => json!({"status": "missing"}),
+                    Err(_) => json!({"status": "unavailable"}),
+                }
             }
             Command::ModelText => {
                 self.model.check_sane()?;
@@ -110,7 +135,7 @@ impl Engine {
                 // the whole file is read into memory (a model takes several times its file size once opened): look at the size first
                 let len = match &data {
                     Some(d) => d.len() as u64,
-                    None => std::fs::metadata(&path)?.len(),
+                    None => crate::safety::regular_len(std::path::Path::new(&path))?,
                 };
                 if len > MAX_OPEN_BYTES {
                     bail!("{path} is {} MB; SketchCraft opens models up to {} MB", len >> 20, MAX_OPEN_BYTES >> 20);
@@ -119,9 +144,14 @@ impl Engine {
                 if self.untrusted && len > MAX_OPEN_BYTES_UNTRUSTED {
                     bail!("{path} is {} MB; an agent or a plugin can open models up to {} MB (the person can open larger ones)", len >> 20, MAX_OPEN_BYTES_UNTRUSTED >> 20);
                 }
-                let text = match data {
-                    Some(d) => d,
-                    None => std::fs::read_to_string(&path)?,
+                // a file comes with the stamp of the very bytes read: saving over it later checks it is still that file
+                let (text, stamp) = match data {
+                    Some(d) => (d, None),
+                    None => {
+                        let (bytes, stamp) = crate::safety::read_versioned(std::path::Path::new(&path), if self.untrusted { MAX_OPEN_BYTES_UNTRUSTED } else { MAX_OPEN_BYTES })?;
+                        let text = String::from_utf8(bytes).map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "stream did not contain valid UTF-8"))?;
+                        (text, stamp)
+                    }
                 };
                 // the file's top level is looked at before the model is read: a newer file opens read-only (see `format`)
                 let read_only = crate::format::check(text.as_bytes());
@@ -141,6 +171,7 @@ impl Engine {
                 let group_repair = opened.repair_group_nesting();
                 opened.vet_pictures();
                 opened.vet_face_data();
+                opened.vet_scene_state();
                 let sheets_clamped = opened.vet_sheets();
                 if self.untrusted && opened.size_estimate() > crate::model::MAX_MODEL_BYTES_UNTRUSTED {
                     bail!("{path} is a model of about {} MB; an agent or a plugin can open models up to {} MB (the person can open larger ones)", opened.size_estimate() >> 20, crate::model::MAX_MODEL_BYTES_UNTRUSTED >> 20);
@@ -154,15 +185,16 @@ impl Engine {
                 // that opens the file must not draw into someone else's open group (and tie its work to that group's undo)
                 self.model.active_group = None;
                 self.batch = None;
-                self.ctx = None;
+                self.close_all();
                 self.names.clear();
-                let mut v = json!({"path": if from_data { None } else { Some(&path) }, "faces": self.model.faces.len(), "read_only": self.read_only.as_ref().map(|r| r.reasons.clone())});
+                let mut v = json!({"path": if from_data { None } else { Some(&path) }, "faces": self.model.faces.len(), "read_only": self.read_only.as_ref().map(|r| r.reasons.clone()), "stamp": stamp.map(|s| s.to_token())});
                 if !sheets_clamped.is_empty() {
                     v["sheets_clamped"] = json!(sheets_clamped);
                 }
                 group_repair.add_to(&mut v);
                 v
             }
+            Command::ExportGltf { path, only } => json!({"path": path, "triangles": export::write_gltf_only(&self.model, &path, &only, true)?}),
             Command::ExportGlb { path, only } => json!({"path": path, "triangles": export::write_glb_only(&self.model, &path, &only)?}),
             Command::ExportWeb { path, title, background, auto_rotate, start, style, camera, controls, assets, file_only, dry_run } => {
                 let req = crate::webexport::Request { title: title.unwrap_or_default(), background, auto_rotate, start, style, camera, controls, file_only };
@@ -187,7 +219,7 @@ impl Engine {
             Command::ImportDxf { path, text, units, at, name } => {
                 let text = match (text, &path) {
                     (Some(t), _) => t,
-                    (None, Some(p)) => String::from_utf8_lossy(&std::fs::read(p)?).into_owned(),
+                    (None, Some(p)) => String::from_utf8_lossy(&crate::safety::read_regular_whole(std::path::Path::new(p))?).into_owned(),
                     _ => bail!("import_dxf needs a path or text"),
                 };
                 let label = name.or_else(|| path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| tidy_name(&s.to_string_lossy()))).unwrap_or_else(|| "DXF drawing".into());
@@ -199,7 +231,7 @@ impl Engine {
                 let tmp = scratch.path().to_path_buf();
                 let dxf = crate::dwg::to_dxf(std::path::Path::new(&path), &tmp);
                 let r = dxf.and_then(|d| {
-                    let text = String::from_utf8_lossy(&std::fs::read(&d)?).into_owned();
+                    let text = String::from_utf8_lossy(&crate::safety::read_regular_whole(&d)?).into_owned();
                     let label = std::path::Path::new(&path).file_stem().map(|s| tidy_name(&s.to_string_lossy())).unwrap_or_else(|| "DWG drawing".into());
                     crate::dxf::import(m, &text, &label, units.as_deref(), v3(at))
                 });
@@ -219,6 +251,27 @@ impl Engine {
                 json!({"path": path, "elements": crate::ifc::write_ifc(&self.model, &path, &project)?})
             }
             Command::ExportDae { path } => json!({"path": path, "triangles": crate::export2::write_dae(&self.model, &path)?}),
+            Command::ExportKmz { path } => json!({"path": path, "triangles": crate::export3::write_kmz(&self.model, &path)?}),
+            Command::Export3ds { path } => {
+                let (tris, parts, notes) = crate::export3::write_3ds(&self.model, &path)?;
+                json!({"path": path, "triangles": tris, "meshes": parts, "notes": notes})
+            }
+            Command::ExportUsdz { path } => json!({"path": path, "triangles": crate::export3::write_usdz(&self.model, &path)?}),
+            Command::SkpExportReport => {
+                if self.ctx.is_some() { bail!("Close the component before exporting a SketchUp copy."); }
+                json!({"report": crate::skp_export::report(&self.model)?})
+            }
+            Command::ExportSkp { path } => {
+                if self.ctx.is_some() { bail!("Close the component before exporting a SketchUp copy."); }
+                let dest = std::path::Path::new(&path);
+                if !dest.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("skp")) {
+                    bail!("Choose a file name ending in .skp.");
+                }
+                if dest.try_exists()? { bail!("Choose a new file name for the SketchUp copy. The existing file was left alone."); }
+                let bytes = crate::skp_export::encode(&self.model)?;
+                save_checked(dest, &bytes, Expect::Missing)?;
+                json!({"path": path, "bytes": bytes.len()})
+            }
             Command::ExportDxf { path } => json!({"path": path, "triangles": crate::export2::write_dxf(&self.model, &path)?}),
             Command::ExportViewDxf { path, view, camera, beyond } => {
                 let spec = crate::layout::ViewportSpec { view: view.unwrap_or_else(|| "iso".into()), camera, beyond, ..Default::default() };
@@ -236,17 +289,30 @@ impl Engine {
                     (Some(t), _) => t,
                     (None, Some(p)) => {
                         // the file is read whole, and a model takes several times its size once imported
-                        let len = std::fs::metadata(p)?.len();
+                        let len = crate::safety::regular_len(std::path::Path::new(p))?;
                         if len > MAX_OBJ_BYTES {
                             bail!("{p} is {} MB; SketchCraft imports OBJ files up to {} MB", len >> 20, MAX_OBJ_BYTES >> 20);
                         }
-                        std::fs::read_to_string(p)?
+                        crate::safety::read_regular_string(std::path::Path::new(p), MAX_OBJ_BYTES)?
                     }
                     _ => bail!("import_obj needs a path or text"),
                 };
                 let p = path.as_deref().map(std::path::Path::new);
                 let label = name.or_else(|| p.and_then(|p| p.file_stem()).map(|s| tidy_name(&s.to_string_lossy()))).unwrap_or_else(|| "Imported".into());
                 let r = crate::import::import_obj(m, &text, p.and_then(|p| p.parent()), &label, up.eq_ignore_ascii_case("y"), scale, v3(at))?;
+                json!({"instance": r.instance, "component": r.component, "groups": r.groups, "faces": r.faces, "skipped": r.skipped})
+            }
+            Command::ImportStl { path, data, units, merge_coplanar, at, name } => {
+                let bytes = mesh_file_bytes("import_stl", "STL", data, &path)?;
+                let (_, per_metre) = crate::threemf::unit_scale(units.as_deref().unwrap_or("millimeter"), &m.units)?;
+                let label = name.or_else(|| path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| tidy_name(&s.to_string_lossy()))).unwrap_or_else(|| "STL model".into());
+                let r = crate::importmesh::import_stl(m, &bytes, &label, 1.0 / per_metre, v3(at), merge_coplanar)?;
+                json!({"instance": r.instance, "component": r.component, "groups": r.groups, "faces": r.faces, "skipped": r.skipped})
+            }
+            Command::Import3mf { path, data, merge_coplanar, at, name } => {
+                let bytes = mesh_file_bytes("import_3mf", "3MF", data, &path)?;
+                let label = name.or_else(|| path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| tidy_name(&s.to_string_lossy()))).unwrap_or_else(|| "3MF model".into());
+                let r = crate::importmesh::import_3mf(m, &bytes, &label, v3(at), merge_coplanar)?;
                 json!({"instance": r.instance, "component": r.component, "groups": r.groups, "faces": r.faces, "skipped": r.skipped})
             }
             Command::ImportSkp { path, data, at, name, top_level } => {
@@ -259,14 +325,14 @@ impl Engine {
                     (Some(b64), _) => base64::engine::general_purpose::STANDARD.decode(b64.trim())?,
                     (None, Some(p)) => {
                         // the file is read whole and a model takes several times its size once imported
-                        let len = std::fs::metadata(p)?.len();
+                        let len = crate::safety::regular_len(std::path::Path::new(p))?;
                         if len > MAX_OPEN_BYTES {
                             bail!("{p} is {} MB; SketchCraft imports SketchUp files up to {} MB", len >> 20, MAX_OPEN_BYTES >> 20);
                         }
                         if self.untrusted && len > MAX_OPEN_BYTES_UNTRUSTED {
                             bail!("{p} is {} MB; an agent or a plugin can import SketchUp files up to {} MB (the person can import larger ones)", len >> 20, MAX_OPEN_BYTES_UNTRUSTED >> 20);
                         }
-                        std::fs::read(p)?
+                        crate::safety::read_regular(std::path::Path::new(p), if self.untrusted { MAX_OPEN_BYTES_UNTRUSTED } else { MAX_OPEN_BYTES })?
                     }
                     _ => bail!("import_skp needs a path or data"),
                 };
@@ -329,11 +395,11 @@ impl Engine {
                     }
                     (None, Some(p)) => {
                         // read whole, and a model takes several times its size once it is in memory
-                        let len = std::fs::metadata(p)?.len();
+                        let len = crate::safety::regular_len(std::path::Path::new(p))?;
                         if len > MAX_OPEN_BYTES {
                             bail!("{p} is {} MB; SketchCraft imports models up to {} MB", len >> 20, MAX_OPEN_BYTES >> 20);
                         }
-                        std::fs::read_to_string(p)?
+                        crate::safety::read_regular_string(std::path::Path::new(p), MAX_OPEN_BYTES)?
                     }
                     _ => bail!("import_sketchcraft needs a path or data"),
                 };
@@ -357,7 +423,7 @@ impl Engine {
                     "in" => 0.0254,
                     u => bail!("units must be m, cm, mm, ft or in (not {u})"),
                 };
-                let bytes = anyhow::Context::with_context(std::fs::read(&path), || format!("can't read {path}"))?;
+                let bytes = crate::safety::read_regular_whole(std::path::Path::new(&path)).map_err(|e| anyhow::anyhow!("can't read {path}: {e}"))?;
                 let (c, shift) = crate::cloud::read(&path, &bytes, scale, max_points.clamp(1, 50_000_000))?;
                 let id = m.new_id();
                 let (count, colored) = (c.len(), !c.colors.is_empty());
@@ -390,11 +456,26 @@ impl Engine {
                 let r = crate::ifcin::import(m, std::path::Path::new(&path))?;
                 json!({"group": r.group, "elements": r.elements, "faces": r.faces, "storeys": r.storeys, "schema": r.schema})
             }
+            Command::ImportGltf { path, data, at, name } => {
+                use base64::Engine as _;
+                const MAX: u64 = 256 << 20;
+                let bytes = match (data, &path) {
+                    (Some(b64), _) if b64.len() as u64 <= MAX / 3 * 4 + 4 => base64::engine::general_purpose::STANDARD.decode(b64.trim())?,
+                    (Some(_), _) => bail!("glTF file exceeds 256 MB"),
+                    (None, Some(p)) => {
+                        crate::safety::read_regular(std::path::Path::new(p), MAX)?
+                    }
+                    _ => bail!("import_gltf needs a path or data"),
+                };
+                if bytes.len() as u64 > MAX { bail!("glTF file exceeds 256 MB"); }
+                let label = name.or_else(|| path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| tidy_name(&s.to_string_lossy()))).unwrap_or_else(|| "glTF model".into());
+                crate::gltf::import(m, &bytes, &label, v3(at))?
+            }
             Command::ImportFbx { path, data, at, name } => {
                 use base64::Engine as _;
                 let bytes = match (data, &path) {
                     (Some(b64), _) => base64::engine::general_purpose::STANDARD.decode(b64.trim())?,
-                    (None, Some(p)) => std::fs::read(p)?,
+                    (None, Some(p)) => crate::safety::read_regular_whole(std::path::Path::new(p))?,
                     _ => bail!("import_fbx needs a path or data"),
                 };
                 let label = name.or_else(|| path.as_deref().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| tidy_name(&s.to_string_lossy()))).unwrap_or_else(|| "FBX model".into());
@@ -409,6 +490,82 @@ impl Engine {
         })
     }
 }
+
+/// What a save expects to find at its path.
+enum Expect {
+    /// nothing asked: written whatever is there (as always: the CLI, scripts)
+    Unchecked,
+    /// the file must still be this version (the `stamp` token of an `open` or a `save`)
+    Version(String),
+    /// no file there (saving again where a file was moved or deleted)
+    Missing,
+}
+
+/// Write a saved model to `path` as `want` asks, and return the version written (None: its stamp couldn't be taken).
+///
+/// For a protected save (`want` not `Unchecked`) the file is read whole and compared just before the new one is renamed
+/// into place; when it is not what was expected nothing is written and the error is a `FileConflict` (a file that can't
+/// be read is a plain error, never a match). What this can't rule out: another program (or another SketchCraft saving
+/// the same file at the same moment) writing it between that last check and the rename.
+fn save_checked(path: &std::path::Path, bytes: &[u8], want: Expect) -> Result<Option<crate::safety::FileVersion>> {
+    use crate::safety::Written;
+    let mut late = None;
+    let written = crate::safety::write_atomic_guarded(path, bytes, || {
+        if let Expect::Unchecked = want {
+            return true;
+        }
+        let found = match crate::safety::file_version(path) {
+            Ok(found) => found,
+            Err(why) => {
+                late = Some(anyhow::anyhow!("{} couldn't be read to check it is still the version you opened or last saved ({why}), so nothing was written. Try again, or save it under another name.", path.display()));
+                return false;
+            }
+        };
+        let expected = match (&want, &found) {
+            (Expect::Missing, None) => true,
+            (Expect::Version(t), Some(f)) => *t == f.to_token(),
+            _ => false,
+        };
+        if !expected {
+            late = Some(anyhow::Error::new(FileConflict { path: path.display().to_string(), found }));
+        }
+        expected
+    })?;
+    match written {
+        Written::Done(s) => Ok(crate::safety::written_version(s, bytes)),
+        Written::Refused => Err(late.unwrap_or_else(|| anyhow::anyhow!("{} was not saved", path.display()))),
+    }
+}
+
+/// Saving over a file that is no longer what the saver expected: refused, the file left as it is. The reply carries
+/// `conflict` ("changed" or "missing") and `found` (the version there now) beside the message.
+#[derive(Debug, Clone)]
+pub struct FileConflict {
+    pub path: String,
+    /// the version there now; None: there is no file there
+    pub found: Option<crate::safety::FileVersion>,
+}
+
+impl FileConflict {
+    pub fn kind(&self) -> &'static str {
+        if self.found.is_some() {
+            "changed"
+        } else {
+            "missing"
+        }
+    }
+}
+
+impl std::fmt::Display for FileConflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.found {
+            Some(_) => write!(f, "{} changed on disk since it was opened or last saved here, so nothing was written", self.path),
+            None => write!(f, "{} is no longer there (it was moved, renamed or deleted), so nothing was written", self.path),
+        }
+    }
+}
+
+impl std::error::Error for FileConflict {}
 
 /// The import report as the reply carries it: counts of what came across, and each kind of thing left out with its
 /// reason. Names and words in it are from the file, so they are marked as its text (`untrusted_text`).
@@ -425,3 +582,20 @@ fn skp_report(r: &crate::skp::ImportSummary) -> Value {
         "skipped": skipped,
     })
 }
+
+/// The bytes of an STL or 3MF file: base64 `data`, or the file at `path` (refused over the size an import holds).
+fn mesh_file_bytes(cmd: &str, what: &str, data: Option<String>, path: &Option<String>) -> Result<Vec<u8>> {
+        use base64::Engine as _;
+        Ok(match (data, path) {
+            (Some(b64), _) if b64.len() as u64 > MAX_OBJ_BYTES / 3 * 4 + 4 => bail!("{what} file exceeds {} MB", MAX_OBJ_BYTES >> 20),
+            (Some(b64), _) => base64::engine::general_purpose::STANDARD.decode(b64.trim())?,
+            (None, Some(p)) => {
+                let len = crate::safety::regular_len(std::path::Path::new(p))?;
+                if len > MAX_OBJ_BYTES {
+                    bail!("{p} is {} MB; SketchCraft imports {what} files up to {} MB", len >> 20, MAX_OBJ_BYTES >> 20);
+                }
+                crate::safety::read_regular(std::path::Path::new(p), MAX_OBJ_BYTES)?
+            }
+            _ => bail!("{cmd} needs a path or data"),
+        })
+    }

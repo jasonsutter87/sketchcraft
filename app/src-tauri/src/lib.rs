@@ -9,23 +9,27 @@
 //! The app saves there after every change and reloads when someone else
 //! writes it, so you and an AI agent can work on the same model at once.
 
+#[cfg(desktop)]
+use sketchcraft::community_send;
 use sketchcraft::live::Live;
 
 mod photocraft;
+#[cfg(desktop)]
+mod rendercraft;
 mod texturecraft;
 use serde_json::Value;
 use std::sync::Mutex;
 use tauri::Manager;
 
-// the AI box's commands are in builds made with the `ai-box` feature only (the box is not shipping); the rest of the
-// module is what its tests run
-#[cfg_attr(not(feature = "ai-box"), allow(dead_code))]
-mod ai;
+#[cfg(desktop)]
+mod agents;
 // Android's save-to-a-chosen-document commands; desktop carries none of it (tests still run on what is shared)
 #[cfg(any(mobile, test))]
 mod export_uri;
 #[cfg(desktop)]
 mod handoff;
+#[cfg(desktop)]
+mod recents;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod spacemouse;
 // Linux without a GPU: WebKit's software paths (#619); its tests run everywhere
@@ -50,7 +54,7 @@ fn handoff_close(app: tauri::AppHandle) {
     let _ = app;
 }
 
-/// .sketchcraft and .layout files the system asked this app to open (a double-click in Explorer or Finder, "Open with", a second
+/// .sketchcraft, .layout and .skp files the system asked this app to open (a double-click in Explorer or Finder, "Open with", a second
 /// launch) that the page has not taken yet. The page opens them with File > Open's own path (#377).
 #[derive(Default)]
 struct OpenQueue(Mutex<Vec<String>>);
@@ -62,7 +66,7 @@ fn open_arg<I: IntoIterator<Item = String>>(args: I) -> Option<std::path::PathBu
 }
 
 fn is_openable_file(p: &std::path::Path) -> bool {
-    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("sketchcraft") || e.eq_ignore_ascii_case("layout")) && p.is_file()
+    p.extension().is_some_and(|e| ["sketchcraft", "layout", "skp"].iter().any(|k| e.eq_ignore_ascii_case(k))) && p.is_file()
 }
 
 /// Queue a file for the page and tell it to look (it also looks once when it starts, so an early file isn't lost).
@@ -146,48 +150,53 @@ fn exec(state: tauri::State<App>, cmd: Value, source: Option<String>, plugin: Op
     guarded(|| live.exec_as_from(&caller, &cmd, plugin.as_deref()), |msg| serde_json::json!({"ok": false, "error": format!("SketchCraft hit a bug running that ({msg}). Undo if anything looks wrong.")}))
 }
 
-/// SketchCraft AI box: what the model is told about the model (and the group names it may use as @name).
-#[cfg(feature = "ai-box")]
+/// The AI panel: which agents are on this computer (agents.rs).
+#[cfg(desktop)]
 #[tauri::command(async)]
-fn ai_state(state: tauri::State<App>) -> String {
-    let mut live = engine(&state);
-    guarded(|| ai::state(&mut live), |_| "empty model".into())
+fn agent_list() -> Value {
+    agents::list()
 }
 
-/// SketchCraft AI box: ask the local model server (loopback only). Runs off the UI thread; takes no engine lock.
-#[cfg(feature = "ai-box")]
+/// The AI panel: run the agent on a request, telling the page what happens as it goes. Answers with the turn's number.
+#[cfg(desktop)]
 #[tauri::command]
-async fn ai_chat(messages: Value, url: Option<String>) -> Result<Value, String> {
-    let u = ai::endpoint(url.as_deref());
-    // the socket I/O blocks (up to minutes): do it on a thread meant for that, not on the async runtime
-    let url = u.clone();
-    let text = tauri::async_runtime::spawn_blocking(move || ai::chat(&url, &messages)).await.map_err(|e| e.to_string())??;
-    Ok(serde_json::json!({"text": text, "url": u}))
+async fn agent_ask(app: tauri::AppHandle, ask: agents::Ask, on: tauri::ipc::Channel<Value>) -> Result<u64, String> {
+    // it waits for the program (minutes): on a thread meant for that, holding no lock on the engine
+    tauri::async_runtime::spawn_blocking(move || {
+        let (model, doc) = {
+            let state = app.state::<App>();
+            let mut live = engine(&state);
+            // the agent reads the file: a big model's last change may still be waiting to be written
+            live.flush_deferred();
+            (live.engine.model.clone(), live.doc.clone())
+        };
+        let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+        app.state::<agents::Agents>().ask(&ask, &model, &doc, &data, |e| drop(on.send(e)))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
-/// SketchCraft AI box: run the model's answer as an untrusted agent (policy allowlist), one undo step.
-#[cfg(feature = "ai-box")]
+#[cfg(desktop)]
 #[tauri::command(async)]
-fn ai_apply(state: tauri::State<App>, commands: Value) -> Value {
+fn agent_stop(agents: tauri::State<agents::Agents>, run: u64) {
+    agents.stop(run);
+}
+
+/// The AI panel's "Undo this": take one answer's changes back, and leave what the person did since.
+#[cfg(desktop)]
+#[tauri::command(async)]
+fn agent_undo(state: tauri::State<App>, agents: tauri::State<agents::Agents>, turn: u64) -> Value {
+    let record = match agents.record(turn) {
+        Ok(r) => r,
+        Err(e) => return serde_json::json!({"ok": false, "error": e}),
+    };
     let mut live = engine(&state);
-    guarded(|| ai::apply(&mut live, &commands), |msg| serde_json::json!({"ok": false, "error": format!("SketchCraft hit a bug running that ({msg}). Undo if anything looks wrong."), "rows": []}))
-}
-
-/// SketchCraft AI box debugger: append one turn (request, what the model was told, its raw answer, what ran, every
-/// result and error, timing) as a JSON line to `AI debug/<date>.jsonl` beside the model. Local only; nothing is sent.
-/// Only the hidden labs AI box calls this; the log is capped (size per day, number of days).
-#[cfg(feature = "ai-box")]
-#[tauri::command(async)]
-fn ai_log(state: tauri::State<App>, entry: Value) -> Result<String, String> {
-    let doc = engine(&state).doc.clone();
-    let dir = doc.parent().map(|d| d.join("AI debug")).unwrap_or_else(|| std::path::PathBuf::from("AI debug"));
-    let day = entry["at"].as_str().and_then(|s| s.get(..10)).filter(|d| d.chars().all(|c| c.is_ascii_digit() || c == '-')).unwrap_or("undated");
-    let line = serde_json::to_string(&entry).map_err(|e| e.to_string())?;
-    if line.len() > 2 << 20 {
-        return Err("debug entry too large".into());
+    let r = guarded(|| live.undo_answer(&record), |msg| serde_json::json!({"ok": false, "error": msg}));
+    if r["ok"] == true {
+        agents.forget(turn);
     }
-    // capped: each day's file at most ai::LOG_MAX_FILE_BYTES, the newest ai::LOG_KEEP_FILES days kept
-    ai::append_log(&dir, day, &line, ai::LOG_MAX_FILE_BYTES, ai::LOG_KEEP_FILES).map(|p| p.display().to_string())
+    r
 }
 
 #[tauri::command(async)]
@@ -243,6 +252,8 @@ fn link_url(which: &str) -> Option<&'static str> {
         "issues" => "https://github.com/jasonsutter87/sketchcraft/issues",
         "plugins" => "https://trysketchcraft.com/plugins/",
         "texturecraft" => texturecraft::RELEASES,
+        "claude-code" => "https://claude.com/claude-code",
+        "agents" => "https://github.com/jasonsutter87/sketchcraft/blob/main/docs/dev/ai-recipes.md",
         _ => return None,
     })
 }
@@ -370,6 +381,89 @@ fn photocraft_poll(state: tauri::State<App>, material: String, since: u64) -> Re
     Ok(serde_json::json!({"modified": m, "data": data}))
 }
 
+/// Show the model in RenderCraft (src/rendercraft.rs): a copy of it as it is now, seen from `view` ({name, eye, target,
+/// fov}) first. "opened", or "updated" when its window was open already. Errors with `rendercraft-missing` when it isn't
+/// here and `rendercraft-old` when it can't follow a model.
+#[cfg(desktop)]
+#[tauri::command(async)]
+fn rendercraft_open(app: tauri::AppHandle, state: tauri::State<App>, open: tauri::State<rendercraft::Open>, view: Option<sketchcraft::model::View>) -> Result<&'static str, String> {
+    let found = rendercraft::find().ok_or(rendercraft::MISSING)?;
+    let data = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    let (bytes, copy) = {
+        let mut live = engine(&state);
+        let copy = rendercraft::copy_path(&data, &live.doc);
+        // (put back before anything can go wrong: the view is for the copy only)
+        let views = live.engine.model.views.clone();
+        live.engine.model.views.splice(0..0, view);
+        let bytes = sketchcraft::format::to_vec(&live.engine.model);
+        live.engine.model.views = views;
+        (bytes.map_err(|e| e.to_string())?, copy)
+    };
+    rendercraft::write_copy(&copy, &bytes)?;
+    Ok(match open.show(&found, &copy)? {
+        rendercraft::Did::Opened => "opened",
+        rendercraft::Did::Updated => "updated",
+    })
+}
+
+/// Download RenderCraft's latest release, check it and put it in place. The page asks the person first.
+#[cfg(desktop)]
+#[tauri::command(async)]
+fn rendercraft_install() -> Result<(), String> {
+    rendercraft::install().map(|_| ())
+}
+
+/// Sharing a model (#298, core `community_send`): may this version do it, and who is signed in to GitHub.
+#[cfg(desktop)]
+#[tauri::command]
+fn community_status(hub: tauri::State<community_send::Hub>) -> Value {
+    serde_json::json!({"ready": hub.ready(), "login": hub.login()})
+}
+
+/// Start signing in: the code to type on GitHub.
+#[cfg(desktop)]
+#[tauri::command(async)]
+fn community_signin(hub: tauri::State<community_send::Hub>) -> Result<Value, String> {
+    hub.begin().map(|c| serde_json::json!({"code": c.code, "every": c.every, "lasts": c.lasts}))
+}
+
+/// Has the code been typed? `{login}`, or `{slower}` (seconds more between looks).
+#[cfg(desktop)]
+#[tauri::command(async)]
+fn community_signin_check(hub: tauri::State<community_send::Hub>) -> Result<Value, String> {
+    hub.check().map(|c| match c {
+        community_send::SignIn::In(login) => serde_json::json!({"login": login}),
+        community_send::SignIn::Waiting(slower) => serde_json::json!({"slower": slower}),
+    })
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn community_signout(hub: tauri::State<community_send::Hub>) {
+    hub.sign_out();
+}
+
+/// GitHub's page for the code, or the pull request that was just opened. Neither address comes from the page.
+#[cfg(desktop)]
+#[tauri::command]
+fn community_open(hub: tauri::State<community_send::Hub>, sent: bool) -> bool {
+    if sent { hub.sent().is_some_and(|u| open_url(&u)) } else { open_url(community_send::DEVICE_PAGE) }
+}
+
+/// Pack the model here and open the pull request. `seen`: the fingerprint of what the person looked at; when the model
+/// has changed since, nothing is sent (`changed`).
+#[cfg(desktop)]
+#[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
+fn community_submit(state: tauri::State<App>, hub: tauri::State<community_send::Hub>, ids: Vec<u32>, title: String, description: String, by: String, consent: String, seen: String) -> Result<(), String> {
+    // (the engine is let go before the sending, which takes a while)
+    let packed = guarded(|| sketchcraft::community::submission(&engine(&state).engine.model, &ids, &title, &description, &by, &consent).map_err(|e| e.to_string()), |_| Err("it couldn't be packed".into()))?;
+    if packed["sha256"] != seen {
+        return Err("changed".into());
+    }
+    hub.send(&packed).map(|_| ())
+}
+
 /// Is TextureCraft installed (or named by `SKETCHCRAFT_TEXTURECRAFT`)? The menu item is enabled only when it is.
 #[tauri::command]
 fn texturecraft_status() -> bool {
@@ -464,8 +558,8 @@ mod tests {
     fn the_first_existing_open_argument_is_the_one_to_open() {
         let dir = std::env::temp_dir().join(format!("sc377-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (a, b, layout, other) = (dir.join("a.sketchcraft"), dir.join("B.SKETCHCRAFT"), dir.join("drawing.layout"), dir.join("c.txt"));
-        for f in [&a, &b, &layout, &other] {
+        let (a, b, layout, skp, other) = (dir.join("a.sketchcraft"), dir.join("B.SKETCHCRAFT"), dir.join("drawing.layout"), dir.join("House.SKP"), dir.join("c.txt"));
+        for f in [&a, &b, &layout, &skp, &other] {
             std::fs::write(f, "x").unwrap();
         }
         let s = |p: &std::path::Path| p.to_string_lossy().into_owned();
@@ -475,6 +569,7 @@ mod tests {
         assert_eq!(open_arg(argv(vec!["--x".into(), s(&other), s(&b), s(&a)])), Some(b.clone()));
         assert_eq!(open_arg(argv(vec![s(&a), s(&b)])), Some(a.clone()));
         assert_eq!(open_arg(argv(vec![s(&layout)])), Some(layout.clone()));
+        assert_eq!(open_arg(argv(vec![s(&skp)])), Some(skp.clone()));
         // the program's own name is never taken, even if it looks like a model
         assert_eq!(open_arg(vec![s(&a)]), None);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -510,6 +605,19 @@ fn doc_for(app: &tauri::App) -> std::path::PathBuf {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // `SketchCraft mcp --doc ...`: this same program as the AI panel's tools (agents.rs), on standard input and output. No
+    // window, and it never hands anything to the app that is open.
+    #[cfg(desktop)]
+    {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if args.first().is_some_and(|a| a == "mcp") {
+            if let Err(why) = sketchcraft::mcp::run_args(&args[1..]) {
+                eprintln!("sketchcraft mcp: {why}");
+                std::process::exit(2);
+            }
+            return;
+        }
+    }
     // before any thread or the webview: no GPU, no DMA-BUF renderer (nogpu.rs)
     #[cfg(target_os = "linux")]
     nogpu::apply();
@@ -537,6 +645,8 @@ pub fn run() {
     // (and only newer than this copy, from the matching release: see release_files_ok)
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().default_version_comparator(|current, release| release.version > current && release_files_ok(&release)).build());
+    #[cfg(desktop)]
+    let builder = builder.manage(agents::Agents::default()).manage(rendercraft::Open::default()).manage(community_send::Hub::default());
     builder
         .manage(OpenQueue::default())
         .setup(move |app| {
@@ -574,6 +684,10 @@ pub fn run() {
             std::thread::spawn(|| {
                 sketchcraft::safety::sweep_render_leftovers();
             });
+            #[cfg(desktop)]
+            if let Ok(data) = app.path().app_data_dir() {
+                agents::sweep(&data);
+            }
             let mut live = Live::open(doc_for(app));
             // this is the person's window: it says what an agent changed while it was closed
             live.as_person_view();
@@ -588,7 +702,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![exec, take_open_file, handoff_close, scene, scene_bin, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status, #[cfg(feature = "ai-box")] ai_state, #[cfg(feature = "ai-box")] ai_chat, #[cfg(feature = "ai-box")] ai_apply, #[cfg(feature = "ai-box")] ai_log, #[cfg(mobile)] export_uri::export_stage, #[cfg(mobile)] export_uri::export_discard, #[cfg(mobile)] export_uri::export_deliver])
+        .invoke_handler(tauri::generate_handler![exec, take_open_file, handoff_close, scene, scene_bin, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, #[cfg(desktop)] recents::recent_files, #[cfg(desktop)] rendercraft_open, #[cfg(desktop)] rendercraft_install, #[cfg(desktop)] community_status, #[cfg(desktop)] community_signin, #[cfg(desktop)] community_signin_check, #[cfg(desktop)] community_signout, #[cfg(desktop)] community_open, #[cfg(desktop)] community_submit, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status, #[cfg(desktop)] agent_list, #[cfg(desktop)] agent_ask, #[cfg(desktop)] agent_stop, #[cfg(desktop)] agent_undo, #[cfg(mobile)] export_uri::export_stage, #[cfg(mobile)] export_uri::export_discard, #[cfg(mobile)] export_uri::export_deliver])
         .build(tauri::generate_context!())
         .expect("error while building SketchCraft")
         .run(|app, event| {
@@ -618,6 +732,10 @@ pub fn run() {
                 // the last event: write anything changed since the first quit event's flush (#580)
                 if let Some(state) = app.try_state::<App>() {
                     flush_when_free(&state.0, std::time::Duration::from_secs(1), |live| live.flush_on_exit());
+                }
+                #[cfg(desktop)]
+                if let Some(a) = app.try_state::<agents::Agents>() {
+                    a.stop(u64::MAX);
                 }
                 sketchcraft::helper::kill_all();
             }

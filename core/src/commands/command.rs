@@ -38,6 +38,15 @@ pub enum Command {
     },
     /// Connected lines; if the last point closes the loop, a face is made.
     Line { points: Vec<[f64; 3]> },
+    /// Run an OpenSCAD script (the Scripts pane's third language, #815): parse and evaluate `source`, then build the
+    /// solid it makes in the active group. `overrides` sets top-level parameters (what the Scripts sliders/fields, or a
+    /// saved plugin's form, choose). Answers `group` (the new group's id) and any `echo` lines. Same sandbox as the other
+    /// script languages: no files, no network, bounded work.
+    Scad {
+        source: String,
+        #[serde(default)]
+        overrides: serde_json::Map<String, Value>,
+    },
     /// Circle (or regular polygon with few `segments`) as a face.
     Circle {
         center: [f64; 3],
@@ -92,6 +101,21 @@ pub enum Command {
         #[serde(default = "bezier_segments")]
         segments: usize,
     },
+    /// The points a curve goes through, and how many edges it has from one to the next. `edge`: any edge of it. `drawn` is
+    /// false for an arc, a circle or welded lines: those points are worked out, and draw the same shape.
+    CurvePoints { edge: Id },
+    /// Draw the curve `edge` belongs to through these points instead (all of them, in order): move, add or leave out some
+    /// of what `curve_points` gave. What is joined to the curve follows, and the faces it bounds stay. `segments`: edges
+    /// from one point to the next (as it was). `corners`: true for each point that is a sharp corner; the curve is
+    /// straight from one corner to the next (left out: the corners it had).
+    CurveEdit {
+        edge: Id,
+        points: Vec<[f64; 3]>,
+        #[serde(default)]
+        corners: Option<Vec<bool>>,
+        #[serde(default)]
+        segments: Option<usize>,
+    },
     /// Close every closed loop of loose lines with a face (lines that cross or meet are cut there first). A loop inside
     /// another becomes a hole in it. `ids`: lines, or groups to take loose lines from (none: all loose lines).
     /// `open_holes`: leave the region inside a hole empty too. Skips loops that are not flat. One undo step.
@@ -137,7 +161,13 @@ pub enum Command {
         toward: Option<[f64; 3]>,
     },
     /// Move faces, edges, vertices or whole groups.
-    Move { ids: Vec<Id>, by: [f64; 3] },
+    Move {
+        ids: Vec<Id>,
+        #[serde(default)]
+        by: Option<[f64; 3]>,
+        #[serde(default)]
+        to: Option<crate::transform::Place>,
+    },
     /// Rotate around `center` about `axis` (default: vertical), in degrees.
     Rotate {
         ids: Vec<Id>,
@@ -151,7 +181,19 @@ pub enum Command {
         copies: usize,
     },
     /// Scale from `center`: one number for uniform, or [x, y, z].
-    Scale { ids: Vec<Id>, center: [f64; 3], factor: Factor },
+    Scale {
+        ids: Vec<Id>,
+        #[serde(default)]
+        center: Option<[f64; 3]>,
+        #[serde(default)]
+        factor: Option<Factor>,
+        #[serde(default)]
+        to: Option<crate::transform::Size>,
+        #[serde(default)]
+        local: bool,
+        #[serde(default)]
+        keep_contact: bool,
+    },
     /// Copy faces, groups or components, offset by `by`.
     Duplicate { ids: Vec<Id>, by: [f64; 3] },
     /// `count` more copies spaced `by` apart (a row of houses, a fence).
@@ -176,6 +218,9 @@ pub enum Command {
         /// "connected" and "object")
         #[serde(default)]
         through: bool,
+        /// paint the faces' backs instead of their fronts (the "face" scope only); with no color or material, clears them
+        #[serde(default)]
+        back: bool,
     },
     /// Create or update an image material. `data` is a data: URL; `width` and
     /// `height` are meters per tile; `project` [x,y,z] projects it along a
@@ -380,6 +425,27 @@ pub enum Command {
         #[serde(default)]
         replace: bool,
     },
+    /// What would be sent if the model (or the groups and placements `ids`) were given to the warehouse (#298): its picture,
+    /// its numbers, and what stays behind. Sends nothing.
+    CommunityPreview { #[serde(default)] ids: Vec<Id> },
+    /// The submission itself: the packed model and its record, as two files in `folder`. `consent`: the words
+    /// `community_preview` gave, when the person has agreed to them. Sends nothing.
+    CommunityPack {
+        #[serde(default)]
+        ids: Vec<Id>,
+        title: String,
+        #[serde(default)]
+        description: String,
+        by: String,
+        consent: String,
+    },
+    /// Make a plugin's .zip out of its files (name: text), checked the way installing it would be. With a `path` the zip is
+    /// written there; without one it comes back as base64, for install_plugin.
+    PackPlugin {
+        files: std::collections::BTreeMap<String, String>,
+        #[serde(default)]
+        path: Option<String>,
+    },
     /// The sample file an installed plugin ships beside its main.js (a plain name, up to 4 MB), as base64.
     PluginSample { id: String, name: String },
     /// The plugin library at trysketchcraft.com (or the copy kept from last time, offline), matched with what is
@@ -446,7 +512,10 @@ pub enum Command {
     ComponentFaceMe { id: Id, on: bool },
     /// Open a group, or a component's definition through one of its placements; `close` to finish.
     Edit { id: Id },
-    Close,
+    Close {
+        #[serde(default)]
+        all: bool,
+    },
     /// Turn a component placement back into plain geometry.
     Explode { id: Id },
     /// List the component library.
@@ -580,6 +649,39 @@ pub enum Command {
         /// including what is drawn later (#229).
         #[serde(default)]
         only: Option<Vec<Id>>,
+        /// The drawing axes (origin, red, green) the scene remembers (#67); none: the model's custom axes now, if it has any.
+        #[serde(default)]
+        axes: Option<[[f64; 3]; 3]>,
+        /// The shadow date ("2026-06-21") and time ("15:30") the scene remembers (#67); both none: the model's own, if set.
+        #[serde(default)]
+        sun_date: Option<String>,
+        #[serde(default)]
+        sun_time: Option<String>,
+        /// The active tag the scene remembers; none: the model's own, if set.
+        #[serde(default)]
+        active_tag: Option<String>,
+    },
+    /// Set the date and time the shadows are cast for (what a scene saves), or both none to clear it; and the
+    /// active tag (`set_tag` true: `active_tag` none clears it). Returns what is set.
+    SceneState {
+        #[serde(default)]
+        sun_date: Option<String>,
+        #[serde(default)]
+        sun_time: Option<String>,
+        #[serde(default)]
+        active_tag: Option<String>,
+        /// change the active tag too (none: leave it as it is)
+        #[serde(default)]
+        set_tag: bool,
+    },
+    /// Turn throwing or taking shadows on or off for groups, placements, faces or lines (both on by default);
+    /// none: leave that one as it is.
+    ShadowFlags {
+        ids: Vec<Id>,
+        #[serde(default)]
+        cast: Option<bool>,
+        #[serde(default)]
+        receive: Option<bool>,
     },
     /// Go to a saved view's state: tags shown / hidden and what's hidden as
     /// they were. Returns the view (camera, style, section) for the app.
@@ -602,10 +704,27 @@ pub enum Command {
         #[serde(flatten)]
         opts: RenderOpts,
     },
-    Save { path: String },
+    /// Write the model to `path`. Without `expect` or `expect_missing` it is written whatever is there (the CLI, scripts).
+    /// A protected save says what it expects, and nothing is written when the file is not that (the file is read whole
+    /// just before the new one is renamed into place):
+    /// - `expect`: the version (`stamp` of an `open` or a `save`) the file must still be. A version this build can't read
+    ///   (an older build's, or "unknown") matches nothing: the refusal then says which version is there.
+    /// - `expect_missing`: there must be no file there (saving again where a file was moved or deleted).
+    ///
+    /// A refusal says `conflict` ("changed": `found` is the version there now; "missing": nothing is there); a file that
+    /// can't be read is a plain error. A save that wrote answers with the `stamp` of what it wrote.
+    Save {
+        path: String,
+        #[serde(default)]
+        expect: Option<String>,
+        #[serde(default)]
+        expect_missing: bool,
+    },
     /// The model as the text a saved file holds (what `save` would write), for Build with friends: the host hands it to a
     /// builder who joins late. The person's own caller only (not in policy's lists, so a plugin or an agent is refused).
     ModelText,
+    /// Has the open file changed? `seen` is a version the person chose to ignore.
+    FileStatus { path: String, stamp: String, seen: Option<String> },
     /// Open a model: from `path`, or from `data`, a model's file contents (the app's bundled examples). Exactly one.
     Open {
         #[serde(default)]
@@ -646,6 +765,8 @@ pub enum Command {
     /// Binary glTF (.glb): Blender, three.js, game engines, Quick Look. `only`: just these groups, placed components and
     /// faces (what is inside them too); none or empty: the whole model.
     ExportGlb { path: String, #[serde(default)] only: Vec<Id> },
+    /// JSON glTF 2.0 with the single binary buffer embedded as a data URI.
+    ExportGltf { path: String, #[serde(default)] only: Vec<Id> },
     /// FBX (.fbx): binary 7.4 by default (`binary` false writes ASCII); a model per group and placement, UVs, materials, textures beside it.
     ExportFbx { path: String, #[serde(default)] binary: Option<bool> },
     /// Binary STL for 3D printing; `scale` 1000 gives millimeters.
@@ -714,6 +835,15 @@ pub enum Command {
         /// a `.svg` or `.dxf` path writes one page of the set: which one, from 1 (default 1)
         #[serde(default)]
         page: Option<usize>,
+        /// PDF only: printer's bleed in mm past each page's edge (0 to 20, default 0); the page's own size is kept as the trim box
+        #[serde(default)]
+        bleed_mm: Option<f64>,
+        /// PDF only: crop (trim) marks at each corner, outside the bleed (default false)
+        #[serde(default)]
+        crop_marks: Option<bool>,
+        /// PDF only: a bookmarks panel with one entry per page, named by the page's title (default true)
+        #[serde(default)]
+        bookmarks: Option<bool>,
     },
     /// A new empty drawing sheet in the model.
     SheetAdd {
@@ -784,7 +914,10 @@ pub enum Command {
     SheetDim {
         sheet: Id,
         anchors: Vec<AnchorArg>,
-        /// aligned (default), horizontal, vertical or baseline (every segment from the first anchor)
+        /// aligned (default), horizontal, vertical or baseline (every segment from the first anchor); or `angular`
+        /// (3 anchors: the vertex, then a point on each ray; degrees; `offset_mm` is the arc's radius, negative for
+        /// the reflex side), `radial` or `diameter` (a `{"curve": id}` anchor for an arc or circle, then optionally
+        /// a point that sets the leader's direction; `offset_mm` is how far a radius leader runs past the curve)
         #[serde(default)]
         mode: Option<crate::drafting::DimMode>,
         /// millimetres from the measured line on paper (default 8)
@@ -793,6 +926,7 @@ pub enum Command {
         /// the viewport whose drawing plane it is measured in (default: the topmost on the sheet that frames it)
         #[serde(default)]
         viewport: Option<Id>,
+        /// how the line ends: tick (default, a 45 degree stroke), arrow, dot, slash or none
         #[serde(default)]
         style: Option<String>,
         #[serde(default)]
@@ -1051,6 +1185,18 @@ pub enum Command {
     Levels,
     /// Collada (.dae), Z up, meters: one object per group / component.
     ExportDae { path: String },
+    /// Google Earth (.kmz): a zip of doc.kml and the Collada model (textures too), placed at the model's location.
+    ExportKmz { path: String },
+    /// Autodesk 3D Studio (.3ds): one mesh per group / component with a colored material per color. Colors only (no pictures);
+    /// a mesh past the format's 65535 vertex or face limit goes out as several.
+    #[serde(rename = "export_3ds")]
+    Export3ds { path: String },
+    /// Apple USDZ (.usdz): an uncompressed zip of a .usda with UsdPreviewSurface colors, for Quick Look and Reality Composer.
+    ExportUsdz { path: String },
+    /// Count features that would change or be omitted, without writing a file.
+    SkpExportReport,
+    /// Write an experimental SketchUp copy to a new file.
+    ExportSkp { path: String },
     /// 3D DXF: 3DFACE triangles in millimeters, a layer per object.
     ExportDxf { path: String },
     /// 2D DXF of one view (SketchUp's "Export 2D graphic"): the visible lines with hidden ones removed, flat in the
@@ -1088,6 +1234,37 @@ pub enum Command {
         #[serde(default)]
         at: [f64; 3],
         /// component name (default: the file name)
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// Import an STL file (binary or ASCII), by `path` or base64 `data`. STL has no units: `units` (default millimeter)
+    /// says what its numbers mean. `merge_coplanar` (default true) joins neighbouring triangles in one plane into polygon faces.
+    ImportStl {
+        #[serde(default)]
+        path: Option<String>,
+        #[serde(default)]
+        data: Option<String>,
+        #[serde(default)]
+        units: Option<String>,
+        #[serde(default = "yes")]
+        merge_coplanar: bool,
+        #[serde(default)]
+        at: [f64; 3],
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// Import a 3MF file (the file names its own unit), by `path` or base64 `data`: one group per build item, with its
+    /// transforms and colors. `merge_coplanar` (default true) joins neighbouring triangles in one plane into polygon faces.
+    #[serde(rename = "import_3mf")]
+    Import3mf {
+        #[serde(default)]
+        path: Option<String>,
+        #[serde(default)]
+        data: Option<String>,
+        #[serde(default = "yes")]
+        merge_coplanar: bool,
+        #[serde(default)]
+        at: [f64; 3],
         #[serde(default)]
         name: Option<String>,
     },
@@ -1397,14 +1574,18 @@ pub enum Command {
     /// something, type its real length).
     Resize { factor: f64 },
     /// A named section plane through `origin`, keeping the side `normal`
-    /// points to; it becomes the active cut. Named "Section N" when unnamed.
+    /// points to; it becomes the active cut (the only one, unless `add`: then it cuts together with the planes already
+    /// cutting). Named "Section N" when unnamed.
     SectionPlane {
         #[serde(default)]
         name: Option<String>,
         origin: [f64; 3],
         normal: [f64; 3],
+        #[serde(default)]
+        add: bool,
     },
-    /// Change a section plane: rename, move, make it the active cut, or delete.
+    /// Change a section plane: rename, move, switch it on or off, or delete. `active: true` adds it to the planes cutting
+    /// (several cut at once: the model keeps what is on the keep side of every one); with `exclusive` it becomes the only one.
     SectionEdit {
         id: Id,
         #[serde(default)]
@@ -1415,6 +1596,8 @@ pub enum Command {
         normal: Option<[f64; 3]>,
         #[serde(default)]
         active: Option<bool>,
+        #[serde(default)]
+        exclusive: bool,
         #[serde(default)]
         delete: bool,
     },
@@ -1446,6 +1629,7 @@ pub enum Command {
     /// image, as a material "<its material> (<label>)" with these values.
     Finish {
         ids: Vec<Id>,
+        #[serde(default)]
         label: String,
         #[serde(default)]
         roughness: Option<f32>,
@@ -1455,6 +1639,8 @@ pub enum Command {
         glass: Option<bool>,
         #[serde(default)]
         emission: Option<f32>,
+        #[serde(default)]
+        opacity: Option<f32>,
     },
     /// Component Options: the attributes a placement offers its user (those
     /// with an `_name_access` of textbox, list or view).
@@ -1483,12 +1669,25 @@ pub enum Command {
     AddLocation {
         lat: f64,
         lon: f64,
+        /// degrees clockwise from +Y to true north (0 = +Y is north)
+        #[serde(default)]
+        north: f64,
         #[serde(default = "loc_size")]
         size: f64,
         #[serde(default = "loc_cells")]
         cells: usize,
         #[serde(default = "yes")]
         imagery: bool,
+    },
+    /// Georeference the model — set its latitude and longitude (and, optionally,
+    /// which way is true north) so the sun is real for that place — without
+    /// importing any terrain or map imagery. The model stays where it is.
+    SetLocation {
+        lat: f64,
+        lon: f64,
+        /// degrees clockwise from +Y to true north (0 = +Y is north)
+        #[serde(default)]
+        north: f64,
     },
     /// The component library: files you can place (default folder
     /// ~/Documents/SketchCraft/Library; subfolders are collections).
@@ -2097,8 +2296,28 @@ pub enum Command {
     ExplodeCurve { edges: Vec<Id> },
     /// Bend, taper or twist a selection along an axis (see `deform`).
     Deform(crate::deform::Spec),
-    /// Give one placement of a shared component its own definition.
-    MakeUnique { id: Id },
+    /// Give placements of shared components their own definitions.
+    MakeUnique {
+        #[serde(default)]
+        id: Option<Id>,
+        #[serde(default)]
+        ids: Vec<Id>,
+    },
+    ReplaceComponent {
+        ids: Vec<Id>,
+        #[serde(default)]
+        component: Option<Id>,
+        #[serde(default)]
+        asset: Option<String>,
+        #[serde(default)]
+        align: crate::replace::Align,
+    },
+    ReplaceComponentFile {
+        ids: Vec<Id>,
+        path: String,
+        #[serde(default)]
+        align: crate::replace::Align,
+    },
     /// Flip a surface's faces to face the same way as `face`.
     OrientFaces { face: Id },
     /// 3D text from outlines (the app traces the font): `rings` in meters in the
@@ -2160,6 +2379,28 @@ pub enum Command {
         #[serde(default)]
         dry_run: bool,
     },
+    /// An involute spur gear as its own group, axis +z through `at` (meters). Lengths in mm: `module` (tooth size),
+    /// `teeth` (8+), `pressure_angle` degrees (20), `width` (face width), `bore` (0 = none).
+    MakeGear {
+        module: f64,
+        teeth: u32,
+        #[serde(default = "default_pressure_angle")]
+        pressure_angle: f64,
+        width: f64,
+        #[serde(default)]
+        bore: f64,
+        #[serde(default)]
+        at: [f64; 3],
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// Read-only lint: solids (groups/placements, or `ids`) that interfere, or sit closer than `min_clearance` mm (1).
+    LintClearance {
+        #[serde(default)]
+        ids: Vec<Id>,
+        #[serde(default = "default_min_clearance")]
+        min_clearance: f64,
+    },
     /// Read-only: is this geometry a solid, and where it isn't (open edges, shared edges, reversed faces, inward shells).
     CheckSolid {
         #[serde(default)]
@@ -2180,6 +2421,17 @@ pub enum Command {
     /// Import a binary FBX (7.x): `path`, or the file as base64 in `data`.
     /// The file becomes one component; each mesh a group inside it.
     ImportFbx {
+        #[serde(default)]
+        path: Option<String>,
+        #[serde(default)]
+        data: Option<String>,
+        #[serde(default)]
+        at: [f64; 3],
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// Self-contained glTF 2.0 (.gltf or .glb), by path or base64.
+    ImportGltf {
         #[serde(default)]
         path: Option<String>,
         #[serde(default)]
@@ -3160,4 +3412,12 @@ impl From<PhotoFace> for viewmath::photo::Face {
             PhotoFace::Flat => Self::Flat,
         }
     }
+}
+
+fn default_pressure_angle() -> f64 {
+    20.0
+}
+
+fn default_min_clearance() -> f64 {
+    1.0
 }

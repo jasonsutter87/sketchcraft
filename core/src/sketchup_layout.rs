@@ -29,18 +29,27 @@ const MAX_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_TOTAL_IMAGE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_INFLATED_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_ARCHIVE_ENTRIES: usize = 20_000;
-const MAX_XML_NODES: usize = 1_000_000;
+/// Elements and attributes one XML file may have, and all the files read for one import together (each takes
+/// memory of its own, however short it is written).
+const MAX_XML_PARTS: usize = 2_000_000;
+const MAX_XML_PARTS_IN_ALL: usize = 8_000_000;
 const MAX_XML_DEPTH: usize = 128;
 const MAX_PAGES: usize = 200;
 const MAX_LAYERS: usize = 10_000;
 const MAX_ENTITIES: usize = 500_000;
-const MAX_EDGES: usize = 2_000_000;
+const MAX_EDGES: usize = 500_000;
 const MAX_ANNOTATIONS: usize = 500_000;
 const MAX_GROUPS: usize = 100_000;
 const MAX_IMAGES: usize = 10_000;
 const MAX_TEXT_CHARS: usize = 2_000_000;
+/// How much RTF is read in all: one text can be placed many times over.
+const MAX_RTF_BYTES: usize = 32 * 1024 * 1024;
 const MAX_PATH_COMMANDS: usize = 1_000_000;
 const MAX_PATH_VALUES: usize = 2_000_000;
+/// The most corners one filled outline may have (curves count as the 16 lines they are drawn with).
+const MAX_FILL_CORNERS: usize = 20_000;
+/// A layer's, page's or group's name is kept to this many letters: one name can be used many times over.
+const MAX_NAME: usize = 200;
 
 /// What one `.layout` import made.
 #[derive(Debug)]
@@ -120,13 +129,16 @@ impl XmlNode {
         self.children.iter().find(|n| n.local() == local)
     }
 
+    /// The elements of this kind, in order. Not one inside another of them: LayOut writes none, and what the outer one
+    /// holds would be read again for each.
     fn descendants<'a>(&'a self, local: &str) -> Vec<&'a Self> {
         let mut out = Vec::new();
         for c in &self.children {
             if c.local() == local {
                 out.push(c);
+            } else {
+                out.extend(c.descendants(local));
             }
-            out.extend(c.descendants(local));
         }
         out
     }
@@ -141,14 +153,59 @@ impl XmlNode {
     }
 
     fn first_descendant(&self, local: &str) -> Option<&Self> {
-        self.descendants(local).into_iter().next()
+        self.children.iter().find_map(|c| {
+            if c.local() == local {
+                Some(c)
+            } else {
+                c.first_descendant(local)
+            }
+        })
     }
+}
+
+/// What one import may still take: XML parts over all its files, and time. Everything an import does more of when the
+/// file says so (an element placed many times, one page file used by many pages) is held to these.
+struct Budget {
+    parts: usize,
+    until: crate::clock::Instant,
+}
+
+impl Budget {
+    /// 20 s, plus 4 s for each megabyte, and never more than 2 minutes.
+    fn new(bytes: usize) -> Self {
+        let seconds = (20 + (bytes as u64 >> 20) * 4).min(120);
+        Self {
+            parts: MAX_XML_PARTS_IN_ALL,
+            until: crate::clock::Instant::now() + std::time::Duration::from_secs(seconds),
+        }
+    }
+
+    fn check_time(&self) -> Result<()> {
+        crate::deadline::poll();
+        in_time(self.until)
+    }
+}
+
+fn in_time(until: crate::clock::Instant) -> Result<()> {
+    if crate::clock::Instant::now() > until {
+        return Err(too_slow());
+    }
+    Ok(())
+}
+
+fn too_slow() -> anyhow::Error {
+    anyhow::anyhow!("that LayOut file takes too long to read: bring in fewer of its pages at a time")
+}
+
+/// A name from the file, kept short.
+fn short_name(name: &str) -> String {
+    name.chars().take(MAX_NAME).collect()
 }
 
 /// Read a small XML tree. LayOut's XML is regular enough that a tree is
 /// clearer here than a streaming parser, and the node/depth caps keep a
 /// hostile package bounded.
-fn parse_xml(bytes: &[u8]) -> Result<XmlNode> {
+fn parse_xml(bytes: &[u8], budget: &mut Budget) -> Result<XmlNode> {
     if bytes.len() as u64 > MAX_XML_BYTES {
         bail!(
             "that LayOut XML file is more than {} MB",
@@ -160,24 +217,26 @@ fn parse_xml(bytes: &[u8]) -> Result<XmlNode> {
     let mut buf = Vec::new();
     let mut stack: Vec<XmlNode> = Vec::new();
     let mut root: Option<XmlNode> = None;
-    let mut nodes = 0usize;
+    let mut parts = 0usize;
+    let mut events = 0u32;
     loop {
-        crate::deadline::poll();
+        events = events.wrapping_add(1);
+        if events % 1024 == 0 {
+            budget.check_time()?;
+        }
         match reader
             .read_event_into(&mut buf)
             .context("reading the LayOut XML")?
         {
             Event::Start(e) => {
-                nodes += 1;
-                if nodes > MAX_XML_NODES {
-                    bail!("that LayOut XML file has too many elements");
-                }
+                count_part(&mut parts, budget)?;
                 if stack.len() >= MAX_XML_DEPTH {
                     bail!("that LayOut XML file is nested too deeply");
                 }
                 let name = e.name().as_ref().to_string();
                 let mut attrs = Vec::new();
                 for a in e.attributes().with_checks(false) {
+                    count_part(&mut parts, budget)?;
                     let a = a.context("reading a LayOut XML attribute")?;
                     let key = a.key.as_ref().to_string();
                     let value = a
@@ -186,6 +245,7 @@ fn parse_xml(bytes: &[u8]) -> Result<XmlNode> {
                         .into_owned();
                     attrs.push((key, value));
                 }
+                attrs.shrink_to_fit();
                 stack.push(XmlNode {
                     name,
                     attrs,
@@ -193,16 +253,14 @@ fn parse_xml(bytes: &[u8]) -> Result<XmlNode> {
                 });
             }
             Event::Empty(e) => {
-                nodes += 1;
-                if nodes > MAX_XML_NODES {
-                    bail!("that LayOut XML file has too many elements");
-                }
+                count_part(&mut parts, budget)?;
                 if stack.len() >= MAX_XML_DEPTH {
                     bail!("that LayOut XML file is nested too deeply");
                 }
                 let name = e.name().as_ref().to_string();
                 let mut attrs = Vec::new();
                 for a in e.attributes().with_checks(false) {
+                    count_part(&mut parts, budget)?;
                     let a = a.context("reading a LayOut XML attribute")?;
                     let key = a.key.as_ref().to_string();
                     let value = a
@@ -211,6 +269,7 @@ fn parse_xml(bytes: &[u8]) -> Result<XmlNode> {
                         .into_owned();
                     attrs.push((key, value));
                 }
+                attrs.shrink_to_fit();
                 let node = XmlNode {
                     name,
                     attrs,
@@ -223,9 +282,11 @@ fn parse_xml(bytes: &[u8]) -> Result<XmlNode> {
                 }
             }
             Event::End(_) => {
-                let node = stack
+                let mut node = stack
                     .pop()
                     .context("the LayOut XML has an unmatched closing tag")?;
+                node.children.shrink_to_fit();
+                node.text.shrink_to_fit();
                 if let Some(parent) = stack.last_mut() {
                     parent.children.push(node);
                 } else if root.is_none() {
@@ -273,6 +334,15 @@ fn parse_xml(bytes: &[u8]) -> Result<XmlNode> {
     root.context("the LayOut XML is empty")
 }
 
+fn count_part(parts: &mut usize, budget: &mut Budget) -> Result<()> {
+    *parts += 1;
+    if *parts > MAX_XML_PARTS || budget.parts == 0 {
+        bail!("that LayOut XML file has too many elements");
+    }
+    budget.parts -= 1;
+    Ok(())
+}
+
 #[derive(Clone, Debug)]
 struct LayerDef {
     id: String,
@@ -294,8 +364,9 @@ struct PageDef {
 
 #[derive(Clone, Debug, Default)]
 struct LayerContent<'a> {
-    entities: HashMap<String, &'a XmlNode>,
-    instances: HashMap<String, Vec<String>>,
+    /// the elements themselves stay in the page's tree: one inside another is in here twice, but held once
+    entities: HashMap<&'a str, &'a XmlNode>,
+    instances: HashMap<&'a str, Vec<&'a str>>,
 }
 
 #[derive(Clone, Debug)]
@@ -331,7 +402,7 @@ fn layer_content<'a>(root: &'a XmlNode, entity_budget: &mut usize) -> Result<Lay
                     bail!("that LayOut file has too many entities");
                 }
                 *entity_budget += 1;
-                out.entities.insert(id.to_string(), node);
+                out.entities.insert(id, node);
             }
         }
     }
@@ -352,13 +423,13 @@ fn layer_content<'a>(root: &'a XmlNode, entity_budget: &mut usize) -> Result<Lay
                 for e in &list.children {
                     if e.local() == "entity" {
                         if let Some(reference) = e.attr("l:ref") {
-                            refs.push(reference.to_string());
+                            refs.push(reference);
                         }
                     }
                 }
             }
             out.instances
-                .entry(layer.to_string())
+                .entry(layer)
                 .or_default()
                 .extend(refs);
         }
@@ -390,7 +461,7 @@ fn parse_document(root: &XmlNode) -> Result<DocumentInfo<'_>> {
             }
             layers.push(LayerDef {
                 id: id.to_string(),
-                name: name.to_string(),
+                name: short_name(name),
                 shared: layer.attr_bool("shared").unwrap_or(false),
                 visible: layer.attr_bool("visible").unwrap_or(true),
             });
@@ -405,6 +476,7 @@ fn parse_document(root: &XmlNode) -> Result<DocumentInfo<'_>> {
             let visibility = page.first_descendant("layerVisibility").map(|n| {
                 n.text
                     .split(',')
+                    .take(MAX_LAYERS)
                     .map(|v| matches!(v.trim(), "1" | "true" | "True"))
                     .collect()
             });
@@ -412,7 +484,7 @@ fn parse_document(root: &XmlNode) -> Result<DocumentInfo<'_>> {
                 bail!("that LayOut file has too many pages");
             }
             pages.push(PageDef {
-                name: page.attr("name").unwrap_or("Page").to_string(),
+                name: short_name(page.attr("name").unwrap_or("Page")),
                 reference: reference.to_string(),
                 show_master_layers: page.attr_bool("showMasterLayers").unwrap_or(true),
                 visibility,
@@ -428,6 +500,10 @@ fn parse_document(root: &XmlNode) -> Result<DocumentInfo<'_>> {
             let Some(name) = definition.attr("name") else {
                 continue;
             };
+            // more than a whole document's text may be: never used
+            if definition.attr("textValue").is_some_and(|v| v.len() > MAX_TEXT_CHARS) {
+                continue;
+            }
             auto_text.push(AutoTextDef {
                 name: name.to_string(),
                 kind: definition.attr_usize("type").unwrap_or(0),
@@ -521,8 +597,11 @@ fn auto_text_values(
 }
 
 /// Replace LayOut's `<FieldName>` markers with their current values. Unknown
-/// markers stay visible rather than silently disappearing.
-fn replace_auto_text(text: &str, values: &HashMap<String, String>) -> String {
+/// markers stay visible rather than silently disappearing. None when that makes more text than a document may have.
+fn replace_auto_text(text: &str, values: &HashMap<String, String>) -> Option<String> {
+    if text.len() > MAX_TEXT_CHARS {
+        return None;
+    }
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find('<') {
@@ -530,10 +609,13 @@ fn replace_auto_text(text: &str, values: &HashMap<String, String>) -> String {
         let after = &rest[start + 1..];
         let Some(end) = after.find('>') else {
             out.push_str(&rest[start..]);
-            return out;
+            return Some(out);
         };
         let marker = &after[..end];
         if let Some(value) = values.get(marker) {
+            if out.len() + value.len() > MAX_TEXT_CHARS {
+                return None;
+            }
             out.push_str(value);
             rest = &after[end + 1..];
         } else {
@@ -542,7 +624,7 @@ fn replace_auto_text(text: &str, values: &HashMap<String, String>) -> String {
         }
     }
     out.push_str(rest);
-    out
+    Some(out)
 }
 
 fn safe_target(target: &str, folder: &str) -> Result<String> {
@@ -852,6 +934,11 @@ struct Stats {
     groups: usize,
     skipped: usize,
     text_chars: usize,
+    rtf_read: usize,
+    /// points, edges and faces by where they are, so each new one isn't compared with all of them
+    look: Lookup,
+    /// the material made for each picture: however often it is placed, the model holds it once
+    pictures: HashMap<String, String>,
 }
 
 struct Importer<'a> {
@@ -863,16 +950,13 @@ struct Importer<'a> {
     bounds: Bounds,
     images: &'a mut HashMap<String, LayoutImage>,
     auto_text: &'a HashMap<String, String>,
-    /// finds points, edges and faces by place, kept for the whole import (a new one each time reads the whole model)
-    look: &'a mut Lookup,
-    /// package picture -> its material: a picture placed many times is kept once
-    pictures: &'a mut HashMap<String, String>,
     /// what the pages hold that this reader can't bring in, by element name
     unsupported: &'a mut BTreeMap<String, usize>,
     /// the sheet of the page being read: its text goes on the page as editable paper text
     sheet: Option<Id>,
     /// the page's text items, in reading order
     texts: Vec<crate::drafting::Text>,
+    until: crate::clock::Instant,
 }
 
 impl Importer<'_> {
@@ -884,26 +968,52 @@ impl Importer<'_> {
         )
     }
 
-    fn add_edge(&mut self, a: DVec3, b: DVec3, draft: Option<EdgeDraft>) {
+    /// Between one step of the work and the next: an error once the import has taken too long or made too much.
+    fn check(&self) -> Result<()> {
+        crate::deadline::poll();
+        in_time(self.until)?;
+        if self.model.vertices.len() + self.model.edges.len() + self.model.faces.len()
+            > crate::model::MAX_ENTITIES
+        {
+            bail!("that LayOut file has more in it than a model can hold: bring in fewer of its pages at a time");
+        }
+        Ok(())
+    }
+
+    fn vertex(&mut self, p: DVec3) -> Result<Id> {
+        let group = self.model.active_group;
+        self.model.vertex_with(p, group, &mut self.stats.look)
+    }
+
+    fn polygon(&mut self, points: &[DVec3]) -> Result<Id> {
+        let face = self.model.add_polygon_with(points, &mut self.stats.look);
+        // a face beside it was cut: what was found before no longer holds
+        if self.stats.look.stale {
+            self.stats.look = Lookup::with_faces();
+        }
+        face
+    }
+
+    fn add_edge(&mut self, a: DVec3, b: DVec3, draft: Option<EdgeDraft>) -> Result<()> {
         if self.stats.edges >= MAX_EDGES {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         }
         if a.distance(b) < 1e-9 {
-            return;
+            return Ok(());
+        }
+        if self.stats.edges % 256 == 0 {
+            self.check()?;
         }
         self.bounds.add(a);
         self.bounds.add(b);
-        let group = self.model.active_group;
-        let (Ok(va), Ok(vb)) = (self.model.vertex_with(a, group, self.look), self.model.vertex_with(b, group, self.look)) else {
-            self.stats.skipped += 1;
-            return;
-        };
+        let va = self.vertex(a)?;
+        let vb = self.vertex(b)?;
         if va == vb {
-            return;
+            return Ok(());
         }
-        let existing = self.model.find_edge_with(va, vb, self.look);
-        let id = existing.unwrap_or_else(|| self.model.edge_with(va, vb, self.look));
+        let existing = self.model.find_edge_with(va, vb, &mut self.stats.look);
+        let id = existing.unwrap_or_else(|| self.model.edge_with(va, vb, &mut self.stats.look));
         if let Some(draft) = draft {
             if let Some(edge) = self.model.edges.get_mut(&id) {
                 edge.draft = Some(Box::new(draft));
@@ -913,20 +1023,31 @@ impl Importer<'_> {
         if existing.is_none() {
             self.stats.edges += 1;
         }
+        Ok(())
     }
 
-    fn add_text(&mut self, at: DVec3, text: &str) {
+    /// The words an RTF text shows. None when there is too much of it.
+    fn words(&mut self, rtf: &str) -> Option<String> {
+        self.stats.rtf_read = self.stats.rtf_read.saturating_add(rtf.len());
+        if self.stats.rtf_read > MAX_RTF_BYTES {
+            return None;
+        }
+        replace_auto_text(&plain_rtf(rtf), self.auto_text)
+    }
+
+    /// Whether there was room for it.
+    fn add_text(&mut self, at: DVec3, text: &str) -> bool {
         if text.trim().is_empty() {
-            return;
+            return false;
         }
         if self.stats.labels >= MAX_ANNOTATIONS {
             self.stats.skipped += 1;
-            return;
+            return false;
         }
         let text = text.trim();
         if self.stats.text_chars.saturating_add(text.len()) > MAX_TEXT_CHARS {
             self.stats.skipped += 1;
-            return;
+            return false;
         }
         self.stats.text_chars += text.len();
         self.bounds.add(at);
@@ -938,6 +1059,7 @@ impl Importer<'_> {
             leader: None,
         });
         self.stats.labels += 1;
+        true
     }
 
     fn path_style(node: &XmlNode) -> PathStyle {
@@ -983,21 +1105,8 @@ impl Importer<'_> {
         }
     }
 
-    /// A face through the import's Lookup, which starts again once a face beside the new one was cut.
-    fn add_polygon(&mut self, points: &[DVec3]) -> Option<Id> {
-        let face = self.model.add_polygon_with(points, self.look).ok();
-        if self.look.stale {
-            *self.look = Lookup::with_faces();
-        }
-        if face.is_none() {
-            self.stats.skipped += 1;
-        }
-        face
-    }
-
-    /// A filled LayOut path has no visible outline unless it is stroked too. `before` is the model's newest id from
-    /// before the face was made: a later edge is the face's own.
-    fn soften_new_face_edges(&mut self, face: Id, before: Id) {
+    /// A filled LayOut path has no visible outline unless it is stroked too.
+    fn soften_new_face_edges(&mut self, face: Id, first_new: Id) {
         let Some(loops) = self
             .model
             .faces
@@ -1008,8 +1117,8 @@ impl Importer<'_> {
         };
         for loop_points in loops {
             for pair in loop_points.windows(2) {
-                if let Some(id) = self.model.find_edge_with(pair[0], pair[1], self.look) {
-                    if id > before {
+                if let Some(id) = self.model.find_edge_with(pair[0], pair[1], &mut self.stats.look) {
+                    if id >= first_new {
                         if let Some(edge) = self.model.edges.get_mut(&id) {
                             edge.soft = true;
                         }
@@ -1017,8 +1126,8 @@ impl Importer<'_> {
                 }
             }
             if let (Some(&first), Some(&last)) = (loop_points.first(), loop_points.last()) {
-                if let Some(id) = self.model.find_edge_with(last, first, self.look) {
-                    if id > before {
+                if let Some(id) = self.model.find_edge_with(last, first, &mut self.stats.look) {
+                    if id >= first_new {
                         if let Some(edge) = self.model.edges.get_mut(&id) {
                             edge.soft = true;
                         }
@@ -1028,29 +1137,29 @@ impl Importer<'_> {
         }
     }
 
-    fn render_path(&mut self, node: &XmlNode, transform: Affine2) {
+    fn render_path(&mut self, node: &XmlNode, transform: Affine2) -> Result<()> {
         let transform = transform.then(Affine2::from_node(node).unwrap_or_default());
         if !transform.finite() {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         }
         let Some(elements) = node.child("elements").map(|n| n.text.as_str()) else {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         };
         let Some(points) = node.child("points2f").map(|n| n.text.as_str()) else {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         };
         let mut commands = Vec::new();
         for value in elements.split(',') {
             if commands.len() >= MAX_PATH_COMMANDS {
                 self.stats.skipped += 1;
-                return;
+                return Ok(());
             }
             let Ok(command) = value.trim().parse::<i32>() else {
                 self.stats.skipped += 1;
-                return;
+                return Ok(());
             };
             commands.push(command);
         }
@@ -1058,21 +1167,21 @@ impl Importer<'_> {
         for value in points.split(',') {
             if numbers.len() >= MAX_PATH_VALUES {
                 self.stats.skipped += 1;
-                return;
+                return Ok(());
             }
             let Ok(number) = value.trim().parse::<f64>() else {
                 self.stats.skipped += 1;
-                return;
+                return Ok(());
             };
             if !number.is_finite() {
                 self.stats.skipped += 1;
-                return;
+                return Ok(());
             }
             numbers.push(number);
         }
         if numbers.len() % 2 != 0 {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         }
         let points: Vec<(f64, f64)> = numbers
             .chunks_exact(2)
@@ -1080,7 +1189,7 @@ impl Importer<'_> {
             .collect();
         if points.iter().any(|p| !p.0.is_finite() || !p.1.is_finite()) {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         }
         let mut needed = 0usize;
         for command in &commands {
@@ -1090,17 +1199,17 @@ impl Importer<'_> {
                 3 => 0,
                 _ => {
                     self.stats.skipped += 1;
-                    return;
+                    return Ok(());
                 }
             };
             if needed > points.len() {
                 self.stats.skipped += 1;
-                return;
+                return Ok(());
             }
         }
         let style = Self::path_style(node);
         if !style.stroke && !style.fill {
-            return;
+            return Ok(());
         }
         let draft = style.stroke.then(|| Self::edge_draft(style));
         let mut at = 0usize;
@@ -1133,7 +1242,7 @@ impl Importer<'_> {
                         continue;
                     };
                     if style.stroke {
-                        self.add_edge(self.point(q.0, q.1), self.point(p.0, p.1), draft.clone());
+                        self.add_edge(self.point(q.0, q.1), self.point(p.0, p.1), draft.clone())?;
                     }
                     contour.push(p);
                     current = Some(p);
@@ -1172,7 +1281,7 @@ impl Importer<'_> {
                                 self.point(previous.0, previous.1),
                                 self.point(p.0, p.1),
                                 draft.clone(),
-                            );
+                            )?;
                         }
                         contour.push(p);
                         previous = p;
@@ -1186,7 +1295,7 @@ impl Importer<'_> {
                                 self.point(q.0, q.1),
                                 self.point(s.0, s.1),
                                 draft.clone(),
-                            );
+                            )?;
                         }
                         contour.push(s);
                     }
@@ -1207,16 +1316,17 @@ impl Importer<'_> {
             contours.push(contour);
         }
         if !style.fill {
-            return;
+            return Ok(());
         }
-        self.add_fill(contours, &style);
+        self.add_fill(contours, &style)?;
+        Ok(())
     }
 
     /// A filled shape becomes a face in the model: its outline, its colour, and the holes cut out of it.
-    fn add_fill(&mut self, contours: Vec<Vec<(f64, f64)>>, style: &PathStyle) {
+    fn add_fill(&mut self, contours: Vec<Vec<(f64, f64)>>, style: &PathStyle) -> Result<()> {
         let (rgb, alpha) = argb_rgb(style.fill_color);
         if alpha <= 0.0 {
-            return;
+            return Ok(());
         }
         let material = fill_material(self.model, rgb, alpha);
 
@@ -1233,6 +1343,10 @@ impl Importer<'_> {
             if contour.len() < 3 {
                 continue;
             }
+            if contour.len() > MAX_FILL_CORNERS {
+                self.stats.skipped += 1;
+                continue;
+            }
             let area = signed_area(&contour);
             if !area.is_finite() || area.abs() < 1e-12 {
                 continue;
@@ -1243,6 +1357,7 @@ impl Importer<'_> {
             });
         }
         for region in fill_regions(&fill_contours) {
+            self.check()?;
             if self.stats.faces >= MAX_ENTITIES {
                 self.stats.skipped += 1;
                 continue;
@@ -1259,8 +1374,11 @@ impl Importer<'_> {
             if area < 0.0 {
                 points.reverse();
             }
-            let before = self.model.next_id;
-            let Some(face) = self.add_polygon(&points) else { continue };
+            let first_new = self.model.next_id;
+            let Ok(face) = self.polygon(&points) else {
+                self.stats.skipped += 1;
+                continue;
+            };
             let mut hole_rings = Vec::new();
             for hole_index in region.holes {
                 let hole = &fill_contours[hole_index].points;
@@ -1283,15 +1401,13 @@ impl Importer<'_> {
                 let group = self.model.active_group;
                 let ring: Result<Vec<Id>> = hole_points
                     .iter()
-                    .map(|point| self.model.vertex_with(*point, group, self.look))
-                    .collect();
-                let Ok(ring) = ring else {
-                    self.stats.skipped += 1;
-                    continue;
-                };
-                for i in 0..ring.len() {
-                    self.model
-                        .edge_with(ring[i], ring[(i + 1) % ring.len()], self.look);
+                    .map(|point| self.vertex(*point))
+                    .collect::<Result<_>>()?;
+                for pair in ring.windows(2) {
+                    self.model.edge_with(pair[0], pair[1], &mut self.stats.look);
+                }
+                if let (Some(&first), Some(&last)) = (ring.first(), ring.last()) {
+                    self.model.edge_with(last, first, &mut self.stats.look);
                 }
                 hole_rings.push(ring);
             }
@@ -1300,7 +1416,7 @@ impl Importer<'_> {
                 face.holes.extend(hole_rings);
             }
             if !style.stroke {
-                self.soften_new_face_edges(face, before);
+                self.soften_new_face_edges(face, first_new);
             }
             for p in &points {
                 self.bounds.add(*p);
@@ -1308,18 +1424,19 @@ impl Importer<'_> {
             self.stats.faces += 1;
             self.stats.fills += 1;
         }
+        Ok(())
     }
 
     /// A LayOut rectangle: its outline as edges, its colour as a face.
-    fn render_rectangle(&mut self, node: &XmlNode, transform: Affine2) {
+    fn render_rectangle(&mut self, node: &XmlNode, transform: Affine2) -> Result<()> {
         let transform = transform.then(Affine2::from_node(node).unwrap_or_default());
         if !transform.finite() {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         }
         let Some(rect) = node.first_descendant("rectangleBase") else {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         };
         let x = rect.attr_f64("x").unwrap_or(0.0);
         let y = rect.attr_f64("y").unwrap_or(0.0);
@@ -1327,12 +1444,12 @@ impl Importer<'_> {
         let h = rect.attr_f64("height").unwrap_or(0.0);
         if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         }
         let placement = transform.then(Affine2::from_node(rect).unwrap_or_default());
         if !placement.finite() {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         }
         let corners = [
             (x, y),
@@ -1345,31 +1462,32 @@ impl Importer<'_> {
             let p = placement.point(px, py);
             if !p.0.is_finite() || !p.1.is_finite() {
                 self.stats.skipped += 1;
-                return;
+                return Ok(());
             }
             points.push(p);
         }
         let style = Self::path_style(node);
         if !style.stroke && !style.fill {
-            return;
+            return Ok(());
         }
         if style.stroke {
             let draft = Self::edge_draft(style);
             for i in 0..4 {
                 let a = points[i];
                 let b = points[(i + 1) % 4];
-                self.add_edge(self.point(a.0, a.1), self.point(b.0, b.1), Some(draft.clone()));
+                self.add_edge(self.point(a.0, a.1), self.point(b.0, b.1), Some(draft.clone()))?;
             }
         }
         if style.fill {
-            self.add_fill(vec![points], &style);
+            self.add_fill(vec![points], &style)?;
         }
+        Ok(())
     }
 
     /// Put text at the transformed centre of each line in a LayOut rectangle.
     /// SketchCraft text itself cannot rotate, so a rotated label stays
     /// horizontal but keeps the position it has in the sheet.
-    fn add_text_rect(&mut self, rect: &XmlNode, transform: Affine2, text: &str, size_pt: Option<f64>) {
+    fn add_text_rect(&mut self, rect: &XmlNode, transform: Affine2, text: &str, size_pt: Option<f64>) -> Result<()> {
         let x = rect.attr_f64("x").unwrap_or(0.0);
         let y = rect.attr_f64("y").unwrap_or(0.0);
         let w = rect.attr_f64("width").unwrap_or(0.0);
@@ -1377,7 +1495,7 @@ impl Importer<'_> {
         let placement = transform.then(Affine2::from_node(rect).unwrap_or_default());
         if !placement.finite() {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         }
         let lines: Vec<&str> = text
             .lines()
@@ -1385,16 +1503,24 @@ impl Importer<'_> {
             .filter(|s| !s.is_empty())
             .collect();
         let line_h = (h / lines.len().max(1) as f64).max(0.08);
+        let mut kept = Vec::new();
         for (i, line) in lines.iter().enumerate() {
+            if i % 256 == 0 {
+                self.check()?;
+            }
             let (px, py) = placement.point(x + w / 2.0, y + line_h * (i as f64 + 0.5));
             if !px.is_finite() || !py.is_finite() {
                 self.stats.skipped += 1;
                 continue;
             }
             let at = self.point(px, py);
-            self.add_text(at, line);
+            if self.add_text(at, line) {
+                kept.push(*line);
+            }
         }
-        self.add_sheet_text(rect, &placement, &lines, size_pt);
+        // the page says what the model says, no more
+        self.add_sheet_text(rect, &placement, &kept, size_pt);
+        Ok(())
     }
 
     /// The same text on the page as editable paper text: the sheet shows the page as it was drawn, its labels and
@@ -1444,18 +1570,18 @@ impl Importer<'_> {
         });
     }
 
-    fn render_dimension(&mut self, node: &XmlNode, transform: Affine2) {
+    fn render_dimension(&mut self, node: &XmlNode, transform: Affine2) -> Result<()> {
         let transform = transform.then(Affine2::from_node(node).unwrap_or_default());
         if !transform.finite() {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         }
         for child in &node.children {
             if matches!(
                 child.local(),
                 "extensionLine1" | "extensionLine2" | "dimensionLine" | "leaderLine"
             ) {
-                self.render_path(child, transform);
+                self.render_path(child, transform)?;
             }
         }
         let start = node.first_descendant("startConnectionPoint").and_then(|n| {
@@ -1471,7 +1597,10 @@ impl Importer<'_> {
             .and_then(|n| n.child("rtfTextRep"))
             .map(|n| n.text.as_str())
             .unwrap_or("");
-        let mut text = replace_auto_text(&plain_rtf(rtf), self.auto_text);
+        let Some(mut text) = self.words(rtf) else {
+            self.stats.skipped += 1;
+            return Ok(());
+        };
         let automatic = text.trim() == "<>" || text.trim().is_empty();
         if automatic {
             if let (Some(a), Some(b)) = (start, end) {
@@ -1483,53 +1612,58 @@ impl Importer<'_> {
                 let size = text_node
                     .and_then(|n| n.child("rtfTextRep"))
                     .and_then(|n| rtf_font_size(&n.text));
-                self.add_text_rect(rect, transform, &text, size);
+                self.add_text_rect(rect, transform, &text, size)?;
             }
         }
         self.stats.dimensions += 1;
+        Ok(())
     }
 
-    fn render_text(&mut self, node: &XmlNode, transform: Affine2) {
+    fn render_text(&mut self, node: &XmlNode, transform: Affine2) -> Result<()> {
         let rtf = node
             .child("rtfTextRep")
             .map(|n| n.text.as_str())
             .unwrap_or("");
-        let text = replace_auto_text(&plain_rtf(rtf), self.auto_text);
+        let Some(text) = self.words(rtf) else {
+            self.stats.skipped += 1;
+            return Ok(());
+        };
         let Some(rect) = node.first_descendant("rectangleBase") else {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         };
         let transform = transform.then(Affine2::from_node(node).unwrap_or_default());
         if !transform.finite() {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         }
-        self.add_text_rect(rect, transform, &text, rtf_font_size(rtf));
+        self.add_text_rect(rect, transform, &text, rtf_font_size(rtf))?;
+        Ok(())
     }
 
-    fn render_image(&mut self, node: &XmlNode, references: &References, transform: Affine2) {
+    fn render_image(&mut self, node: &XmlNode, references: &References, transform: Affine2) -> Result<()> {
         let Some(reference) = node
             .first_descendant("imageFileReference")
             .and_then(|n| n.attr("r:id"))
         else {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         };
         let Some(target) = references.images.get(reference) else {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         };
         let Ok(target) = safe_target(target, "ref") else {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         };
-        if !self.images.contains_key(&target) {
+        if !self.images.contains_key(&target) && !self.stats.pictures.contains_key(&target) {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         }
         let Some(rect) = node.first_descendant("rectangleBase") else {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         };
         let x = rect.attr_f64("x").unwrap_or(0.0);
         let y = rect.attr_f64("y").unwrap_or(0.0);
@@ -1541,7 +1675,7 @@ impl Importer<'_> {
             .then(Affine2::from_node(rect).unwrap_or_default());
         if !transform.finite() {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         }
         for p in &mut corners {
             let (px, py) = *p;
@@ -1549,7 +1683,7 @@ impl Importer<'_> {
         }
         if corners.iter().any(|p| !p.0.is_finite() || !p.1.is_finite()) {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         }
         let mut points: Vec<DVec3> = corners.iter().map(|p| self.point(p.0, p.1)).collect();
         // the corners run from the top left; v runs up the picture
@@ -1567,37 +1701,43 @@ impl Importer<'_> {
         }
         if self.stats.images >= MAX_IMAGES || self.stats.faces >= MAX_ENTITIES {
             self.stats.skipped += 1;
-            return;
+            return Ok(());
         }
-        let before = self.model.next_id;
-        let Some(face) = self.add_polygon(&points) else { return };
-        self.soften_new_face_edges(face, before);
-        let physical_w = (corners[1].0 - corners[0].0)
-            .hypot(corners[1].1 - corners[0].1)
-            .abs()
-            .max(1e-6)
-            * INCH;
-        let physical_h = (corners[3].0 - corners[0].0)
-            .hypot(corners[3].1 - corners[0].1)
-            .abs()
-            .max(1e-6)
-            * INCH;
-        let material = match self.pictures.get(&target) {
-            Some(name) => name.clone(),
+        let first_new = self.model.next_id;
+        let Ok(face) = self.polygon(&points) else {
+            self.stats.skipped += 1;
+            return Ok(());
+        };
+        self.soften_new_face_edges(face, first_new);
+        let material = match self.stats.pictures.get(&target) {
+            Some(made) => made.clone(),
             None => {
-                let image = &self.images[&target];
+                // the picture moves into the model, so it isn't held twice
+                let Some(image) = self.images.remove(&target) else {
+                    return Ok(());
+                };
                 let data = format!(
                     "data:{};base64,{}",
                     image.mime,
                     base64::engine::general_purpose::STANDARD.encode(&image.bytes)
                 );
-                let name = format!(
+                let physical_w = (corners[1].0 - corners[0].0)
+                    .hypot(corners[1].1 - corners[0].1)
+                    .abs()
+                    .max(1e-6)
+                    * INCH;
+                let physical_h = (corners[3].0 - corners[0].0)
+                    .hypot(corners[3].1 - corners[0].1)
+                    .abs()
+                    .max(1e-6)
+                    * INCH;
+                let material = format!(
                     "LayOut image {} {}",
-                    reference.trim_start_matches("id"),
+                    short_name(reference.trim_start_matches("id")),
                     self.model.new_id()
                 );
                 self.model.materials.insert(
-                    name.clone(),
+                    material.clone(),
                     Material {
                         color: [1.0, 1.0, 1.0],
                         texture: Some(Texture {
@@ -1610,8 +1750,8 @@ impl Importer<'_> {
                         ..Default::default()
                     },
                 );
-                self.pictures.insert(target.clone(), name.clone());
-                name
+                self.stats.pictures.insert(target, material.clone());
+                material
             }
         };
         if let Some(face) = self.model.faces.get_mut(&face) {
@@ -1626,41 +1766,43 @@ impl Importer<'_> {
         }
         self.stats.faces += 1;
         self.stats.images += 1;
+        Ok(())
     }
 
-    fn render_entity(&mut self, node: &XmlNode, references: &References, transform: Affine2) {
+    fn render_entity(&mut self, node: &XmlNode, references: &References, transform: Affine2) -> Result<()> {
+        self.check()?;
         if node.attr_bool("hidden") == Some(true) || node.attr_bool("visible") == Some(false) {
-            return;
+            return Ok(());
         }
         match node.local() {
-            "path" => self.render_path(node, transform),
-            "rectangle" => self.render_rectangle(node, transform),
-            "rtfText" => self.render_text(node, transform),
-            "linearDimension" => self.render_dimension(node, transform),
-            "image" => self.render_image(node, references, transform),
+            "path" => self.render_path(node, transform)?,
+            "rectangle" => self.render_rectangle(node, transform)?,
+            "rtfText" => self.render_text(node, transform)?,
+            "linearDimension" => self.render_dimension(node, transform)?,
+            "image" => self.render_image(node, references, transform)?,
             "group" => {
                 if self.stats.groups >= MAX_GROUPS {
                     self.stats.skipped += 1;
-                    return;
+                    return Ok(());
                 }
                 let transform = transform.then(Affine2::from_node(node).unwrap_or_default());
                 if !transform.finite() {
                     self.stats.skipped += 1;
-                    return;
+                    return Ok(());
                 }
                 let parent = self.model.active_group;
                 let name = node
                     .attr("name")
                     .filter(|n| !n.trim().is_empty())
                     .unwrap_or("Group");
-                self.model.begin_group(name.to_string());
+                self.model.begin_group(short_name(name));
                 self.stats.groups += 1;
                 for child in &node.children {
                     if matches!(
                         child.local(),
                         "path" | "rectangle" | "group" | "rtfText" | "linearDimension" | "image"
                     ) {
-                        self.render_entity(child, references, transform);
+                        self.render_entity(child, references, transform)?;
                     }
                 }
                 self.model.active_group = parent;
@@ -1674,6 +1816,7 @@ impl Importer<'_> {
                 }
             }
         }
+        Ok(())
     }
 }
 
@@ -1969,6 +2112,38 @@ pub fn import(
             MAX_LAYOUT_BYTES >> 20
         );
     }
+    let mut budget = Budget::new(bytes.len());
+    // the steps that cut one face out of another look at the model's own clock
+    let before = model.deadline;
+    model.deadline = Some(before.map_or(budget.until, |b| b.min(budget.until)));
+    let until = budget.until;
+    let left = until.saturating_duration_since(crate::clock::Instant::now());
+    // ... and the tight loops under them (`deadline::poll`) at the thread's: those unwind when it passes, which ends the
+    // import here. What was done so far is put back by the engine, as after any error.
+    let made = if cfg!(panic = "unwind") {
+        let outer = crate::deadline::current();
+        let run = std::panic::AssertUnwindSafe(|| crate::deadline::scope(left, || import_within(model, bytes, name, page, at, &mut budget)));
+        match std::panic::catch_unwind(run) {
+            Ok(made) => made,
+            // (the time of the command it is part of, when that ends first, is the engine's to say)
+            Err(p) if crate::deadline::is_exceeded(&*p) && outer.is_none_or(|o| o > until) => Err(too_slow()),
+            Err(p) => std::panic::resume_unwind(p),
+        }
+    } else {
+        import_within(model, bytes, name, page, at, &mut budget)
+    };
+    model.deadline = before;
+    made
+}
+
+fn import_within(
+    model: &mut Model,
+    bytes: &[u8],
+    name: &str,
+    page: Option<usize>,
+    at: DVec3,
+    budget: &mut Budget,
+) -> Result<LayoutResult> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes))
         .context("that isn't a SketchUp LayOut file (it isn't a ZIP package)")?;
     if zip.len() > MAX_ARCHIVE_ENTRIES {
@@ -1986,10 +2161,11 @@ pub fn import(
     let document_bytes = read_zip_entry(&mut zip, &mut inflated, "document.xml", MAX_XML_BYTES)?;
     let references_bytes =
         read_zip_entry(&mut zip, &mut inflated, "references.xml", MAX_XML_BYTES)?;
-    let document_root = parse_xml(&document_bytes)?;
-    let references_root = parse_xml(&references_bytes)?;
+    let document_root = parse_xml(&document_bytes, budget)?;
+    drop(document_bytes);
+    let references = parse_references(&parse_xml(&references_bytes, budget)?);
+    drop(references_bytes);
     let mut document = parse_document(&document_root)?;
-    let references = parse_references(&references_root);
 
     let selected: Vec<(usize, PageDef)> = if let Some(number) = page {
         if number == 0 || number > document.pages.len() {
@@ -2003,8 +2179,9 @@ pub fn import(
         document.pages.iter().cloned().enumerate().collect()
     };
 
-    // Page files and their pictures are read before the model is changed.
-    let mut page_roots = Vec::new();
+    // Every page's file is there before the model is changed; each is read when its turn comes and let go again, so a
+    // document of many pages takes the memory of one.
+    let mut page_files = Vec::new();
     for (_, page_def) in &selected {
         let target = references.pages.get(&page_def.reference).with_context(|| {
             format!(
@@ -2013,8 +2190,10 @@ pub fn import(
             )
         })?;
         let target = safe_target(target, "pages")?;
-        let bytes = read_zip_entry(&mut zip, &mut inflated, &target, MAX_XML_BYTES)?;
-        page_roots.push(parse_xml(&bytes)?);
+        if zip.index_for_name(&target).is_none() {
+            bail!("the LayOut file is missing {target}");
+        }
+        page_files.push(target);
     }
     let mut image_bytes = HashMap::new();
     let mut seen_images = HashSet::new();
@@ -2029,6 +2208,7 @@ pub fn import(
         if !seen_images.insert(target.clone()) {
             continue;
         }
+        budget.check_time()?;
         match read_zip_entry(&mut zip, &mut inflated, &target, MAX_IMAGE_BYTES) {
             Ok(bytes) => match validated_image(&bytes) {
                 Ok(image) => {
@@ -2052,23 +2232,28 @@ pub fn import(
     }
 
     let previous_group = model.active_group;
-    let mut stats = Stats::default();
-    stats.groups = 1;
+    let mut stats = Stats {
+        groups: 1,
+        look: Lookup::with_faces(),
+        ..Default::default()
+    };
+    let mut placed = 0usize;
     let outer = model.begin_group(name.to_string());
     let mut bounds = Bounds::default();
     let mut page_names = Vec::new();
-    let mut look = Lookup::with_faces();
-    let mut pictures = HashMap::new();
     let mut unsupported = BTreeMap::new();
     // after the sheets the model already has
     let first_order = model.sheets.values().map(|s| s.order).max().map_or(0, |o| o.saturating_add(1));
     let mut layers_used = 0usize;
     let gap = 0.05;
-    for (layout_index, ((document_index, page_def), page_root)) in
-        selected.iter().zip(&page_roots).enumerate()
+    for (layout_index, ((document_index, page_def), page_file)) in
+        selected.iter().zip(&page_files).enumerate()
     {
-        crate::deadline::poll();
-        let page_content = layer_content(page_root, &mut document.entity_budget)?;
+        budget.check_time()?;
+        let page_bytes = read_zip_entry(&mut zip, &mut inflated, page_file, MAX_XML_BYTES)?;
+        let page_root = parse_xml(&page_bytes, budget)?;
+        drop(page_bytes);
+        let page_content = layer_content(&page_root, &mut document.entity_budget)?;
         if stats.groups >= MAX_GROUPS {
             bail!("that LayOut file has too many groups");
         }
@@ -2100,7 +2285,7 @@ pub fn import(
             } else {
                 (&page_content, &page_content.instances)
             };
-            let Some(refs) = instances.get(&layer.id) else {
+            let Some(refs) = instances.get(layer.id.as_str()) else {
                 continue;
             };
             if refs.is_empty() {
@@ -2114,8 +2299,11 @@ pub fn import(
             let layer_group = model.begin_group(layer.name.clone());
             model.set_tag(&[layer_group], Some(layer.name.clone())).ok();
             for reference in refs {
-                crate::deadline::poll();
-                let Some(entity) = content.entities.get(reference) else {
+                placed += 1;
+                if placed > MAX_ENTITIES {
+                    bail!("that LayOut file places too many entities");
+                }
+                let Some(&entity) = content.entities.get(reference) else {
                     stats.skipped += 1;
                     continue;
                 };
@@ -2128,13 +2316,12 @@ pub fn import(
                     bounds: std::mem::take(&mut bounds),
                     images: &mut image_bytes,
                     auto_text: &auto_text,
-                    look: &mut look,
-                    pictures: &mut pictures,
                     unsupported: &mut unsupported,
                     sheet: Some(sheet_id),
                     texts: std::mem::take(&mut page_texts),
+                    until: budget.until,
                 };
-                importer.render_entity(entity, &references, Affine2::default());
+                importer.render_entity(entity, &references, Affine2::default())?;
                 stats = std::mem::take(&mut importer.stats);
                 bounds = std::mem::take(&mut importer.bounds);
                 page_texts = std::mem::take(&mut importer.texts);
@@ -2166,7 +2353,7 @@ pub fn import(
     if stats.edges == 0 && stats.faces == 0 && stats.labels == 0 {
         if !unsupported.is_empty() {
             let what: Vec<String> = unsupported.iter().map(|(k, n)| format!("{n} {k}")).collect();
-            bail!("that LayOut file has nothing SketchCraft can bring in yet: its pages hold only {}. SketchUp model views in LayOut are not read; open the .skp itself instead", what.join(", "));
+            bail!("that LayOut file has nothing SketchCraft can bring in yet: its pages hold only {}{}", what.join(", "), if unsupported.contains_key("sketchUpModel") { ". SketchUp model views in LayOut are not read; open the .skp itself instead" } else { "" });
         }
         bail!("that LayOut file has no editable page content");
     }

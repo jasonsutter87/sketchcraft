@@ -100,6 +100,12 @@
     font-size: $font-m;
   }
 
+  .mi[data-action^="file.recent."] .mi-label {
+    max-width: min(420px, 60vw);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .mi-label {
     flex: 1;
   }
@@ -125,13 +131,6 @@
 /* on narrower windows the Live badge, then the name, give way to the menus */
 @media (max-width: 1500px) {
   .topbar .live {
-    display: none;
-  }
-}
-
-/* "SketchCraft AI" says just "AI" (its tooltip has the rest), leaving the menus room beside the workspace switch */
-@media (max-width: 1500px) {
-  .topbar .ai-btn .ai-long {
     display: none;
   }
 }

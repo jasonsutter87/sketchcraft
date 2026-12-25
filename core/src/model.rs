@@ -60,6 +60,14 @@ pub struct Edge {
     /// a UV seam: unwrapping cuts the surface along it (see docs/dev/uv-editor.md)
     #[serde(default, skip_serializing_if = "is_false")]
     pub seam: bool,
+    /// the curve was drawn through this edge's `a` end (1), its `b` end (2) or both: the points it is edited by (curveedit.rs);
+    /// and it has a sharp corner there (4 and 8, #939)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub knots: u8,
+}
+
+fn is_zero(n: &u8) -> bool {
+    *n == 0
 }
 
 pub(crate) fn is_false(b: &bool) -> bool {
@@ -75,6 +83,9 @@ pub struct Face {
     pub holes: Vec<Vec<Id>>,
     #[serde(default)]
     pub material: Option<String>,
+    /// the material on the face's back; None: the back shows `material`, as it always has
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back_material: Option<String>,
     #[serde(default)]
     pub group: Option<Id>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -404,6 +415,44 @@ pub struct View {
     /// whatever is drawn after the scene was saved (#229). None: `hidden` says what's hidden, as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub only: Option<Vec<Id>>,
+    /// The model's custom drawing axes (origin, red, green) when the scene was saved (#67). None: the scene was
+    /// saved with the model's own axes, or is camera only, so showing it leaves the axes as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axes: Option<[[f64; 3]; 3]>,
+    /// The shadow date and time when the scene was saved (#67). None: not remembered, left as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sun: Option<SunWhen>,
+    /// The active tag when the scene was saved (#67). None: not remembered, left as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_tag: Option<String>,
+}
+
+/// The local date and time the shadows are cast for (the same texts `sun` reads: "2026-06-21", "15:30").
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SunWhen {
+    pub date: String,
+    pub time: String,
+}
+
+/// Whether a group, placement, face or line throws shadows and takes them. Both default to yes, so only an entity
+/// that turns one off has an entry (`Model::shadow_flags`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShadowFlags {
+    #[serde(default = "yes")]
+    pub cast: bool,
+    #[serde(default = "yes")]
+    pub receive: bool,
+}
+
+/// The longest tag name a scene's active tag may carry (the same bound `scene_state` uses).
+pub const MAX_TAG_NAME: usize = 200;
+
+/// The most section planes that may cut at once (the web export page lists the same number): each is a clipping plane
+/// on every material in the viewport.
+pub const MAX_ACTIVE_SECTIONS: usize = 12;
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -493,6 +542,17 @@ impl Default for Material {
 }
 
 impl Material {
+    /// How solid it looks in the model view, 0.05 to 1. Glass nobody gave an opacity is clear too: asked for, or a plain
+    /// colour called so (the panes of the app's own windows).
+    pub fn solidity(&self, name: &str) -> f32 {
+        let named = || name.split(|c: char| !c.is_alphanumeric()).any(|w| w.eq_ignore_ascii_case("glass"));
+        if self.texture.is_none() && self.opacity >= 1.0 && self.glass.unwrap_or_else(named) {
+            GLASS_SOLIDITY
+        } else {
+            self.opacity.clamp(0.05, 1.0)
+        }
+    }
+
     /// Roughness and metalness as renders use them (asked for, else from the name).
     pub fn pbr(&self, name: &str) -> (f32, f32) {
         let n = name.to_ascii_lowercase();
@@ -502,6 +562,19 @@ impl Material {
         (rough, metal)
     }
 }
+
+/// The most crossings between outlines that are cut apart under a time limit (about a second's work).
+pub(crate) const MAX_CROSSINGS: usize = 4_000;
+/// The same for the person's own command, which has no time limit: far past anything drawn by hand, well short of
+/// what takes a boolean gigabytes (outlines from a file or a plugin can cross each other a million times).
+const MAX_CROSSINGS_UNTIMED: usize = 50_000;
+
+fn rings(p: &geo::Polygon<f64>) -> impl Iterator<Item = &geo::LineString<f64>> {
+    std::iter::once(p.exterior()).chain(p.interiors())
+}
+
+/// How solid glass looks in the model view when nobody said.
+pub const GLASS_SOLIDITY: f32 = 0.35;
 
 fn one() -> f32 {
     1.0
@@ -578,6 +651,9 @@ pub struct Model {
     /// keyframes on groups and components (see `anim`); never applied to the model itself, only to pictures of it
     #[serde(default, skip_serializing_if = "crate::anim::Anim::is_empty")]
     pub anim: crate::anim::Anim,
+    /// Imported glTF tracks on this component's groups, kept for re-export.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gltf_motion: Option<std::sync::Arc<crate::gltf::motion::Motion>>,
     #[serde(default)]
     pub annotations: Vec<Annotation>,
     /// Display units: "m", "cm", "mm", "ft" (feet and inches) or "in". Geometry is always meters.
@@ -595,12 +671,24 @@ pub struct Model {
     /// Section planes (SketchUp's), and the one cutting now
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<SectionPlane>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub active_section: Option<Id>,
+    /// The section planes cutting now (several can cut at once; the kept region is the intersection of each plane's
+    /// keep side). Saved under the old key `active_section`: nothing, one id (exactly the old file) or, with several, a
+    /// list; an old file's single id or null reads into this list. The first is the primary plane (fills, 2D views).
+    #[serde(rename = "active_section", default, skip_serializing_if = "Vec::is_empty", with = "active_sections_serde")]
+    pub active_sections: Vec<Id>,
     /// Drawing axes moved with the Axes tool: origin, red and green directions
     /// (blue is red × green). None: the model's own axes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub axes: Option<[[f64; 3]; 3]>,
+    /// The date and time the shadows are cast for (the last one set or a scene brought back). None: the app's own sun.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sun_when: Option<SunWhen>,
+    /// The active tag, the one a scene remembers. None: no tag is active.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_tag: Option<String>,
+    /// Entities that turn off throwing or taking shadows, by id (absent: both on). See `shadow_flags`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub shadows: BTreeMap<Id, ShadowFlags>,
     /// Drafting styles (tag line weights, hatches, dimension and text styles): see `drafting`
     #[serde(default, skip_serializing_if = "crate::drafting::Drafting::is_empty")]
     pub drafting: crate::drafting::Drafting,
@@ -636,7 +724,20 @@ pub struct SectionPlane {
     pub normal: [f64; 3],
 }
 
-/// Where the model's origin is on Earth (+Y is north).
+impl Model {
+    /// The planes cutting now, as (origin, unit normal), the primary first; ids that match no plane are skipped.
+    pub fn active_section_planes(&self) -> Vec<(DVec3, DVec3)> {
+        self.active_sections.iter().filter_map(|id| self.sections.iter().find(|s| s.id == *id)).map(|s| (DVec3::from(s.origin), DVec3::from(s.normal).normalize_or_zero())).collect()
+    }
+
+    /// Is `p` kept by the section cut? With several planes cutting, only what is on the keep side of every one stays.
+    pub fn section_keeps(&self, p: DVec3) -> bool {
+        self.active_section_planes().iter().all(|(o, n)| (p - *o).dot(*n) >= -1e-9)
+    }
+}
+
+/// Where the model's origin is on Earth. By default +Y is true north; `north` turns that, so the model
+/// can sit at any angle and the sun still comes from the right compass direction.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Location {
     pub lat: f64,
@@ -644,6 +745,9 @@ pub struct Location {
     /// meters above sea level at the origin
     #[serde(default)]
     pub elevation: f64,
+    /// degrees clockwise (seen from above) from +Y to true north; 0 means +Y points north
+    #[serde(default)]
+    pub north: f64,
 }
 
 fn meters() -> String {
@@ -760,8 +864,8 @@ struct FaceCells {
     to: Option<Id>,
     cell: f64,
     cells: HashMap<[i64; 3], Vec<Id>>,
-    /// faces too big to list in every cell they touch: always candidates
-    big: Vec<Id>,
+    /// faces too big to list in every cell they touch, with their boxes: always candidates
+    big: Vec<(Id, DVec3, DVec3)>,
 }
 
 impl Default for FaceCells {
@@ -802,7 +906,7 @@ impl FaceCells {
                 let (a, b) = self.range(lo, hi);
                 let count = (0..3).map(|i| (b[i] - a[i]).saturating_add(1)).fold(1i64, |x, y| x.saturating_mul(y));
                 if count > Self::MAX_CELLS {
-                    self.big.push(id);
+                    self.big.push((id, lo, hi));
                     continue;
                 }
                 for x in a[0]..=b[0] {
@@ -891,11 +995,19 @@ impl Lookup {
 
     /// The faces whose boxes touch the box `lo`..`hi`, in id order (None when this Lookup doesn't index faces).
     pub(crate) fn faces_near(&mut self, m: &Model, lo: DVec3, hi: DVec3) -> Option<Vec<Id>> {
+        self.faces_around(m, lo, hi, f64::INFINITY)
+    }
+
+    /// `faces_near`, where a face that is further off than `within` may be left out. In a drawing of paper size every
+    /// face is "big" next to the cells, and each new one would be compared with them all.
+    fn faces_around(&mut self, m: &Model, lo: DVec3, hi: DVec3, within: f64) -> Option<Vec<Id>> {
         let cells = self.faces.as_mut()?;
         cells.take_in(m);
         let (a, b) = cells.range(lo, hi);
         let count = (0..3).map(|i| (b[i] - a[i]).saturating_add(1)).fold(1i64, |x, y| x.saturating_mul(y));
-        let mut out: Vec<Id> = cells.big.clone();
+        let pad = DVec3::splat(within);
+        let (from, to) = (lo - pad, hi + pad);
+        let mut out: Vec<Id> = cells.big.iter().filter(|(_, l, h)| l.cmple(to).all() && h.cmpge(from).all()).map(|(id, ..)| *id).collect();
         if count > FaceCells::MAX_CELLS {
             // a big new face: too many cells to visit one by one, so go through the cells that hold anything and keep
             // those inside its box (the same faces as below; a whole-model list made every big face check them all,
@@ -1095,6 +1207,17 @@ impl Model {
                 let (s, r, t) = i.transform.to_scale_rotation_translation();
                 i.transform = glam::DMat4::from_scale_rotation_translation(s * k, r, o + (t - o) * k);
             }
+            // cages and custom axes of groups in the open subtree ride the resize too (#846/#26)
+            for cage in self.cages.iter_mut().filter(|(gid, _)| inside.contains(gid)).map(|(_, c)| c) {
+                for p in &mut cage.points {
+                    *p = (o + (DVec3::from(*p) - o) * k).to_array();
+                }
+            }
+            for grp in self.groups.iter_mut().filter(|(gid, _)| inside.contains(gid)).map(|(_, g)| g) {
+                if let Some(ax) = &mut grp.axes {
+                    ax[0] = (o + (DVec3::from(ax[0]) - o) * k).to_array();
+                }
+            }
             return Ok(());
         }
         for v in self.vertices.values_mut() {
@@ -1108,10 +1231,17 @@ impl Model {
         }
         for a in &mut self.annotations {
             match a {
-                Annotation::Dimension { a, b, offset, .. } => {
+                Annotation::Dimension { a, b, offset, gap, over, .. } => {
                     *a *= k;
                     *b *= k;
                     *offset *= k;
+                    // the extension-line gap and overrun are lengths in metres (#846/#26)
+                    if let Some(g) = gap {
+                        *g *= k;
+                    }
+                    if let Some(o) = over {
+                        *o *= k;
+                    }
                 }
                 Annotation::Text { at, leader, .. } => {
                     *at *= k;
@@ -1133,6 +1263,34 @@ impl Model {
         for c in self.clouds.values_mut() {
             c.points = std::sync::Arc::new(c.points.iter().map(|x| (*x as f64 * k) as f32).collect());
             c.version += 1;
+        }
+        // Model-space metadata that also rides a whole-model resize (#846/#26). Positions scale; unit
+        // directions and face normals do not. Locked groups are included: a unit rescale isn't an edit of a
+        // group, and skipping them would leave the model at two scales.
+        if let Some(ax) = &mut self.axes {
+            ax[0] = (DVec3::from(ax[0]) * k).to_array();
+        }
+        for g in self.groups.values_mut() {
+            if let Some(ax) = &mut g.axes {
+                ax[0] = (DVec3::from(ax[0]) * k).to_array();
+            }
+        }
+        for s in &mut self.sections {
+            s.origin = (DVec3::from(s.origin) * k).to_array();
+        }
+        for cage in self.cages.values_mut() {
+            for p in &mut cage.points {
+                *p = (DVec3::from(*p) * k).to_array();
+            }
+        }
+        for mat in self.materials.values_mut() {
+            if let Some(t) = &mut mat.texture {
+                t.width *= k;
+                t.height *= k;
+                if let Some(o) = &mut t.origin {
+                    *o = (DVec3::from(*o) * k).to_array();
+                }
+            }
         }
         Ok(())
     }
@@ -1284,7 +1442,7 @@ impl Model {
         // the faces worth comparing with: those near this one when the caller keeps a face index, else all
         let (lo, hi) = pts.iter().fold((pts[0], pts[0]), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
         let exact = look.as_deref().is_some_and(|l| l.exact);
-        let near: Option<Vec<Id>> = look.as_deref_mut().and_then(|l| l.faces_near(self, lo, hi));
+        let near: Option<Vec<Id>> = look.as_deref_mut().and_then(|l| l.faces_around(self, lo, hi, 1e-3));
         let candidates = || -> Box<dyn Iterator<Item = (&Id, &Face)> + '_> {
             match &near {
                 Some(ids) => Box::new(ids.iter().filter_map(|id| self.faces.get_key_value(id))),
@@ -1311,7 +1469,8 @@ impl Model {
             if f.group != group || exact {
                 continue;
             }
-            if k % 64 == 0 {
+            // (each corner of one outline against each side of the other: for big ones that is work)
+            if k % 64 == 0 || mine.len() * f.outer.len() > 10_000 {
                 self.check_deadline()?;
             }
             let fp = self.pts(&f.outer);
@@ -1376,7 +1535,7 @@ impl Model {
             } else {
                 // the loop touches the face's outline: share whole edges with the
                 // faces across it, or the solid opens along that outline
-                lp = self.stitch_loop(&lp);
+                lp = self.stitch_loop(&lp)?;
                 // holes of the face inside the new loop are the new face's (as for a loop drawn strictly inside)
                 let around: Vec<Vec<Id>> = self.faces[&pid].holes.iter().filter(|h| geom::to2d(&self.pts(h), u, v).iter().all(|p| geom::inside_or_on(*p, &mine))).cloned().collect();
                 inner_holes.extend(around);
@@ -1438,6 +1597,7 @@ impl Model {
         let parent = self.faces[&pid].clone();
         let fp = self.pts(&parent.outer);
         let ppoly = self.poly2d(&parent, geom::newell(&fp));
+        self.check_crossings(rings(&ppoly).chain(cpoly.iter().flat_map(rings)))?;
         let result = ppoly.difference(cpoly);
 
         let pieces = self.pieces_of(&parent, &result, near, look)?;
@@ -1467,6 +1627,55 @@ impl Model {
         Polygon::new(ring(&f.outer), f.holes.iter().map(|h| ring(h)).collect())
     }
 
+    /// Under a time limit: an error when the outlines in `lines` cross each other (or themselves) so often that cutting
+    /// them up, which can't be interrupted, could outlast it.
+    fn check_crossings<'a>(&self, lines: impl IntoIterator<Item = &'a geo::LineString<f64>>) -> Result<()> {
+        let most = if self.effective_deadline().is_none() { MAX_CROSSINGS_UNTIMED } else { MAX_CROSSINGS };
+        if crosses_too_often(lines, most, &mut |i| if i % 256 == 0 { self.check_deadline() } else { Ok(()) })? {
+            bail!("these outlines cross each other too many times to cut them apart in time: use simpler ones");
+        }
+        Ok(())
+    }
+}
+
+/// Do the outlines in `lines` cross each other (or themselves) more than `most` times, or touch far more often than they
+/// have sides? Then cutting them up with a boolean, which can't be interrupted, could take minutes. `tick` is called with
+/// each side's number (to keep a time limit). Outlines of fewer than 200 sides in all are never too much.
+pub(crate) fn crosses_too_often<'a>(lines: impl IntoIterator<Item = &'a geo::LineString<f64>>, most: usize, tick: &mut dyn FnMut(usize) -> Result<()>) -> Result<bool> {
+    {
+        // [least x, most x, least y, most y] and the ends, by least x
+        let mut segs: Vec<([f64; 4], geo::Line<f64>)> = lines.into_iter().flat_map(|l| l.lines()).map(|l| ([l.start.x.min(l.end.x), l.start.x.max(l.end.x), l.start.y.min(l.end.y), l.start.y.max(l.end.y)], l)).collect();
+        if segs.len() < 200 {
+            return Ok(false);
+        }
+        segs.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+        let turn = |l: &geo::Line<f64>, p: geo::Coord<f64>| (l.end.x - l.start.x) * (p.y - l.start.y) - (l.end.y - l.start.y) * (p.x - l.start.x);
+        let (mut crossings, mut touches) = (0, 0);
+        for (i, (a, la)) in segs.iter().enumerate() {
+            tick(i)?;
+            for (b, lb) in segs[i + 1..].iter().take_while(|(b, _)| b[0] <= a[1]) {
+                if b[2] > a[3] || a[2] > b[3] {
+                    continue;
+                }
+                let (p, q) = (turn(la, lb.start) * turn(la, lb.end), turn(lb, la.start) * turn(lb, la.end));
+                if p <= 0.0 && q <= 0.0 {
+                    // (neighbours along an outline touch, and so do two outlines that share a side)
+                    if p < 0.0 && q < 0.0 {
+                        crossings += 1;
+                    } else {
+                        touches += 1;
+                    }
+                    if crossings > most || touches > segs.len().max(most) * 4 {
+                        return Ok(true);
+                    }
+                }
+            }
+        }
+        Ok(false)
+    }
+}
+
+impl Model {
     /// The new loop `lp` crosses faces of the group `coplanar` (same plane, not one inside the other: those are
     /// holes and cuts, above): every face is split along the other's outline, as SketchUp's sticky geometry does, so
     /// no two faces overlap. Each crossed face loses the overlap, which becomes a face of its own, and the part of
@@ -1489,7 +1698,9 @@ impl Model {
             if geom::newell(&self.pts(&f.outer)).dot(n) <= 0.0 {
                 continue;
             }
-            let inter = mpoly.intersection(&self.poly2d(f, n));
+            let theirs = self.poly2d(f, n);
+            self.check_crossings(rings(&mpoly).chain(rings(&theirs)))?;
+            let inter = mpoly.intersection(&theirs);
             if inter.unsigned_area() > CROSSING_MIN_AREA {
                 hits.push((pid, inter));
             }
@@ -1502,14 +1713,19 @@ impl Model {
         let mut made: Vec<Face> = Vec::new();
         let mut covered = MultiPolygon::new(vec![]);
         for (pid, inter) in &hits {
+            self.check_deadline()?;
             let theirs: Vec<Id> = self.faces[pid].loops().flatten().copied().collect();
             made.extend(self.pieces_of(&mine, inter, &theirs, look)?);
             near.extend(theirs);
+            // (the faces under the new one may overlap each other, from a file: their pieces cross as theirs do)
+            self.check_crossings(covered.iter().flat_map(rings).chain(inter.iter().flat_map(rings)))?;
             covered = covered.union(inter);
         }
+        self.check_crossings(rings(&mpoly).chain(covered.iter().flat_map(rings)))?;
         let rest = MultiPolygon::new(vec![mpoly.clone()]).difference(&covered);
         let outside = self.pieces_of(&mine, &rest, &near, look)?;
         for (pid, inter) in &hits {
+            self.check_deadline()?;
             self.carve_apart(*pid, inter, &mine.outer, look)?;
         }
         let ids: Vec<Id> = outside.into_iter().chain(made).map(|f| self.insert_face_with(f, look)).collect();
@@ -1576,18 +1792,22 @@ impl Model {
             }
             // a spike: the outline runs out along a line and straight back (a sliver of no width the boolean left on
             // decimal sizes). Its tip goes; corners that only carry straight on stay (an edge shared with a neighbour)
+            let mut from = 0;
             loop {
                 let n = out.len();
                 if n < 3 {
                     break;
                 }
-                let spike = (0..n).find(|&i| {
+                from = from.min(n - 1);
+                // (on from the last one, then round to the start: not over the whole outline for each)
+                let spike = (from..n).chain(0..from).find(|&i| {
                     let (a, b, c) = (m.p(out[(i + n - 1) % n]), m.p(out[i]), m.p(out[(i + 1) % n]));
                     let (ab, bc) = (b - a, c - b);
                     ab.cross(bc).length() <= WELD * (ab.length() + bc.length()) && ab.dot(bc) < 0.0
                 });
                 let Some(i) = spike else { break };
                 out.remove(i);
+                from = i.saturating_sub(2);
                 // its neighbours may now meet at one spot
                 let n = out.len();
                 if n >= 2 {
@@ -1619,7 +1839,7 @@ impl Model {
                 continue;
             }
             for (outer, holes) in self.part_where_touching(outer, holes, u, v) {
-                pieces.push(Face { outer, holes, material: parent.material.clone(), group: parent.group, ..Default::default() });
+                pieces.push(Face { outer, holes, material: parent.material.clone(), back_material: parent.back_material.clone(), group: parent.group, ..Default::default() });
             }
         }
         Ok(pieces)
@@ -1931,6 +2151,7 @@ impl Model {
             }
         }
         let using = |a: Id, b: Id| -> &[Id] { users.get(&(a.min(b), a.max(b))).map_or(&[], |v| v.as_slice()) };
+        let mut rest = false;
         // Sides already standing on this face -> just slide it.
         let slide = loops.iter().all(|l| {
             pairs(l).all(|(a, b)| {
@@ -1941,10 +2162,20 @@ impl Model {
         self.check_deadline()?;
         if slide {
             let verts: BTreeSet<Id> = loops.iter().flatten().copied().collect();
-            for v in verts {
-                self.vertices.get_mut(&v).unwrap().p += dir;
+            let sides: BTreeSet<Id> = loops.iter().flat_map(|l| pairs(l)).flat_map(|(a, b)| using(a, b).iter().copied()).filter(|g| *g != fid).collect();
+            match self.recess_end(&f, fid, d, &sides) {
+                None => {
+                    verts.iter().for_each(|v| self.vertices.get_mut(v).unwrap().p += dir);
+                    return Ok(vec![fid]);
+                }
+                Some((depth, true)) => {
+                    let dir = n * -depth;
+                    verts.iter().for_each(|v| self.vertices.get_mut(v).unwrap().p += dir);
+                    return self.open_through(&f, std::iter::once(fid).chain(sides).collect(), dir);
+                }
+                // (a door: the floor it stands on is cut too, so the rest of the way is a cut of its own)
+                Some((_, false)) => rest = true,
             }
-            return Ok(vec![fid]);
         }
 
         // Is this face filling a hole in a bigger face (window on a wall)?
@@ -1955,7 +2186,8 @@ impl Model {
             .map(|(&id, _)| id);
         // Part of a bigger flat surface (a window in a wall, or a door cut from
         // its edge)? Then pushing carves into the solid and the base disappears.
-        let embedded = parent.is_some()
+        let embedded = rest
+            || parent.is_some()
             || loops.iter().any(|l| {
                 pairs(l).any(|(a, b)| using(a, b).iter().any(|&g| g != fid && self.normal(g).dot(n) > 1.0 - 1e-9))
             });
@@ -1989,13 +2221,14 @@ impl Model {
                 if carving {
                     quad.reverse();
                 }
-                sides.push(self.insert_face_with(Face { outer: quad, material: f.material.clone(), group: f.group, ..Default::default() }, &mut look));
+                sides.push(self.insert_face_with(Face { outer: quad, material: f.material.clone(), back_material: f.back_material.clone(), group: f.group, ..Default::default() }, &mut look));
             }
         }
         let mut top = Face {
             outer: f.outer.iter().map(|v| map[v]).collect(),
             holes: f.holes.iter().map(|h| h.iter().map(|v| map[v]).collect()).collect(),
             material: f.material.clone(),
+            back_material: f.back_material.clone(),
             group: f.group,
             ..Default::default()
         };
@@ -2019,34 +2252,63 @@ impl Model {
         // at the foot of a wall) lies back to back on the outside face there, and a side around a hole that was
         // already through lies on that hole's own wall.
         if carving {
-            if let Some(kept) = self.punch_through(top_id)? {
-                out[0] = kept;
-            }
-            for i in 1..out.len() {
-                self.check_deadline()?;
-                if self.faces.contains_key(&out[i]) {
-                    self.punch_through(out[i])?;
-                }
-            }
-            // what is left of them, where it lies only partly on a face across (a cut beside another cut)
-            for i in 0..out.len() {
-                self.check_deadline()?;
-                if self.faces.contains_key(&out[i]) {
-                    self.cancel_overlaps(out[i])?;
-                }
-            }
-            // where cuts meet, a corner of one face can sit in the middle of a neighbour's edge: put it into that edge
-            let around: Vec<DVec3> = f.outer.iter().map(|v| self.p(*v)).flat_map(|p| [p, p + dir]).collect();
-            self.mend_t_junctions(&around, f.group)?;
-            let mut left: Vec<Id> = out.iter().copied().filter(|id| self.faces.contains_key(id)).collect();
-            // the first is the face the reply names: the pushed one if it's still there, else what took its place
-            if self.faces.contains_key(&out[0]) || left.is_empty() {
-                left.retain(|id| *id != out[0]);
-                left.insert(0, out[0]);
-            }
-            out = left;
+            out = self.open_through(&f, out, dir)?;
         }
         Ok(out)
+    }
+
+    /// Is `fid` (`f`) the bottom of a recess that a push by `d` takes to the far side of the solid, or past it? How far that
+    /// is, and whether the solid is all around the recess (a window; a door is open at its foot). A face pushed there in one
+    /// go opens a hole, so one pushed there in two does too: on a phone it usually takes more than one. `sides`: the faces
+    /// that stand on it.
+    fn recess_end(&self, f: &Face, fid: Id, d: f64, sides: &BTreeSet<Id>) -> Option<(f64, bool)> {
+        if d >= 0.0 {
+            return None;
+        }
+        let n = self.normal(fid);
+        // the walls of a recess face in over its bottom
+        let walls: Vec<bool> = pairs(&f.outer)
+            .map(|(a, b)| {
+                let inward = n.cross(self.p(b) - self.p(a)).normalize_or_zero();
+                sides.iter().any(|g| self.faces[g].uses_edge(a, b) && self.normal(*g).dot(inward) > 0.5)
+            })
+            .collect();
+        if !walls.contains(&true) {
+            return None;
+        }
+        let (_, depth) = self.far_face(fid)?;
+        (-d > depth - 1e-3).then(|| (depth, !walls.contains(&false)))
+    }
+
+    /// `out` is the bottom of a recess and then its sides, just pushed by `dir` from where `f` was. What of them lies back to
+    /// back on another face of the solid goes, with that face's share. Returns what is left, the face to name first.
+    fn open_through(&mut self, f: &Face, mut out: Vec<Id>, dir: DVec3) -> Result<Vec<Id>> {
+        if let Some(kept) = self.punch_through(out[0])? {
+            out[0] = kept;
+        }
+        for i in 1..out.len() {
+            self.check_deadline()?;
+            if self.faces.contains_key(&out[i]) {
+                self.punch_through(out[i])?;
+            }
+        }
+        // what is left of them, where it lies only partly on a face across (a cut beside another cut)
+        for i in 0..out.len() {
+            self.check_deadline()?;
+            if self.faces.contains_key(&out[i]) {
+                self.cancel_overlaps(out[i])?;
+            }
+        }
+        // where cuts meet, a corner of one face can sit in the middle of a neighbour's edge: put it into that edge
+        let around: Vec<DVec3> = f.outer.iter().map(|v| self.p(*v)).flat_map(|p| [p, p + dir]).collect();
+        self.mend_t_junctions(&around, f.group)?;
+        let mut left: Vec<Id> = out.iter().copied().filter(|id| self.faces.contains_key(id)).collect();
+        // the first is the face the reply names: the pushed one if it's still there, else what took its place
+        if self.faces.contains_key(&out[0]) || left.is_empty() {
+            left.retain(|id| *id != out[0]);
+            left.insert(0, out[0]);
+        }
+        Ok(left)
     }
 
     /// Vertices of `group` inside the box around `pts` that lie in the middle of a face's edge there become corners of
@@ -2257,7 +2519,9 @@ impl Model {
                 continue;
             }
             crate::deadline::poll();
-            let inter = tpoly.intersection(&poly_of(self, g));
+            let gpoly = poly_of(self, g);
+            self.check_crossings(rings(&tpoly).chain(rings(&gpoly)))?;
+            let inter = tpoly.intersection(&gpoly);
             if inter.unsigned_area() > 1e-9 {
                 hits.push((id, inter));
             }
@@ -2268,7 +2532,33 @@ impl Model {
         // the overlap's corners are the faces' own corners: a boolean on decimal sizes puts them a hair off, and a
         // region a hair short of a corner leaves a sliver of wall along it
         let snap_to: Vec<DVec3> = std::iter::once(&t).chain(hits.iter().filter_map(|(id, _)| self.faces.get(id))).flat_map(|f| f.loops().flatten().map(|v| self.p(*v)).collect::<Vec<_>>()).collect();
-        let snap = |p: DVec3| snap_to.iter().copied().filter(|q| q.distance(p) < WELD).min_by(|a, b| a.distance(p).total_cmp(&b.distance(p))).unwrap_or(p);
+        // snap each result corner to the nearest original corner within WELD. Bucket the corners into WELD-sized cells
+        // so this is a 27-cell look, not a scan of every corner for every corner (which was O(corners^2))
+        let scell = |p: DVec3| ((p.x / WELD).floor() as i64, (p.y / WELD).floor() as i64, (p.z / WELD).floor() as i64);
+        let mut sgrid: HashMap<(i64, i64, i64), Vec<DVec3>> = HashMap::new();
+        for &q in &snap_to {
+            sgrid.entry(scell(q)).or_default().push(q);
+        }
+        let snap = |p: DVec3| {
+            let c = scell(p);
+            let (mut best, mut bd) = (p, WELD);
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for dz in -1..=1 {
+                        if let Some(v) = sgrid.get(&(c.0 + dx, c.1 + dy, c.2 + dz)) {
+                            for &q in v {
+                                let d = q.distance(p);
+                                if d < bd {
+                                    bd = d;
+                                    best = q;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            best
+        };
         let to3 = |mp: &MultiPolygon<f64>| -> Vec<(Vec<DVec3>, Vec<Vec<DVec3>>)> {
             let back = |ls: &LineString<f64>| -> Vec<DVec3> {
                 let mut pts: Vec<DVec3> = ls.coords().map(|c| snap(u * c.x + v * c.y + n * depth)).collect();
@@ -2283,6 +2573,7 @@ impl Model {
         for (gid, inter) in &hits {
             self.subtract_region(*gid, &to3(inter), &t.outer)?;
             crate::deadline::poll();
+            self.check_crossings(all.iter().flat_map(rings).chain(inter.iter().flat_map(rings)))?;
             all = all.union(inter);
         }
         self.subtract_region(fid, &to3(&all), &[])?;
@@ -2498,6 +2789,10 @@ impl Model {
         Ok(out)
     }
 
+    pub(crate) fn has_own(&self, id: Id) -> bool {
+        self.groups.contains_key(&id) || self.instances.contains_key(&id) || self.faces.contains_key(&id) || self.edges.contains_key(&id)
+    }
+
     /// Refuse to change something locked (or inside a locked group).
     pub fn check_unlocked(&self, ids: &[Id]) -> Result<()> {
         for id in ids {
@@ -2613,7 +2908,74 @@ impl Model {
         if gc {
             self.gc();
         }
+        self.prune_dead_refs();
         Ok(())
+    }
+
+    /// Drop references to ids that no longer exist from `classes` (IFC classes) and from every scene's
+    /// hide/isolate lists, so a deleted entity's id can't linger there or be reused by a later id (#846/#25).
+    fn prune_dead_refs(&mut self) {
+        if self.classes.is_empty() && self.shadows.is_empty() && self.views.iter().all(|v| v.hidden.is_none() && v.only.is_none()) {
+            return;
+        }
+        // Take the collections out so `alive` may borrow the rest of the model.
+        let mut classes = std::mem::take(&mut self.classes);
+        let mut views = std::mem::take(&mut self.views);
+        let mut shadows = std::mem::take(&mut self.shadows);
+        let alive = |id: &Id| {
+            self.faces.contains_key(id) || self.edges.contains_key(id) || self.vertices.contains_key(id) || self.groups.contains_key(id) || self.instances.contains_key(id)
+        };
+        classes.retain(|id, _| alive(id));
+        shadows.retain(|id, _| alive(id));
+        for v in &mut views {
+            if let Some(h) = &mut v.hidden {
+                h.retain(&alive);
+            }
+            if let Some(o) = &mut v.only {
+                o.retain(&alive);
+            }
+        }
+        drop(alive);
+        self.classes = classes;
+        self.views = views;
+        self.shadows = shadows;
+    }
+
+    /// Settle what a file or a restored model says about sections, scene axes and scene sun/tag text: the active list
+    /// keeps each plane that exists once, up to `MAX_ACTIVE_SECTIONS`; axes that are not a frame, a sun that can't be
+    /// read and an over-long tag name are dropped (a scene without them leaves the model's own as they are).
+    pub fn vet_scene_state(&mut self) {
+        if !self.active_sections.is_empty() {
+            let planes: std::collections::HashSet<Id> = self.sections.iter().map(|s| s.id).collect();
+            let mut seen = std::collections::HashSet::new();
+            self.active_sections.retain(|id| planes.contains(id) && seen.insert(*id));
+            self.active_sections.truncate(MAX_ACTIVE_SECTIONS);
+        }
+        if self.axes.is_some_and(|a| axes_frame(a[0], a[1], a[2]).is_err()) {
+            self.axes = None;
+        }
+        if self.sun_when.as_ref().is_some_and(|w| crate::commands::check_sun_when(w).is_err()) {
+            self.sun_when = None;
+        }
+        if self.active_tag.as_ref().is_some_and(|t| t.is_empty() || t.len() > MAX_TAG_NAME) {
+            self.active_tag = None;
+        }
+        for v in &mut self.views {
+            if v.axes.is_some_and(|a| axes_frame(a[0], a[1], a[2]).is_err()) {
+                v.axes = None;
+            }
+            if v.sun.as_ref().is_some_and(|w| crate::commands::check_sun_when(w).is_err()) {
+                v.sun = None;
+            }
+            if v.active_tag.as_ref().is_some_and(|t| t.is_empty() || t.len() > MAX_TAG_NAME) {
+                v.active_tag = None;
+            }
+        }
+        for d in self.definitions.values_mut() {
+            if d.model.active_sections.len() > 0 || !d.model.views.is_empty() {
+                std::sync::Arc::make_mut(&mut d.model).vet_scene_state();
+            }
+        }
     }
 
     /// Merge faces `a` and `b` into one when they lie flat together: the same plane, the same side out, the same group
@@ -2892,7 +3254,7 @@ impl Model {
             // a copy's curves are its own
             let curve = e.curve.map(|c| *curves.entry(c).or_insert_with(|| self.new_id()));
             let id = self.new_id();
-            self.edges.insert(id, Edge { a: map[&e.a], b: map[&e.b], group: Some(new), soft: e.soft, hidden: e.hidden, curve, draft: e.draft.clone(), seam: e.seam });
+            self.edges.insert(id, Edge { a: map[&e.a], b: map[&e.b], group: Some(new), soft: e.soft, hidden: e.hidden, curve, draft: e.draft.clone(), seam: e.seam, knots: e.knots });
         }
         let faces: Vec<Face> = index.faces.get(&gid).into_iter().flatten().filter_map(|k| self.faces.get(k)).cloned().collect();
         for f in faces {
@@ -2901,6 +3263,7 @@ impl Model {
                 outer: f.outer.iter().map(|v| map[v]).collect(),
                 holes: f.holes.iter().map(|h| h.iter().map(|v| map[v]).collect()).collect(),
                 material: f.material.clone(),
+                back_material: f.back_material.clone(),
                 group: Some(new),
                 hidden: f.hidden,
                 tex: None,
@@ -2978,6 +3341,52 @@ impl Model {
         name
     }
 
+    /// Make faces see-through (`to` 0.05 to 1: solid): each wears its own material at that opacity, named "Oak (50%)" or
+    /// "Oak (Gloss, 50%)", so nothing else painted with it changes. Returns the names.
+    pub(crate) fn set_opacity(&mut self, faces: &[Id], to: f32) -> BTreeSet<String> {
+        let to = to.clamp(0.05, 1.0);
+        let mut made = BTreeSet::new();
+        // what each material became: worked out once, not for every face that wears it
+        let mut became: HashMap<Option<String>, Option<String>> = HashMap::new();
+        for fid in faces {
+            let base = self.faces.get(fid).and_then(|f| f.material.clone());
+            if let Some(name) = became.get(&base) {
+                if let (Some(name), Some(f)) = (name, self.faces.get_mut(fid)) {
+                    f.material = Some(name.clone());
+                }
+                continue;
+            }
+            let full = base.as_deref().unwrap_or("Default");
+            // what is in the brackets already: a finish's name, and an earlier opacity
+            let (root, inside) = full.strip_suffix(')').and_then(|n| n.rsplit_once(" (")).unwrap_or((full, ""));
+            let mut words: Vec<String> = inside.split(", ").filter(|w| !w.is_empty() && !w.strip_suffix('%').is_some_and(|n| n.parse::<u32>().is_ok())).map(String::from).collect();
+            let named = |words: &[String]| if words.is_empty() { root.to_string() } else { format!("{root} ({})", words.join(", ")) };
+            if base.is_none() && to >= 1.0 {
+                became.insert(None, None);
+                continue;
+            }
+            let mut mat = base.as_deref().and_then(|b| self.materials.get(b)).cloned().unwrap_or_else(|| Material { color: crate::scene::DEFAULT_COLOR, ..Default::default() });
+            mat.opacity = to;
+            // solid glass has to say so: without it, it would be clear again
+            let still_clear = to >= 1.0 && (mat.solidity(&named(&words)) < 1.0 || self.materials.get(&named(&words)).is_some_and(|m| m.solidity(&named(&words)) < 1.0));
+            if still_clear {
+                mat.glass = Some(false);
+            }
+            if to < 1.0 || still_clear {
+                words.push(format!("{}%", (to * 100.0).round()));
+            }
+            // (a different material may have the name already)
+            let name = (1..).map(|i| if i == 1 { named(&words) } else { named(&words).replacen(root, &format!("{root} {i}"), 1) }).find(|n| self.materials.get(n).is_none_or(|m| *m == mat)).unwrap_or_else(|| named(&words));
+            self.materials.entry(name.clone()).or_insert(mat);
+            became.insert(base, Some(name.clone()));
+            if let Some(f) = self.faces.get_mut(fid) {
+                f.material = Some(name.clone());
+            }
+            made.insert(name);
+        }
+        made
+    }
+
     /// Paint faces (or whole groups) with an existing material by name.
     pub fn paint_material(&mut self, ids: &[Id], name: &str) -> Result<()> {
         if !self.materials.contains_key(name) {
@@ -2987,6 +3396,19 @@ impl Model {
             let face = self.faces.get_mut(&f).unwrap();
             face.material = Some(name.to_string());
             face.tex = None;
+        }
+        Ok(())
+    }
+
+    /// Paint the backs of faces (or whole groups) with an existing material; `None` clears them back to the front's.
+    pub fn paint_back_material(&mut self, ids: &[Id], name: Option<&str>) -> Result<()> {
+        if let Some(n) = name {
+            if !self.materials.contains_key(n) {
+                bail!("no material {n}");
+            }
+        }
+        for f in self.faces_of(ids)? {
+            self.faces.get_mut(&f).unwrap().back_material = name.map(str::to_string);
         }
         Ok(())
     }
@@ -3179,7 +3601,7 @@ impl Model {
 
     /// How many faces use material `name`, in the model and in every component.
     pub fn material_uses(&self, name: &str) -> usize {
-        self.faces.values().filter(|f| f.material.as_deref() == Some(name)).count() + self.definitions.values().map(|d| d.model.material_uses(name)).sum::<usize>()
+        self.faces.values().map(|f| (f.material.as_deref() == Some(name)) as usize + (f.back_material.as_deref() == Some(name)) as usize).sum::<usize>() + self.definitions.values().map(|d| d.model.material_uses(name)).sum::<usize>()
     }
 
     /// Take material `name` (and its picture) out of the model. Faces that use it (here and in components) go to
@@ -3198,9 +3620,15 @@ impl Model {
         }
         fn go(m: &mut Model, name: &str, to: Option<&str>) -> usize {
             let mut n = 0;
-            for f in m.faces.values_mut().filter(|f| f.material.as_deref() == Some(name)) {
-                f.material = to.map(str::to_string);
-                n += 1;
+            for f in m.faces.values_mut() {
+                if f.material.as_deref() == Some(name) {
+                    f.material = to.map(str::to_string);
+                    n += 1;
+                }
+                if f.back_material.as_deref() == Some(name) {
+                    f.back_material = to.map(str::to_string);
+                    n += 1;
+                }
             }
             m.materials.remove(name);
             for d in m.definitions.values_mut() {
@@ -3681,8 +4109,14 @@ pub fn sane3(v: DVec3) -> bool {
 /// 140 MB, which is about a second to save and a few to reload on an ordinary disk; the old 8 million
 /// meant a 470 MB file, 4 s per command and 1.2 GB of memory (measured in the round-4 tests). Real
 /// models are far below it (a 360,000-line site plan is under 1 million).
+///
+/// #71: raised from 2 million to 3 million. At about 70 bytes per entity 3 million is some 210 MB of JSON, still well
+/// under the byte budget below (`MAX_MODEL_BYTES`, 512 MiB), which stays as the guard that counts everything
+/// (textures, photos, text), so memory is still bounded whatever the count says. The count stays a hard number (not
+/// derived from free memory) so a file opens the same on every machine. `nesting::MAX_EXPANDED` does not follow it up:
+/// it is pinned at 4 million, so what the viewport may be asked to draw is unchanged.
 pub const MAX_GROWTH: usize = 500_000;
-pub const MAX_ENTITIES: usize = 2_000_000;
+pub const MAX_ENTITIES: usize = 3_000_000;
 /// The most corners one face (its outer ring and holes) may have in a model that is opened or imported.
 pub const MAX_FACE_CORNERS: usize = 100_000;
 /// The most bulk data (textures, photos on views, scan points) a model may hold, and the most one command may add:
@@ -3956,7 +4390,7 @@ impl Model {
     /// toward the undo budget and capped so they can't be used to exhaust memory).
     pub fn text_bytes(&self) -> usize {
         let notes: usize = self.annotations.iter().map(|a| if let Annotation::Text { text, .. } = a { text.len() } else { 0 }).sum();
-        let views: usize = self.views.iter().map(|v| v.name.len() + v.style.as_ref().map_or(0, |s| s.to_string().len()) + v.tags.as_ref().map_or(0, |t| t.keys().map(|k| k.len() + 8).sum())).sum();
+        let views: usize = self.views.iter().map(|v| v.name.len() + v.sun.as_ref().map_or(0, |w| w.date.len() + w.time.len()) + v.active_tag.as_ref().map_or(0, String::len) + v.style.as_ref().map_or(0, |s| s.to_string().len()) + v.tags.as_ref().map_or(0, |t| t.keys().map(|k| k.len() + 8).sum())).sum();
         self.materials.keys().map(|k| k.len() + 16).sum::<usize>()
             + self.tags.keys().map(|k| k.len() + 16).sum::<usize>()
             + self.tag_colors.keys().map(|k| k.len() + 16).sum::<usize>()
@@ -3974,6 +4408,8 @@ impl Model {
             + self.title_blocks.values().map(|t| t.text_bytes()).sum::<usize>()
             + self.drafting.text_bytes()
             + self.photo_points.iter().map(|p| p.name.len() + p.marks.keys().map(|k| k.len() + 8).sum::<usize>()).sum::<usize>()
+            + self.active_tag.as_ref().map_or(0, String::len)
+            + self.sun_when.as_ref().map_or(0, |w| w.date.len() + w.time.len())
             + notes
             + views
     }
@@ -3984,10 +4420,10 @@ impl Model {
     /// which is why every command can afford it. The constants are on the high side of what the writer produces (a
     /// test compares them with real files), so the open limit has room over this limit.
     pub fn size_estimate(&self) -> usize {
-        let faces: usize = self.faces.values().map(|f| 80 + 10 * f.outer.len() + f.holes.iter().map(|h| 10 * h.len() + 4).sum::<usize>() + f.material.as_ref().map_or(0, |m| jl(m) + 4) + f.data_estimate()).sum();
+        let faces: usize = self.faces.values().map(|f| 80 + 10 * f.outer.len() + f.holes.iter().map(|h| 10 * h.len() + 4).sum::<usize>() + f.material.as_ref().map_or(0, |m| jl(m) + 4) + f.back_material.as_ref().map_or(0, |m| jl(m) + 4) + f.data_estimate()).sum();
         let mats: usize = self.materials.iter().map(|(k, m)| jl(k) + 200 + m.texture.as_ref().map_or(0, |t| jl(&t.data) + 200) + m.maps.as_ref().map_or(0, |k| [&k.roughness, &k.metalness, &k.normal].into_iter().flatten().map(|d| jl(d) + 20).sum::<usize>())).sum();
         let clouds: usize = self.clouds.values().map(|c| jl(&c.name) + 128 + (4 * c.points.len() + c.colors.len()) * 4 / 3 + 8).sum();
-        let views: usize = self.views.iter().map(|v| 320 + jl(&v.name) + v.photo.as_ref().map_or(0, |p| jl(p)) + v.style.as_ref().map_or(0, jsz) + v.tags.as_ref().map_or(0, |t| t.keys().map(|k| jl(k) + 12).sum()) + v.hidden.as_ref().map_or(0, |h| 12 * h.len()) + v.only.as_ref().map_or(0, |o| 12 * o.len())).sum();
+        let views: usize = self.views.iter().map(|v| 320 + jl(&v.name) + v.photo.as_ref().map_or(0, |p| jl(p)) + v.style.as_ref().map_or(0, jsz) + v.tags.as_ref().map_or(0, |t| t.keys().map(|k| jl(k) + 12).sum()) + v.hidden.as_ref().map_or(0, |h| 12 * h.len()) + v.only.as_ref().map_or(0, |o| 12 * o.len()) + v.sun.as_ref().map_or(0, |w| jl(&w.date) + jl(&w.time) + 30) + v.active_tag.as_ref().map_or(0, |t| jl(t) + 20) + if v.axes.is_some() { 120 } else { 0 }).sum();
         let anns: usize = self.annotations.iter().map(|a| 260 + if let Annotation::Text { text, .. } = a { jl(text) } else { 0 }).sum();
         let groups: usize = self.groups.values().map(|g| 110 + jl(&g.name) + g.tag.as_ref().map_or(0, |t| jl(t))).sum();
         let insts: usize = self.instances.values().map(|i| 420 + jl(&i.name) + i.tag.as_ref().map_or(0, |t| jl(t)) + attr_json(&i.attrs)).sum();
@@ -4001,8 +4437,13 @@ impl Model {
             + self.photo_guides.len() * 12
             + jsz(&self.timeline)
             + jsz(&self.anim)
+            + self.gltf_motion.as_ref().map_or(0, jsz)
             + self.classes.values().map(|c| jl(c) + 30).sum::<usize>()
             + self.sections.iter().map(|s| 280 + jl(&s.name)).sum::<usize>()
+            + self.active_sections.len() * 12
+            + self.shadows.len() * 40
+            + self.sun_when.as_ref().map_or(0, |w| jl(&w.date) + jl(&w.time) + 30)
+            + self.active_tag.as_ref().map_or(0, |t| jl(t) + 20)
             + self.environment.as_ref().map_or(0, |e| jl(e) + 20)
             + self.hdri.as_ref().map_or(0, |h| jl(&h.data) + 80)
             + jl(&self.units)
@@ -4133,7 +4574,7 @@ impl Model {
         let mut hi = top(self.vertices.keys().next_back()).max(top(self.edges.keys().next_back())).max(top(self.faces.keys().next_back())).max(top(self.groups.keys().next_back())).max(top(self.instances.keys().next_back())).max(top(self.definitions.keys().next_back())).max(top(self.clouds.keys().next_back())).max(top(self.cages.keys().next_back())).max(top(self.classes.keys().next_back())).max(top(self.sheets.keys().next_back())).max(top(self.sheet_items.keys().next_back())).max(top(self.title_blocks.keys().next_back()));
         hi = hi.max(self.sheets.values().filter_map(|s| s.title_block).max().unwrap_or(0)).max(self.sheet_items.values().map(|i| i.max_id()).max().unwrap_or(0));
         hi = hi.max(self.guides.iter().map(|g| g.id).max().unwrap_or(0)).max(self.annotations.iter().map(Annotation::id).max().unwrap_or(0)).max(self.sections.iter().map(|s| s.id).max().unwrap_or(0)).max(self.photo_guides.iter().copied().max().unwrap_or(0));
-        hi = hi.max(self.edges.values().filter_map(|e| e.curve).max().unwrap_or(0)).max(self.active_group.unwrap_or(0)).max(self.active_section.unwrap_or(0));
+        hi = hi.max(self.edges.values().filter_map(|e| e.curve).max().unwrap_or(0)).max(self.active_group.unwrap_or(0)).max(self.active_sections.iter().copied().max().unwrap_or(0));
         hi
     }
 
@@ -4514,4 +4955,37 @@ struct Piece {
     group: Option<Id>,
     points: HashSet<Id>,
     closed: bool,
+}
+
+/// `Model::active_sections` on disk: one plane is written as the bare id the single-plane format always had, several
+/// as a list; reading takes null, an id or a list.
+mod active_sections_serde {
+    use super::Id;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        One(Id),
+        Many(Vec<Id>),
+        None,
+    }
+
+    pub fn serialize<S: Serializer>(v: &[Id], s: S) -> Result<S::Ok, S::Error> {
+        match v {
+            [one] => one.serialize(s),
+            many => many.serialize(s),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Id>, D::Error> {
+        let mut ids = match Option::<Saved>::deserialize(d)?.unwrap_or(Saved::None) {
+            Saved::One(id) => vec![id],
+            Saved::Many(v) => v,
+            Saved::None => Vec::new(),
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        ids.retain(|id| seen.insert(*id));
+        Ok(ids)
+    }
 }

@@ -43,11 +43,13 @@ impl Step {
 
 /// What one step changed: per top-level part of the model (points, edges, faces, groups, ...),
 /// the entries that differ, with their value before and after (`None`: not there).
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Patch {
     parts: Vec<(String, Change)>,
     bytes: usize,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 enum Change {
     /// a part that is one value (the units, a list of views...): replaced whole
     Whole(Option<Value>, Option<Value>),
@@ -158,6 +160,16 @@ impl Patch {
             }
         }
         Patch { parts, bytes }
+    }
+
+    /// Every entry that changed: its part of the model, its id or name (empty for a part that is one value), before, after.
+    pub fn each(&self, mut f: impl FnMut(&str, &str, Option<&Value>, Option<&Value>)) {
+        for (part, c) in &self.parts {
+            match c {
+                Change::Whole(b, a) => f(part, "", b.as_ref(), a.as_ref()),
+                Change::Keys(k) => k.iter().for_each(|(k, b, a)| f(part, k, b.as_ref(), a.as_ref())),
+            }
+        }
     }
 
     /// No entry changed.
@@ -300,7 +312,7 @@ const TYPED: [&str; 10] = ["vertices", "edges", "faces", "groups", "materials", 
 /// The model with the big maps left empty (what is left is small, or at least rarely changes).
 fn skeleton(m: &Model) -> Model {
     // every field is named, so a field added to the model is a compile error here until it is placed
-    let Model { next_id, vertices: _, edges: _, faces: _, groups: _, materials: _, active_group, tags, environment, hdri, tag_colors, locked_tags, definitions: _, instances: _, guides, photo_points, cages, photo_edges, photo_guides, views, timeline, anim, annotations, units, classes, location, clouds: _, sections, active_section, axes, drafting, cut_stock, plugin_data, sheets: _, sheet_items: _, title_blocks, deadline: _, remaps: _ } = m;
+    let Model { next_id, vertices: _, edges: _, faces: _, groups: _, materials: _, active_group, tags, environment, hdri, tag_colors, locked_tags, definitions: _, instances: _, guides, photo_points, cages, photo_edges, photo_guides, views, timeline, anim, gltf_motion, annotations, units, classes, location, clouds: _, sections, active_sections, axes, drafting, cut_stock, plugin_data, sheets: _, sheet_items: _, title_blocks, deadline: _, remaps: _, sun_when, active_tag, shadows } = m;
     Model {
         next_id: *next_id,
         vertices: Default::default(),
@@ -324,13 +336,14 @@ fn skeleton(m: &Model) -> Model {
         views: views.clone(),
         timeline: timeline.clone(),
         anim: anim.clone(),
+        gltf_motion: gltf_motion.clone(),
         annotations: annotations.clone(),
         units: units.clone(),
         classes: classes.clone(),
         location: location.clone(),
         clouds: Default::default(),
         sections: sections.clone(),
-        active_section: *active_section,
+        active_sections: active_sections.clone(),
         axes: *axes,
         drafting: drafting.clone(),
         cut_stock: cut_stock.clone(),
@@ -341,6 +354,9 @@ fn skeleton(m: &Model) -> Model {
         title_blocks: title_blocks.clone(),
         deadline: None,
         remaps: Vec::new(),
+        sun_when: sun_when.clone(),
+        active_tag: active_tag.clone(),
+        shadows: shadows.clone(),
     }
 }
 

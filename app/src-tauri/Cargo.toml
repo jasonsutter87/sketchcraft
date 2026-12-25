@@ -1,6 +1,6 @@
 [package]
 name = "sketchcraft-app"
-version = "0.3.21"
+version = "0.3.27"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/jasonsutter87/sketchcraft"
@@ -10,11 +10,6 @@ description = "SketchCraft desktop app"
 [lib]
 name = "sketchcraft_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
-
-[features]
-# The SketchCraft AI box's commands (ai_state, ai_chat, ai_apply, ai_log). Off by default: the box is not shipping, so a
-# release build does not answer them. Local test builds turn it on with `--features ai-box`.
-ai-box = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -28,6 +23,8 @@ base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 # a fixed, standard content hash for the PhotoCraft bridge (already in the engine's dependency tree)
 sha2 = "0.10"
+# RenderCraft's downloads are signed (src/rendercraft.rs); the updater brings the same version along
+minisign-verify = "0.3"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"

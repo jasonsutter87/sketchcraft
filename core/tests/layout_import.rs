@@ -110,6 +110,45 @@ fn a_turned_picture_lies_turned_on_the_sheet() {
 }
 
 #[test]
+fn a_picture_turned_a_little_is_see_through_past_its_corners() {
+    let mut e = Engine::new();
+    // 30 degrees
+    let turn = r#"<e:affineTransform m11="0.8660254" m12="0.5" m21="-0.5" m22="0.8660254" tx="3" ty="0"/>"#;
+    import(&mut e, &pkg(&image_at("i", 1.0, turn), &["i"], 1, Some(&picture())), json!({"replace": true}));
+    let im = drawn(&e).into_iter().find_map(|p| if let Prim::Image(i) = p { Some(i) } else { None }).unwrap();
+    let (w, h) = im.rgb.dimensions();
+    let alpha = im.alpha.expect("the box is bigger than the picture");
+    assert_eq!((alpha[0], alpha[((h / 2) * w + w / 2) as usize]), (0, 255));
+}
+
+#[test]
+fn many_big_turned_pictures_stay_within_the_pages_pixels() {
+    let mut e = Engine::new();
+    let ids: Vec<String> = (0..60).map(|i| format!("i{i}")).collect();
+    // each fills most of the page and leans differently, so none can share pixels
+    let ents: String = ids.iter().enumerate().map(|(k, id)| {
+        let (s, c) = (0.1 + k as f64 * 0.01).sin_cos();
+        format!(r#"<e:image id="{id}"><e:affineTransform m11="{c}" m12="{s}" m21="{}" m22="{c}" tx="2" ty="0"/><e:imageFileReference r:id="im"/><e:rectangleBase x="0" y="0" width="7" height="7"/></e:image>"#, -s)
+    }).collect();
+    let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+    import(&mut e, &pkg(&ents, &refs, 1, Some(&picture())), json!({"replace": true}));
+    let px: u64 = drawn(&e).iter().filter_map(|p| if let Prim::Image(i) = p { Some(i.rgb.width() as u64 * i.rgb.height() as u64) } else { None }).sum();
+    assert!(px > 1_000_000 && px <= 64_001_000, "{px}");
+}
+
+#[test]
+fn a_fill_painted_another_colour_is_drawn_in_it() {
+    let mut e = Engine::new();
+    import(&mut e, &pkg(&rect("a", 0xff88bbff, 4.0, 1.0, 2.0), &["a"], 1, None), json!({"replace": true}));
+    let fills = |e: &Engine| -> Vec<[u8; 3]> { drawn(e).iter().filter_map(|p| if let Prim::Path(p) = p { p.fill.as_ref().map(|f| f.rgb) } else { None }).collect() };
+    assert!(fills(&e).contains(&[0x88, 0xbb, 0xff]));
+    let face = *e.model.faces.keys().next().unwrap();
+    let r = e.exec_json(&json!({"cmd": "paint", "ids": [face], "color": "#00aa00"}).to_string());
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(fills(&e).contains(&[0, 0xaa, 0]), "the sheet is drawn again, not taken from before: {:?}", fills(&e));
+}
+
+#[test]
 fn a_see_through_fill_leaves_the_models_own_colours_alone() {
     let mut e = Engine::new();
     import(&mut e, &pkg(&rect("a", 0xffff0000, 1.0, 1.0, 1.0), &["a"], 1, None), json!({}));

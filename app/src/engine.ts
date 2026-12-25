@@ -3,6 +3,7 @@
 //
 // Inside the desktop app this calls Tauri; in a plain browser it talks to
 // `sketchcraft bridge` on 127.0.0.1:5175.
+import { followCommand } from "./debug/log";
 import type { AnimData } from "./anim";
 import type { InstancedGroup, SceneLists } from "./instanced";
 import { decodeScene } from "./scenecodec";
@@ -10,7 +11,7 @@ export { decodeScene };
 import { invoke } from "@tauri-apps/api/core";
 import type { HatchUseInfo } from "./hatchswatch";
 import { settleSaves } from "./androidsave";
-import { callQueue } from "./callqueue";
+import { callQueue, waitForPass } from "./callqueue";
 
 export type Vec3 = [number, number, number];
 
@@ -140,6 +141,8 @@ export interface MaterialInfo {
   texture: { data: string; width: number; height: number; project: Vec3 | null } | null;
   /** see-through in the view (reference images): 1 solid */
   opacity?: number;
+  /** how solid it looks in the view, 0 to 1 (glass is clear without an opacity of its own) */
+  solidity?: number;
   roughness?: number | null;
   metalness?: number | null;
   glass?: boolean | null;
@@ -192,6 +195,8 @@ export interface ScenePatch {
 }
 
 export interface Scene {
+  /** Reasons a newer model is read-only. Live::decorate includes this on full and incremental scenes. */
+  read_only?: string[] | null;
   /**
    * Components placed many times, drawn as instances (#33; see instanced.ts). Their placements are not in `rest`; the lists
    * named `positions`, `triFace`, `edges` ... of a scene that has these are getters that expand them on first use.
@@ -216,12 +221,14 @@ export interface Scene {
   /** drawing axes moved with the Axes tool: origin, red, green */
   axes?: [Vec3, Vec3, Vec3] | null;
   activeSection?: number | null;
+  /** every section plane cutting now (several cut at once; the first is the primary one) */
+  activeSections?: number[];
   /** point clouds (scans); their points come by cloud_data */
   clouds?: CloudInfo[];
   /** Classifier: IFC type by group / placement id */
   classes?: Record<string, string>;
   /** geo-location of the origin */
-  location?: { lat: number; lon: number; elevation: number } | null;
+  location?: { lat: number; lon: number; elevation: number; north?: number } | null;
   /** the ready-made setting around the model (suburban, city, park, desert, waterfront, studio) */
   environment?: string | null;
   /** the HDRI the renders are lit by: `id` changes when the picture does (its data is asked for with `hdri_info`) */
@@ -239,6 +246,8 @@ export interface Scene {
   seams?: Float32Array;
   /** vertex colours: an rgb tint per vertex (3 numbers each, like `positions`); empty when nothing is painted */
   vcolors?: Float32Array;
+  /** how solid each triangle looks, 0 to 1 (see seethrough.ts); empty when everything is */
+  solid?: Float32Array;
   /** per triangle: index into `textures`, or -1 */
   triTex: Int32Array;
   /** material names of the images in use */
@@ -280,8 +289,14 @@ export interface Scene {
   /** when editing a component: its faces' triangles (world space) and ids */
   editPositions: Float32Array;
   editTriFace: Uint32Array;
-  /** instance transform used to show the component being edited (column-major) */
+  /** where the placement opened for editing is in the model (column-major) */
   editTransform: number[];
+  inside?: { groups: GroupInfo[]; instances: InstanceInfo[]; activeGroup: number | null } | null;
+  editPath?: { id: number; name: string }[];
+  insidePositions?: Float32Array;
+  insideTriOwner?: Uint32Array;
+  insideEdges?: Float32Array;
+  insideEdgeIds?: Uint32Array;
   tags: Record<string, boolean>;
   /** a color per tag (Color by tag) */
   tagColors: Record<string, [number, number, number]>;
@@ -378,10 +393,10 @@ function handOver(r: Reply): Reply {
     if (lastRev !== -1) unsaved = true;
     lastRev = r.rev;
   }
-  const files = r.files as { name: string; data: Uint8Array }[] | undefined;
+  const files = r.downloads as { name: string; data: Uint8Array }[] | undefined;
   if (!files) return r;
   if (files.some((f) => /\.sketchcraft$/i.test(f.name))) unsaved = false;
-  delete r.files;
+  delete r.downloads;
   files.forEach((f, i) => {
     const url = URL.createObjectURL(new Blob([f.data as BlobPart]));
     const a = document.createElement("a");
@@ -405,9 +420,11 @@ const wasmExec = (cmd: Record<string, unknown>, as: "ui" | "plugin", plugin: str
   ask<Reply>({ op: "exec", cmd, as, plugin }).then(handOver, (e: Error) => ({ ok: false, error: `SketchCraft's engine stopped: ${e.message}` }) as Reply);
 
 /** Run a command on this machine's engine as the person using the app, whatever a room says (what a room itself uses). */
-export const execHere = (cmd: Record<string, unknown>) => (inTauri ? inOrder(() => invoke<Reply>("exec", { cmd })).then((r) => (onMobileApp ? settleSaves(cmd, r) : r)) : inWasm ? wasmExec(cmd, "ui") : http<Reply>("/exec", cmd)).then(noteRev);
+export const execHere = (cmd: Record<string, unknown>) => followCommand(cmd, answerHere(cmd));
+const answerHere = (cmd: Record<string, unknown>) => (inTauri ? inOrder(() => invoke<Reply>("exec", { cmd })).then((r) => (onMobileApp ? settleSaves(cmd, r) : r)) : inWasm ? wasmExec(cmd, "ui") : http<Reply>("/exec", cmd)).then(noteRev);
 /** The same as a plugin would run it: only modeling, through the engine's allowlist and checks (core/src/policy.rs). */
-export const execPluginHere = (cmd: Record<string, unknown>, plugin?: string) =>
+export const execPluginHere = (cmd: Record<string, unknown>, plugin?: string) => followCommand(cmd, answerPlugin(cmd, plugin), plugin ?? "");
+const answerPlugin = (cmd: Record<string, unknown>, plugin?: string) =>
   (inTauri ? inOrder(() => invoke<Reply>("exec", { cmd, source: "plugin", plugin: plugin ?? null })) : inWasm ? wasmExec(cmd, "plugin", plugin?.slice(0, 80) ?? null) : http<Reply>(`/exec?as=plugin${plugin ? `&plugin=${encodeURIComponent(plugin.slice(0, 80))}` : ""}`, cmd)).then(noteRev);
 
 /**
@@ -431,6 +448,18 @@ const noteReplaced = (cmd: Record<string, unknown>, r: Promise<Reply>): Promise<
 
 /** Run an engine command as the person using the app. */
 export const exec = (cmd: Record<string, unknown>): Promise<Reply> => noteReplaced(cmd, roomGate?.(cmd, () => execHere(cmd)) ?? execHere(cmd));
+
+/** Progressive stills can be dropped before dispatch or ignored after Stop.
+ * Keep the room gate outside the desktop queue, just like exec. */
+export function renderPass(cmd: Record<string, unknown> & { cmd: "photoreal" }, signal: AbortSignal): Promise<Reply | undefined> {
+  if (!inTauri) return waitForPass(signal, (start) => start(), () => exec(cmd));
+  const local = async (): Promise<Reply> => {
+    const reply = await waitForPass<Reply>(signal, inOrder, () => invoke<Reply>("exec", { cmd }));
+    if (!reply) return { ok: true, cancelled: true };
+    return noteRev(onMobileApp ? await settleSaves(cmd, reply) : reply);
+  };
+  return roomGate?.(cmd, local) ?? followCommand(cmd, local());
+}
 /**
  * Run an engine command that plugin code asked for (JavaScript or SketchUp
  * Ruby). The engine only lets these model: no files, programs, network or

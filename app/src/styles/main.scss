@@ -28,7 +28,7 @@
 @use "toolbar-overflow";
 @use "readonly";
 @use "group";
-@use "aibox";
+@use "aipanel";
 @use "panel-rows";
 @use "gizmo";
 @use "live";
@@ -54,6 +54,9 @@
 @use "tray";
 @use "channelbox";
 @use "scratchpad";
+@use "scripts";
 @use "arrange";
 @use "animate";
+@use "debug";
 @use "phone";
+@use "phone-ui";

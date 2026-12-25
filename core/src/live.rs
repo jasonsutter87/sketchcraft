@@ -275,8 +275,18 @@ pub fn default_doc() -> PathBuf {
             return doc.clone();
         }
     }
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
+    let home = home_dir(std::env::var_os("HOME"), std::env::var_os("USERPROFILE"), cfg!(windows));
     doc_path(std::env::var_os("SKETCHCRAFT_DOC"), running_as_cargo_test(), home)
+}
+
+/// The person's home folder, from the environment. On Windows `USERPROFILE` is the real home and comes
+/// first: a Unix-style `HOME` is set there by Git for Windows, MSYS and many developer setups, often on
+/// another drive or with forward slashes, and preferring it put the Documents folder somewhere that
+/// doesn't exist, so every autosave failed with "The system cannot find the file specified" (#840).
+/// Everywhere else `HOME` is the home folder and `USERPROFILE` is only a fallback.
+pub fn home_dir(home: Option<std::ffi::OsString>, userprofile: Option<std::ffi::OsString>, windows: bool) -> Option<PathBuf> {
+    let (first, second) = if windows { (userprofile, home) } else { (home, userprofile) };
+    first.or(second).map(PathBuf::from)
 }
 
 impl Live {
@@ -344,7 +354,7 @@ impl Live {
             }
         }
         // a reload keeps the component being edited, if it is still there
-        let ctx = self.engine.ctx;
+        let open_path = self.engine.open_path.clone();
         // and the parts laid out to look at (worked out again from what was read in)
         let laid_out = self.engine.laid_out.clone();
         // and the group being edited (it is this program's own state: the file's one belongs to whoever saved it)
@@ -361,9 +371,8 @@ impl Live {
             return self.load_failed(r, at_start);
         }
         {
-            if let Some(d) = ctx.filter(|d| self.engine.model.definitions.contains_key(d)) {
-                self.engine.ctx = Some(d);
-            }
+            self.engine.open_path = open_path;
+            self.engine.follow_open_path();
             if !at_start {
                 self.engine.laid_out = laid_out;
             }
@@ -811,9 +820,11 @@ impl Live {
         let weigh = (!in_call && !self.engine.in_batch()) || name == "begin_batch";
         let (before, size_before, depth_before) = (self.engine.revision(), if weigh { size(&self.engine) } else { 0 }, self.engine.undo_depth());
         let destructive = DESTRUCTIVE.contains(&name);
+        // a LayOut document opened as the model takes the place of what was open, as `open` does
+        let replaces = matches!(name, "new" | "open") || (name == "import_layout" && cmd["replace"] == true);
         let mut r = self.engine.exec_value_as_from(caller, cmd.clone(), from);
         // the person starting over (or opening something else) after the model file couldn't be read: saving resumes
-        if (self.held || self.blocked) && r["ok"] == true && matches!(caller, Caller::Ui) && matches!(name, "new" | "open") {
+        if (self.held || self.blocked) && r["ok"] == true && matches!(caller, Caller::Ui) && replaces {
             self.held = false;
             self.blocked = false;
         }
@@ -868,14 +879,14 @@ impl Live {
             }
             let force = if let Some(b) = batch {
                 Some(b)
-            } else if matches!(name, "new" | "open") || shrank || destructive {
+            } else if replaces || shrank || destructive {
                 let kind = match name {
                     "new" => "new",
-                    "open" => "open",
+                    "open" | "import_layout" if replaces => "open",
                     "delete" | "purge" | "explode" | "ungroup" | "clear_guides" | "delete_view" | "delete_material" | "purge_materials" => "del",
                     _ => "shr",
                 };
-                Some(Force { origin, kind: if shrank && !destructive { "shr" } else { kind }, big: false })
+                Some(Force { origin, kind: if shrank && !destructive && !replaces { "shr" } else { kind }, big: false })
             } else {
                 None
             };
@@ -896,7 +907,7 @@ impl Live {
                     // what this command did is being thrown away: it is not a step to undo
                     self.engine.drop_steps_after(depth_before);
                     if self.load(false) {
-                        if !had_batch && attempt < 3 && !matches!(name, "undo" | "redo" | "new" | "open") {
+                        if !had_batch && attempt < 3 && !matches!(name, "undo" | "redo") && !replaces {
                             return self.exec_attempt(caller, cmd, from, attempt + 1);
                         }
                         return json!({"ok": false, "error": match kept {
@@ -1050,6 +1061,47 @@ impl Live {
                     c.pending = true;
                 }
             }
+        }
+    }
+
+    /// The model this call's changes are measured from, and whether that is still the one it began with (false: somebody
+    /// else's save came in while it ran, and this is the model as they left it).
+    pub fn call_base(&self) -> Option<(&crate::model::Model, bool)> {
+        let c = self.call.as_ref()?;
+        Some(match &c.base {
+            Some(m) => (m, false),
+            None => (Engine::snapshot_model(&c.snap), true),
+        })
+    }
+
+    /// What this call did before somebody else's save came in (see `call_base`).
+    pub fn call_earlier(&self) -> &[crate::history::Patch] {
+        self.call.as_ref().map_or(&[], |c| &c.segs)
+    }
+
+    /// Nothing of a call reaches the file before the call is over, so one that is taken back was never seen.
+    pub fn hold_calls(&mut self) {
+        self.flush_every = Duration::from_secs(24 * 3600);
+    }
+
+    /// "Undo this" in the AI panel: take one answer's recorded changes back off the model as it is now, as one undoable step
+    /// of the person's. What was changed since stays as it is (`kept` counts it).
+    pub fn undo_answer(&mut self, record: &str) -> Value {
+        self.sync();
+        if let Some(ro) = &self.engine.read_only {
+            return json!({"ok": false, "error": ro.refusal()});
+        }
+        let (model, kept) = match crate::agentscope::undo_recorded(&self.engine.model, record) {
+            Ok(x) => x,
+            Err(e) => return json!({"ok": false, "error": e}),
+        };
+        if let Err(e) = self.engine.replace_model(model) {
+            return json!({"ok": false, "error": e.to_string()});
+        }
+        self.dirty = true;
+        match self.save(false) {
+            Ok(()) => json!({"ok": true, "kept": kept.len()}),
+            Err(e) => json!({"ok": true, "kept": kept.len(), "save_error": e}),
         }
     }
 
@@ -1450,7 +1502,7 @@ impl Live {
             n += 1;
         };
         // whole or not at all: a crash or a full disk must not leave a half file that counts as a slot
-        if write_atomic(&target, &bytes).is_ok() {
+        if crate::safety::write_atomic_own(&target, &bytes).is_ok() {
             // a backup is as private as the model's own side files
             #[cfg(unix)]
             {
@@ -1542,11 +1594,11 @@ impl Live {
             return;
         }
         let p = self.agent_note_path();
-        let old: Value = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+        let old: Value = crate::safety::read_own_small(&p, 64 << 10).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
         let now = epoch(crate::clock::system_now());
         let n = old["saves"].as_u64().unwrap_or(0).saturating_add(1);
         let first = old["first"].as_u64().unwrap_or(now);
-        let _ = crate::safety::write_atomic(&p, json!({"saves": n, "first": first, "last": now}).to_string().as_bytes());
+        let _ = crate::safety::write_atomic_own(&p, json!({"saves": n, "first": first, "last": now}).to_string().as_bytes());
     }
 
     /// This is the person's own window: it tells them about agent changes (once), including ones made while
@@ -1561,7 +1613,7 @@ impl Live {
             return;
         }
         let p = self.agent_note_path();
-        let Some(v) = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else {
+        let Some(v) = crate::safety::read_own_small(&p, 64 << 10).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else {
             return;
         };
         let _ = std::fs::remove_file(&p);
@@ -1659,11 +1711,11 @@ impl Live {
     /// `binary`: the scene the viewport reads as bytes, which may send repeated components as instances (#33); the JSON
     /// scene never does.
     fn scene_parts_of(&self, laid: &Option<crate::parts_layout::LaidOutView>, posed: &Option<crate::model::Model>, binary: bool) -> (Value, crate::scene::Bulk) {
-        let build = if binary { crate::scene::build_parts_binary } else { crate::scene::build_parts };
+        let build = |m: &crate::model::Model, at: crate::editing::Editing| crate::scene::build_parts_with(m, at, binary && crate::scene::instancing_on());
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match laid {
-            Some(v) => build(&v.model, None),
-            None if posed.is_some() => build(posed.as_ref().unwrap(), None),
-            None => build(&self.engine.model, self.engine.ctx),
+            Some(v) => build(&v.model, crate::editing::Editing::Component(None)),
+            None if posed.is_some() => build(posed.as_ref().unwrap(), crate::editing::Editing::Component(None)),
+            None => build(&self.engine.model, crate::editing::Editing::Path(&self.engine.open_path)),
         }));
         let (mut s, bulk) = built.unwrap_or_else(|_| (json!({"faces": [], "edges": [], "error": "SketchCraft couldn't draw this model (it holds something inconsistent). Restore from a backup (File > Restore from backup...) or open another file."}), Default::default()));
         self.decorate(&mut s, laid);
@@ -1871,5 +1923,20 @@ mod tests {
         assert_eq!(doc_path(Some("/x/y.sketchcraft".into()), true, None), PathBuf::from("/x/y.sketchcraft"));
         // and this very process is recognized as a test program
         assert!(running_as_cargo_test());
+    }
+
+    #[test]
+    fn windows_prefers_userprofile_over_a_unix_home() {
+        let home = || Some(std::ffi::OsString::from("/d/3dprinter"));
+        let profile = || Some(std::ffi::OsString::from(r"C:\Users\bern"));
+        // Windows: USERPROFILE is the real home; a stray Unix-style HOME must not win (#840)
+        assert_eq!(home_dir(home(), profile(), true), Some(PathBuf::from(r"C:\Users\bern")));
+        // elsewhere HOME is the home folder
+        assert_eq!(home_dir(home(), profile(), false), Some(PathBuf::from("/d/3dprinter")));
+        // each still falls back to the other when its first choice is missing
+        assert_eq!(home_dir(None, profile(), true), Some(PathBuf::from(r"C:\Users\bern")));
+        assert_eq!(home_dir(home(), None, true), Some(PathBuf::from("/d/3dprinter")));
+        assert_eq!(home_dir(None, profile(), false), Some(PathBuf::from(r"C:\Users\bern")));
+        assert_eq!(home_dir(None, None, true), None);
     }
 }

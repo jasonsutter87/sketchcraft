@@ -31,6 +31,8 @@ function stub(over: Partial<MenuCtx> = {}): { ctx: MenuCtx; calls: string[] } {
     leftTabs: ["outliner", "library", "views"],
     desktop: true,
     blender: true,
+    renderCraft: true,
+    shareModel: true,
     textureCraft: true,
     file: group("file"),
     edit: group("edit"),
@@ -60,6 +62,8 @@ function stub(over: Partial<MenuCtx> = {}): { ctx: MenuCtx; calls: string[] } {
     mesh: rec("mesh"),
     open: group("open"),
     anim: { on: false, available: true, autoKey: false, canPaste: false, key: rec("anim.key"), keyCamera: rec("anim.keyCamera"), toggleAuto: rec("anim.toggleAuto"), deleteKeys: rec("anim.deleteKeys"), copyKeys: rec("anim.copyKeys"), pasteKeys: rec("anim.pasteKeys"), tangent: rec("anim.tangent") },
+    scripts: false,
+    toggleScripts: rec("toggleScripts"),
     scratchpad: false,
     toggleScratchpad: rec("toggleScratchpad"),
     arrange: { locked: false, moved: true, lock: rec("arrange.lock"), reset: rec("arrange.reset") },
@@ -102,8 +106,10 @@ describe("the menus", () => {
     a["view.xray"].run();
     a["view.hidden"].run();
     a["file.export.glb"].run();
+    a["file.export.gltf"].run();
     a["file.export.fbx"].run();
-    expect(calls).toEqual(["file.new()", "tool(room)", "toggleStyle(xray)", "toggleStyle(showHidden)", "file.export(glb)", "file.export(fbx)"]);
+    a["file.export.skp"].run();
+    expect(calls).toEqual(["file.new()", "tool(room)", "toggleStyle(xray)", "toggleStyle(showHidden)", "file.export(glb)", "file.export(gltf)", "file.export(fbx)", "file.export(skp)"]);
   });
 
   it("offer only tools the app has", () => {

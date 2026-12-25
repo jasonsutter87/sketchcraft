@@ -454,8 +454,9 @@ pub(super) fn view(cv: &mut Cv, m: &Model, bm: &Model, v: &ViewportSpec, pens: &
     cv.clipped(v.x * PT, y(v.y + v.h), v.w * PT, v.h * PT, |cv| {
         cv.out.extend(art);
         cv.out.extend(lines);
-        // a section: what the plane cuts through, filled solid over the picture
-        if let Some((origin, look)) = sec {
+        // a section — a building section, or the section cut a scene carries (#811) — gets its sliced faces filled
+        // solid over the picture, with the cut outline on top, so a section scene reads like a section, not a hole
+        if let Some((origin, look)) = sec.or_else(|| clip_of(v)) {
             if let Ok(cut) = pens.section(m, origin, look) {
                 // the cut is drawn in the same frame as the lines
                 let to = |p: DVec3| proj.xy(p);
@@ -500,6 +501,9 @@ pub(super) fn view(cv: &mut Cv, m: &Model, bm: &Model, v: &ViewportSpec, pens: &
 /// Pixels per paper millimetre a page's picture is drawn at, and the most along a side.
 const ART_PX_PER_MM: f64 = 12.0;
 const ART_MAX_PX: f64 = 4000.0;
+/// The most pixels the pictures of one page are held in, read or redrawn. A picture past it is drawn as white paper, and
+/// one that has to be redrawn with little left is drawn coarser.
+const ART_TOTAL_PX: usize = 64_000_000;
 
 /// The fills and pictures of a flat page (`drafting::PAGE_ART`), in the order they were made: a later one covers an
 /// earlier one, as on the page they came from. Flat colour, no light or shadow.
@@ -507,6 +511,7 @@ fn page_art(m: &Model, proj: &Proj, rect: [f64; 4]) -> Vec<Prim> {
     let mut faces = m.world_faces();
     faces.sort_by_key(|f| f.face);
     let mut decoded: std::collections::HashMap<String, Option<std::sync::Arc<image::RgbImage>>> = Default::default();
+    let mut left = ART_TOTAL_PX;
     let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
     let mut out = Vec::new();
     for f in &faces {
@@ -524,11 +529,18 @@ fn page_art(m: &Model, proj: &Proj, rect: [f64; 4]) -> Vec<Prim> {
         }
         let Some(mat) = f.material.as_ref().and_then(|n| m.materials.get(n)) else { continue };
         let picture = crate::texmap::of_face(m, f).and_then(|(name, t)| {
-            decoded.entry(name.to_string()).or_insert_with(|| crate::texmap::decode_capped(&t.data).ok().map(std::sync::Arc::new)).clone()
+            decoded
+                .entry(name.to_string())
+                .or_insert_with(|| {
+                    let img = (left > 0).then(|| crate::texmap::decode_capped(&t.data).ok()).flatten()?;
+                    left = left.saturating_sub(img.width() as usize * img.height() as usize);
+                    Some(std::sync::Arc::new(img))
+                })
+                .clone()
         });
         let corners = f.uv.as_ref().map(|(o, _)| o).filter(|o| o.len() == rings[0].len());
         let prim = match (picture, corners) {
-            (Some(img), Some(uv)) => Prim::Image(ImagePrim { rgb: placed_picture(&img, &rings[0], uv, lo, hi), rect: [lo[0], lo[1], hi[0] - lo[0], hi[1] - lo[1]] }),
+            (Some(img), Some(uv)) => Prim::Image(placed_picture(&img, &rings[0], uv, lo, hi, &mut left)),
             _ => {
                 let mut segs = Vec::new();
                 for r in rings.iter().filter(|r| r.len() >= 3) {
@@ -544,33 +556,41 @@ fn page_art(m: &Model, proj: &Proj, rect: [f64; 4]) -> Vec<Prim> {
 }
 
 /// A picture as it lies on the page, filling the box `lo`..`hi` around `ring`. One that stands straight is used as it
-/// is (made smaller when it has more pixels than the page can show); a turned one is drawn into its box, with white
-/// where the box reaches past it.
-fn placed_picture(img: &std::sync::Arc<image::RgbImage>, ring: &[[f64; 2]], uv: &[[f32; 2]], lo: [f64; 2], hi: [f64; 2]) -> std::sync::Arc<image::RgbImage> {
+/// is (made smaller when it has more pixels than the page can show); a turned one is drawn into its box, see-through
+/// where the box reaches past it. `left` is how many pixels the page may still make.
+fn placed_picture(img: &std::sync::Arc<image::RgbImage>, ring: &[[f64; 2]], uv: &[[f32; 2]], lo: [f64; 2], hi: [f64; 2], left: &mut usize) -> ImagePrim {
     let size = [hi[0] - lo[0], hi[1] - lo[1]];
-    let most = [0, 1].map(|a| (size[a] * ART_PX_PER_MM).ceil().clamp(1.0, ART_MAX_PX) as u32);
+    let rect = [lo[0], lo[1], size[0], size[1]];
+    let full = size.map(|s| (s * ART_PX_PER_MM).ceil().clamp(1.0, ART_MAX_PX));
+    let coarser = (*left as f64 / (full[0] * full[1])).sqrt().min(1.0);
+    let most = full.map(|n| (n * coarser).floor().max(1.0) as u32);
     let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
-    let straight = ring.len() == 4
-        && ring.iter().zip(uv).all(|(p, t)| near((p[0] - lo[0]) / size[0], t[0] as f64) && near((hi[1] - p[1]) / size[1], t[1] as f64));
-    if straight {
-        if img.width() <= most[0] && img.height() <= most[1] {
-            return img.clone();
-        }
-        return std::sync::Arc::new(image::imageops::thumbnail(&**img, img.width().min(most[0]), img.height().min(most[1])));
+    let straight = ring.len() == 4 && ring.iter().zip(uv).all(|(p, t)| near((p[0] - lo[0]) / size[0], t[0] as f64) && near((hi[1] - p[1]) / size[1], t[1] as f64));
+    if straight && img.width() as f64 <= full[0] && img.height() as f64 <= full[1] {
+        return ImagePrim { rgb: img.clone(), rect, jpeg: None, alpha: None };
     }
+    let mut spend = |w: u32, h: u32| *left = left.saturating_sub(w as usize * h as usize);
+    if straight {
+        let (w, h) = (img.width().min(most[0]), img.height().min(most[1]));
+        spend(w, h);
+        return ImagePrim::new(image::imageops::thumbnail(&**img, w, h), rect);
+    }
+    spend(most[0], most[1]);
     // the picture's corners fix a flat map from the page to the picture
     let (a, b, c) = (ring[0], ring[1], ring[2]);
     let (e1, e2) = ([b[0] - a[0], b[1] - a[1]], [c[0] - a[0], c[1] - a[1]]);
     let det = e1[0] * e2[1] - e1[1] * e2[0];
-    std::sync::Arc::new(image::RgbImage::from_fn(most[0], most[1], |x, y| {
+    let turned = image::RgbaImage::from_fn(most[0], most[1], |x, y| {
         let q = [lo[0] + (x as f64 + 0.5) / most[0] as f64 * size[0] - a[0], lo[1] + (y as f64 + 0.5) / most[1] as f64 * size[1] - a[1]];
         let (s, t) = ((q[0] * e2[1] - q[1] * e2[0]) / det, (e1[0] * q[1] - e1[1] * q[0]) / det);
         let at = [0, 1].map(|i| uv[0][i] as f64 + s * (uv[1][i] - uv[0][i]) as f64 + t * (uv[2][i] - uv[0][i]) as f64);
         if !at.iter().all(|v| (0.0..=1.0).contains(v)) {
-            return image::Rgb([255; 3]);
+            return image::Rgba([255, 255, 255, 0]);
         }
-        image::Rgb(crate::texmap::sample(img, at.map(|v| v.min(1.0 - 1e-9))).map(|c| (c * 255.0).round() as u8))
-    }))
+        let [r, g, b] = crate::texmap::sample(img, at.map(|v| v.min(1.0 - 1e-9))).map(|c| (c * 255.0).round() as u8);
+        image::Rgba([r, g, b, 255])
+    });
+    ImagePrim::from_rgba(&turned, rect)
 }
 
 /// Paper millimeters per model meter for a view written on its own: the file is in model millimeters.
@@ -605,9 +625,38 @@ pub(crate) fn flat_view(m: &Model, v: &ViewportSpec, pens: &Pens) -> Result<Page
     let (w, h) = (max[0] - min[0], max[1] - min[1]);
     let proj = Proj::new(DVec3::ZERO, look, FLAT_MM_PER_M, [-min[0], -min[1]]);
     let rect = [-FLAT_MARGIN_MM, -FLAT_MARGIN_MM, w + 2.0 * FLAT_MARGIN_MM, h + 2.0 * FLAT_MARGIN_MM];
-    let hv = View { m, proj, rect, clip: None, beyond: v.beyond, pens, inject_panic: false, cover: true };
+    // export the view cut the way it is cut on screen (#811): the scene's section — set on the spec, or found by the
+    // view's name — or, failing that, the model's active section. The far side of the plane is dropped and the faces
+    // the plane slices are filled with their outline, as on a drawing sheet.
+    let cut = clip_of(v)
+        .or_else(|| section_of(v))
+        .or_else(|| m.views.iter().find(|s| s.name == v.view).and_then(|s| s.section).map(|c| (DVec3::new(c[0], c[1], c[2]), DVec3::new(c[3], c[4], c[5]))))
+        .or_else(|| m.active_sections.iter().find_map(|id| m.sections.iter().find(|s| s.id == *id)).map(|s| (DVec3::from(s.origin), DVec3::from(s.normal))))
+        .map(|(o, n)| (o, n.normalize_or_zero()))
+        .filter(|(_, n)| n.length_squared() > 0.5);
+    let hv = View { m, proj: proj.clone(), rect, clip: cut, beyond: v.beyond, pens, inject_panic: false, cover: true };
     // (the DXF writer joins the pieces of an edge into one line)
-    let items = hv.lines()?;
+    let mut items = hv.lines()?;
+    if let Some((origin, look)) = cut {
+        if let Ok(c) = pens.section(m, origin, look) {
+            let to = |p: DVec3| proj.xy(p);
+            for r in &c.regions {
+                let mut segs = Vec::new();
+                for ring in std::iter::once(&r.outer).chain(r.holes.iter()) {
+                    for (i, p) in ring.iter().enumerate() {
+                        let q = to(*p);
+                        segs.push(if i == 0 { Seg::M(q) } else { Seg::L(q) });
+                    }
+                    segs.push(Seg::Z);
+                }
+                items.push(Prim::Path(PathPrim { segs, pen: Some(pens.for_cut(&m.drafting, r.tag.as_deref())), fill: Some(Fill { rgb: pens.cut_fill, even_odd: true }), prov: None }));
+            }
+            let thin = pens.ink(pens.thin);
+            for (a, b) in &c.segments {
+                items.push(Prim::Path(PathPrim { segs: vec![Seg::M(to(*a)), Seg::L(to(*b))], pen: Some(thin.clone()), fill: None, prov: None }));
+            }
+        }
+    }
     Ok(Page { w, h, bg: None, title: v.view.clone(), items })
 }
 
@@ -645,5 +694,5 @@ fn raster(cv: &mut Cv, m: &Model, v: &ViewportSpec, pens: &Pens, sec: Option<(DV
         }
     }
     let img = render::render(m, &o);
-    cv.push(Prim::Group(Group { clip: Some([v.x, v.y, v.w, v.h]), alt: None, opacity: 1.0, children: std::sync::Arc::new(vec![Prim::Image(ImagePrim { rgb: std::sync::Arc::new(img), rect: [v.x, v.y, v.w, v.h] })]) }));
+    cv.push(Prim::Group(Group { clip: Some([v.x, v.y, v.w, v.h]), alt: None, opacity: 1.0, children: std::sync::Arc::new(vec![Prim::Image(ImagePrim::new(img, [v.x, v.y, v.w, v.h]))]) }));
 }

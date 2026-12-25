@@ -1,6 +1,9 @@
 // The Library panel: assets, the model's components and saved parts, with thumbnails.
 import { cleanLabel } from "./pluginclean";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { replaceItems } from "./componentactions";
+import { ContextMenu } from "./contextmenu";
 import { ask } from "./ask";
 import { ASSETS, exec, type Scene } from "./engine";
 import { FIXTURE_GROUPS, FIXTURES, sizeText } from "./fixtures";
@@ -8,6 +11,8 @@ import { TEXTURING_SET, setSizeText } from "./texturing-set";
 import { BuiltinMaterials } from "./builtinmaterials";
 import { useLocale } from "./locale";
 import { pickOpen } from "./files";
+import { watchLibrary } from "./librarywatch";
+import { matches } from "./textmatch";
 import { Icons } from "./icons";
 import { type Run } from "./panelkit";
 
@@ -50,6 +55,7 @@ interface LibEntry {
   path: string;
   name: string;
   collection: string;
+  modified: number;
 }
 
 export function Library({
@@ -60,6 +66,7 @@ export function Library({
   onToast,
   textures,
   onWarehouse,
+  selected,
 }: {
   scene: Scene;
   place: (k: string | null) => void;
@@ -70,9 +77,11 @@ export function Library({
   textures?: { chosen: string | null; choose: (name: string) => void };
   /** open the Warehouse window (free models to insert) */
   onWarehouse?: () => void;
+  selected: number[];
 }) {
   const { t } = useLocale();
   const [q, setQ] = useState("");
+  const [menu, setMenu] = useState<{ x: number; y: number; tile: string } | null>(null);
   const [lib, setLib] = useState<{ dir: string; entries: LibEntry[] } | null>(null);
   const reload = async () => {
     const r = await exec({ cmd: "library" });
@@ -80,8 +89,9 @@ export function Library({
   };
   useEffect(() => {
     void reload();
+    return watchLibrary(window, document, () => void reload());
   }, []);
-  const match = (name: string) => !q.trim() || name.toLowerCase().includes(q.trim().toLowerCase());
+  const match = (name: string) => matches(name, q);
   // in the model: placed things first; parts of other components only when searching
   const used = scene.components.filter((c) => match(c.name) && (c.placed > 0 || (q.trim() !== "" && (c.inside ?? 0) > 0)));
   const unused = scene.components.filter((c) => c.placed === 0 && (c.inside ?? 0) === 0);
@@ -105,8 +115,21 @@ export function Library({
 
   const texTiles = textures ? scene.materials.filter((m) => m.texture && match(m.name)) : [];
 
+  const openMenu = (e: React.MouseEvent, key: string) => {
+    if (!selected.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({ x: e.clientX, y: e.clientY, tile: key });
+  };
+
   const tile = (key: string, name: string, thumbKey: string, req: Record<string, unknown>, title: string, extra?: React.ReactNode) => (
-    <div key={key} className={`tile comp ${placing === key ? "on" : ""}`} title={title}>
+    <div
+      key={key}
+      className={`tile comp ${placing === key ? "on" : ""}`}
+      title={title}
+      data-tile={key}
+      onContextMenu={(e) => openMenu(e, key)}
+    >
       <button className="tile-hit" onClick={() => place(placing === key ? null : key)}>
         <span className="tile-art thumb-art">
           <Thumb k={thumbKey} req={req} />
@@ -226,7 +249,7 @@ export function Library({
       {[...collections.entries()].map(([col, items]) => (
         <details key={col || "_top"} className="collection" open>
           <summary>{col || t("library.unsorted")}</summary>
-          <div className="tiles">{items.map((e) => tile(`file:${e.path}`, e.name, `f:${e.path}`, { path: e.path }, `${e.name}. ${t("library.placeIt")}`))}</div>
+          <div className="tiles">{items.map((e) => tile(`file:${e.path}`, e.name, `f:${e.path}:${e.modified}`, { path: e.path }, `${e.name}. ${t("library.placeIt")}`))}</div>
         </details>
       ))}
 
@@ -268,6 +291,17 @@ export function Library({
         </details>
       )}
       <p className="hint-text">{t("library.shared")}</p>
+      {menu &&
+        selected.length > 0 &&
+        createPortal(
+          <ContextMenu
+            x={menu.x}
+            y={menu.y}
+            close={() => setMenu(null)}
+            items={replaceItems(menu.tile, selected, run)}
+          />,
+          document.body,
+        )}
     </>
   );
 }

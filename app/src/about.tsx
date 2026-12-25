@@ -5,7 +5,7 @@ import oidnLicense from "./licenses/open-image-denoise.txt?raw";
 import appIcon from "../src-tauri/icons/128x128@2x.png";
 import { openLink, LINKS, type LinkName } from "./links";
 import { useLocale } from "./locale";
-import { Sheet } from "./sheet";
+import { Sheet, SheetFoot } from "./sheet";
 
 const WHERE: [LinkName, string][] = [
   ["website", "about.website"],
@@ -16,7 +16,7 @@ const WHERE: [LinkName, string][] = [
 
 // People who fund SketchCraft's code signing (GitHub Sponsors). Named supporters first, then the ones who chose to stay
 // private (shown as "Private sponsor"). Kept by hand, unlike the code thank-you, which is read from git history.
-const SUPPORTERS = ["Alvaro Celis", "Clark Wray"];
+const SUPPORTERS = ["Alvaro Celis", "Clark Wray", "Endi Rabbit"];
 const PRIVATE_SUPPORTERS = 2;
 
 export function AboutDialog({ onClose }: { onClose: () => void }) {
@@ -77,11 +77,11 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
         <summary>Intel Open Image Denoise · Apache License 2.0</summary>
         <pre tabIndex={0}>{oidnLicense}</pre>
       </details>
-      <div className="about-foot">
-        <button className="btn small primary" onClick={onClose}>
-          {t("about.close")}
+      <SheetFoot>
+        <button className="btn primary" onClick={onClose}>
+          {t("pos.done")}
         </button>
-      </div>
+      </SheetFoot>
     </Sheet>
   );
 }

@@ -123,6 +123,7 @@ impl Command {
                 | Command::Volume { .. }
                 | Command::CheckSolid { .. }
                 | Command::PrintCheck { .. }
+                | Command::LintClearance { .. }
                 | Command::Photoreal { .. }
                 | Command::BlenderInfo { .. }
                 | Command::RenderBlender { .. }
@@ -168,6 +169,10 @@ impl Command {
                 | Command::PluginFetch { .. }
                 | Command::MapTile { .. }
                 | Command::InstallPlugin { .. }
+                | Command::PackPlugin { .. }
+                | Command::CommunityPreview { .. }
+                | Command::CommunityPack { .. }
+                | Command::CurvePoints { .. }
                 | Command::PluginSample { .. }
                 | Command::RemovePlugin { .. }
                 | Command::PluginLibrary
@@ -185,14 +190,15 @@ impl Command {
                 | Command::Redo
                 | Command::Render { .. }
                 | Command::Save { .. }
+                | Command::FileStatus { .. }
                 | Command::ModelText
                 | Command::ExportObj { .. }
-                | Command::ExportGlb { .. }
+                | Command::ExportGlb { .. } | Command::ExportGltf { .. }
                 | Command::ExportWeb { .. }
                 | Command::ExportFbx { .. }
                 | Command::ExportStl { .. }
                 | Command::Export3mf { .. }
-                | Command::ExportDae { .. }
+                | Command::ExportDae { .. } | Command::ExportKmz { .. } | Command::Export3ds { .. } | Command::ExportUsdz { .. } | Command::SkpExportReport | Command::ExportSkp { .. }
                 | Command::ExportIfc { .. }
                 | Command::ExportSheets { .. }
                 | Command::SheetsInfo { .. }
@@ -262,8 +268,9 @@ pub struct Engine {
     /// Script names: `"as":"front"` on a command stores its result id,
     /// and any later `"@front"` value is replaced by it.
     pub names: HashMap<String, Id>,
-    /// Component definition being edited (`edit`), if any.
+    /// Component definition being edited (`edit`), if any: the one `open_path` leads to.
     pub ctx: Option<Id>,
+    pub open_path: Vec<Id>,
     /// The parts are laid out flat to look at (`lay_out_parts`): which parts and what gap. Only the request is kept;
     /// the view is worked out from the model each time it is drawn, so it is never out of date. Never saved.
     pub laid_out: Option<LayOutRequest>,
@@ -301,7 +308,7 @@ pub struct Engine {
     /// the open plugin batch used up its limits and was taken back: every command until it ends is refused
     batch_dead: bool,
     /// the component being edited when the open batch began (put back when a plugin's run ends)
-    batch_ctx: Option<Id>,
+    batch_path: Vec<Id>,
     /// the seconds the command now running is allowed when an agent or a plugin runs it (for the message when it is cut off)
     limit_secs: u64,
     /// another client (the app, a plugin's run) was told to wait for an agent's batch and hasn't had its turn yet
@@ -344,7 +351,7 @@ pub const MAX_PLUGIN_COMMANDS: usize = 10_000;
 /// What `Engine::call_snapshot` keeps.
 pub struct CallSnapshot {
     model: Model,
-    ctx: Option<Id>,
+    open_path: Vec<Id>,
     names: HashMap<String, Id>,
     undo_len: usize,
     batch_open: bool,
@@ -394,6 +401,8 @@ pub const MAX_OPEN_BYTES_UNTRUSTED: u64 = 256 << 20;
 pub const MAX_OBJ_BYTES: u64 = 256 << 20;
 
 /// How long copying (copy, duplicate, array) for an agent or a plugin may take before it is stopped and put back.
+/// The longest the person's own replace may take before it is put back: thousands of doors in one wall would hold the app for minutes.
+pub(crate) const REPLACE_SECONDS: std::time::Duration = std::time::Duration::from_secs(30);
 pub(crate) const UNTRUSTED_COPY_SECONDS: std::time::Duration = std::time::Duration::from_secs(8);
 const UNDO_LIMIT: usize = 200;
 /// Undo history never holds more than about this much (per-step sizes are estimates; measured with 11 MB picture
@@ -401,6 +410,34 @@ const UNDO_LIMIT: usize = 200;
 /// memory freed as old steps are dropped isn't all handed back at once: about 1.5 times the budget in all on macOS, so
 /// the budget is set to keep that under about 800 MB.
 pub const UNDO_BYTES: usize = 512 << 20;
+
+fn uses_lent_definitions(cmd: &Command) -> bool {
+    !matches!(
+        cmd,
+        Command::Edit { .. }
+            | Command::Close { .. }
+            | Command::Undo
+            | Command::Redo
+            | Command::BeginBatch
+            | Command::EndBatch { .. }
+            | Command::New { .. }
+            | Command::Open { .. }
+            | Command::ImportLayout { .. }
+            | Command::Save { .. }
+            | Command::ModelText
+            | Command::Components
+            | Command::SaveToLibrary { .. }
+            | Command::Thumbnail { .. }
+            | Command::Purge
+            | Command::DeleteMaterial { .. }
+            | Command::PurgeMaterials
+            | Command::Resize { .. }
+            | Command::MakeComponent { .. }
+            | Command::MakeUnique { .. }
+            | Command::ReplaceComponent { .. }
+            | Command::ReplaceComponentFile { .. }
+    )
+}
 
 fn v3(a: [f64; 3]) -> DVec3 {
     DVec3::from(a)
@@ -655,6 +692,7 @@ impl Engine {
             self.geo_revision += 1;
             b.1 = self.revision;
         }
+        self.follow_open_path();
         self.redo.clear();
         self.redo_origins.clear();
         self.drawings.clear();
@@ -795,9 +833,10 @@ impl Engine {
                     self.revision += 1;
                     self.geo_revision += 1;
                 }
-                let ctx = self.batch_ctx.filter(|d| self.model.definitions.contains_key(d));
-                if self.ctx != ctx {
-                    self.ctx = ctx;
+                let path = self.batch_path[..crate::editing::walk(&self.model, &self.batch_path).components.len()].to_vec();
+                if self.open_path != path {
+                    self.open_path = path;
+                    self.follow_open_path();
                     self.revision += 1;
                     self.geo_revision += 1;
                 }
@@ -818,14 +857,15 @@ impl Engine {
 
     /// Everything needed to undo a whole call of an agent's commands (see `rollback_call`).
     pub fn call_snapshot(&self) -> CallSnapshot {
-        CallSnapshot { model: self.model.clone(), ctx: self.ctx, names: self.names.clone(), undo_len: self.undo.len(), batch_open: self.batch.is_some() }
+        CallSnapshot { model: self.model.clone(), open_path: self.open_path.clone(), names: self.names.clone(), undo_len: self.undo.len(), batch_open: self.batch.is_some() }
     }
 
     /// Put the model back as it was when `call_snapshot` was taken: what the commands of one call did is thrown
     /// away (it is not a step to undo). A batch the call opened is dropped with it.
     pub fn rollback_call(&mut self, s: CallSnapshot) {
         self.model = s.model;
-        self.ctx = s.ctx;
+        self.open_path = s.open_path;
+        self.follow_open_path();
         self.names = s.names;
         self.undo.truncate(s.undo_len);
         self.step_origins.truncate(s.undo_len);
@@ -855,6 +895,7 @@ impl Engine {
     /// call added to the history go with it, and nothing is left to Redo. A batch the call opened is dropped.
     pub fn replace_after_call(&mut self, model: Model, undo_len: usize, batch_was_open: bool) {
         self.model = model;
+        self.follow_open_path();
         self.undo.truncate(undo_len);
         self.step_origins.truncate(undo_len);
         if !batch_was_open && self.batch.is_some() {
@@ -957,6 +998,7 @@ impl Engine {
         let repair = model.repair_group_nesting();
         model.vet_pictures();
         model.vet_face_data();
+        model.vet_scene_state();
         model.vet_sheets();
         // a model over the size limits is restored for viewing and cutting down, like Open: the limits never block getting work back
         model.check_sane_with(false)?;
@@ -966,7 +1008,7 @@ impl Engine {
         let before = std::mem::replace(&mut self.model, model);
         self.undo.push(Step::Snap(Box::new(before)));
         self.redo.clear();
-        self.ctx = None;
+        self.close_all();
         self.names.clear();
         self.read_only = None;
         self.oversize = over;
@@ -1020,7 +1062,9 @@ impl Engine {
             bail!(msg)
         };
         // the old one goes
-        let old: Vec<Id> = self.model.groups.iter().filter(|(_, g)| g.name.starts_with("Environment") && g.parent.is_none()).map(|(&k, _)| k).collect();
+        // Identify the generated environment by its "Environment" tag (set below), not by a name prefix,
+        // so a user's own top-level group merely named e.g. "Environment notes" is never unlocked and deleted (#846/#13).
+        let old: Vec<Id> = self.model.groups.iter().filter(|(_, g)| g.parent.is_none() && g.tag.as_deref() == Some("Environment")).map(|(&k, _)| k).collect();
         for g in &old {
             self.model.groups.get_mut(g).unwrap().locked = false;
         }
@@ -1079,9 +1123,34 @@ impl Engine {
         Ok(())
     }
 
+    pub(crate) fn close_all(&mut self) {
+        self.open_path.clear();
+        self.ctx = None;
+    }
+
+    pub(crate) fn follow_open_path(&mut self) {
+        let opened = crate::editing::walk(&self.model, &self.open_path);
+        self.open_path.truncate(opened.components.len());
+        self.ctx = opened.component;
+    }
+
     /// Run a command. A command that fails, panics, or leaves a non-finite
-    /// or absurd number in the model changes nothing (and costs no undo step).
+    /// or absurd number in the model changes nothing (and costs no undo step),
+    /// so it doesn't move the revision either.
     pub fn exec(&mut self, cmd: Command) -> Value {
+        // Edit, Close, Undo and Redo aren't put back from a copy when they fail: they keep counting as they did
+        let put_back = (cmd.mutates() || matches!(cmd, Command::Environment { .. })) && !matches!(cmd, Command::Edit { .. } | Command::Close { .. });
+        let (revision, posed, laid_out) = (self.revision, self.anim_at.is_some(), self.laid_out.is_some());
+        let r = self.exec_counted(cmd);
+        self.follow_open_path();
+        // (a failed command can still have ended the posed or the laid-out view, which does change what is drawn)
+        if put_back && r["ok"] == false && posed == self.anim_at.is_some() && laid_out == self.laid_out.is_some() {
+            self.revision = revision;
+        }
+        r
+    }
+
+    fn exec_counted(&mut self, cmd: Command) -> Value {
         let is_env = matches!(cmd, Command::Environment { .. });
         // a model from a newer SketchCraft is only looked at: whatever would change it, or write it out as a model file, is refused
         if let Some(ro) = &self.read_only {
@@ -1118,18 +1187,18 @@ impl Engine {
         let mutates = cmd.mutates() || is_env;
         // Edit and Close only move where the person works: no copy of the model for Undo, no checks of the model, no step (#559: on a
         // big model the copy alone took a good part of a second)
-        let moves_work_only = matches!(cmd, Command::Edit { .. } | Command::Close);
+        let moves_work_only = matches!(cmd, Command::Edit { .. } | Command::Close { .. });
         if mutates {
             self.refused = None;
         }
         if mutates || matches!(cmd, Command::Undo | Command::Redo) {
             self.revision += 1;
-            if !matches!(cmd, Command::Edit { .. } | Command::Close) {
+            if !matches!(cmd, Command::Edit { .. } | Command::Close { .. }) {
                 self.geo_revision += 1;
             }
         }
         // everything needed to put things back as they were
-        let saved = (mutates && !moves_work_only).then(|| (self.model.clone(), self.ctx, self.names.clone(), self.undo.len()));
+        let saved = (mutates && !moves_work_only).then(|| (self.model.clone(), self.open_path.clone(), self.names.clone(), self.undo.len()));
         // Undo and Redo replace the model too: what kept drawings it reaches is worked out from the model before
         let pre_step = (matches!(cmd, Command::Undo | Command::Redo) && !self.drawings.is_empty()).then(|| self.model.clone());
         let count_before = self.model.entity_count();
@@ -1140,7 +1209,7 @@ impl Engine {
         // else (repeat commands such as `array`, and anything an agent or a plugin runs) is held to MAX_GROWTH
         let grow_cap = if self.untrusted {
             crate::model::MAX_GROWTH
-        } else if matches!(cmd, Command::ImportObj { .. } | Command::ImportSkp { .. } | Command::ImportLayout { .. } | Command::ImportSketchcraft { .. } | Command::ImportDxf { .. } | Command::ImportDwg { .. } | Command::ImportFbx { .. } | Command::ImportIfc { .. } | Command::ImportCloud { .. } | Command::ImportScan { .. } | Command::TerrainGrid { .. } | Command::TerrainFromContours { .. } | Command::Open { .. }) {
+        } else if matches!(cmd, Command::ImportObj { .. } | Command::ImportStl { .. } | Command::Import3mf { .. } | Command::ImportSkp { .. } | Command::ImportLayout { .. } | Command::ImportSketchcraft { .. } | Command::ImportDxf { .. } | Command::ImportDwg { .. } | Command::ImportFbx { .. } | Command::ImportGltf { .. } | Command::ImportIfc { .. } | Command::ImportCloud { .. } | Command::ImportScan { .. } | Command::TerrainGrid { .. } | Command::TerrainFromContours { .. } | Command::Open { .. }) {
             crate::model::MAX_ENTITIES
         } else {
             crate::model::MAX_GROWTH
@@ -1184,11 +1253,11 @@ impl Engine {
                 (v, mutates)
             })
         }));
-        let restore = |e: &mut Engine, saved: Option<(Model, Option<Id>, HashMap<String, Id>, usize)>| {
-            if let Some((model, ctx, names, depth)) = saved {
+        let restore = |e: &mut Engine, saved: Option<(Model, Vec<Id>, HashMap<String, Id>, usize)>| {
+            if let Some((model, open_path, names, depth)) = saved {
                 e.read_only = was_read_only.clone();
                 e.model = model;
-                e.ctx = ctx;
+                e.open_path = open_path;
                 e.names = names;
                 e.undo.truncate(depth);
             }
@@ -1243,7 +1312,9 @@ impl Engine {
                             self.undo.push(Step::Snap(Box::new(before)));
                         }
                     }
-                    self.redo.clear();
+                    if v.get("unchanged") != Some(&json!(true)) {
+                        self.redo.clear();
+                    }
                     self.trim_undo();
                 }
                 if let Some(before) = &pre_step {
@@ -1253,7 +1324,13 @@ impl Engine {
             }
             Ok(Err(e)) => {
                 restore(self, saved);
-                json!({"ok": false, "error": e.to_string()})
+                let mut v = json!({"ok": false, "error": e.to_string()});
+                // a save refused because the file changed on disk: the app asks the person what to do (see `Save`)
+                if let Some(c) = e.downcast_ref::<files::FileConflict>() {
+                    v["conflict"] = json!(c.kind());
+                    v["found"] = json!(c.found.map(|s| s.to_token()));
+                }
+                v
             }
             Err(panic) if crate::deadline::is_exceeded(&*panic) => {
                 restore(self, saved);
@@ -1275,12 +1352,6 @@ impl Engine {
 
     /// Why the model as it now stands has components that can't be allowed (see `nesting`), if it does.
     fn nesting_error(&self, is_open: bool, before: Option<&Model>) -> Option<anyhow::Error> {
-        if let Some(d) = self.ctx.and_then(|d| self.model.definitions.get(&d)) {
-            let had = before.and_then(|b| b.definitions.get(&self.ctx?)).is_some_and(|d| !d.model.definitions.is_empty());
-            if !d.model.definitions.is_empty() && !had {
-                return Some(anyhow::anyhow!("components can't be made, imported or opened while one is being edited (their ids would collide with the model's own): close the component first. Nothing was changed."));
-            }
-        }
         if self.model.definitions.is_empty() && self.model.instances.is_empty() {
             return None;
         }
@@ -1407,16 +1478,22 @@ impl Engine {
 
     fn run(&mut self, cmd: Command) -> Result<Value> {
         // inside `edit`, geometry commands work on the component's definition
-        if let Some(d) = self.ctx {
-            if !self.model.definitions.contains_key(&d) {
-                self.ctx = None;
-            }
-        }
-        // each area's arms live in commands/<area>.rs
+        self.follow_open_path();
+
+        let lent = self.ctx.filter(|_| uses_lent_definitions(&cmd)).and_then(|d| crate::editing::lend(&mut self.model, d));
+        let Some(lent) = lent else { return self.dispatch(cmd) };
+
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.dispatch(cmd)));
+        crate::editing::give_back(&mut self.model, lent);
+        outcome.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    }
+
+    /// Each area's arms live in commands/<area>.rs.
+    fn dispatch(&mut self, cmd: Command) -> Result<Value> {
         match cmd {
             c @ (
                 Command::New { .. } | Command::Rect { .. } | Command::Polygon { .. } | Command::Polygons { .. } | Command::Line { .. } |
-                Command::Circle { .. } | Command::Torus { .. } | Command::Arc { .. } | Command::Spline { .. } | Command::Bezier { .. } | Command::MakeFaces { .. } | Command::Flatten { .. } | Command::Offset { .. } | Command::FollowMe { .. } | Command::Loft(_) |
+                Command::Circle { .. } | Command::Torus { .. } | Command::Arc { .. } | Command::Spline { .. } | Command::Bezier { .. } | Command::CurvePoints { .. } | Command::CurveEdit { .. } | Command::MakeFaces { .. } | Command::Flatten { .. } | Command::Offset { .. } | Command::FollowMe { .. } | Command::Loft(_) | Command::Scad { .. } |
                 Command::Pushpull { .. } | Command::Move { .. } | Command::Rotate { .. } | Command::Scale { .. } |
                 Command::Duplicate { .. } | Command::Array { .. } | Command::Delete { .. } | Command::Reverse { .. }
             ) => self.run_draw(c),
@@ -1426,7 +1503,7 @@ impl Engine {
                 Command::Text3d { .. } | Command::Subd { .. } | Command::CageEdit { .. } |
                 Command::Subdivide { .. } | Command::FlipEdge { .. } | Command::Bevel { .. } | Command::RoundCorner { .. } |
                 Command::Deform(..) | Command::Divide { .. } | Command::Slice { .. } | Command::Intersect { .. } | Command::Flip { .. } |
-                Command::Solid { .. } | Command::Volume { .. } | Command::FixModel { .. } | Command::Decimate { .. } | Command::CheckSolid { .. } | Command::PrintCheck { .. }
+                Command::Solid { .. } | Command::Volume { .. } | Command::FixModel { .. } | Command::Decimate { .. } | Command::CheckSolid { .. } | Command::PrintCheck { .. } | Command::MakeGear { .. } | Command::LintClearance { .. }
             ) => self.run_shape(c),
             c @ (
                 Command::RaiseWalls { .. } | Command::DoorSwing { .. } | Command::TerrainFromContours { .. } |
@@ -1442,7 +1519,7 @@ impl Engine {
                 Command::Faces { .. } | Command::Triangles { .. } | Command::Pick { .. } | Command::Copy { .. } | Command::MakeComponent { .. } |
                 Command::Place { .. } | Command::PlaceMany { .. } | Command::ComponentFaceMe { .. } | Command::ComponentCuts { .. } |
                 Command::Edit { .. } | Command::Close { .. } | Command::Explode { .. } | Command::Components { .. } |
-                Command::Ungroup { .. } | Command::MakeUnique { .. } | Command::Connected { .. } |
+                Command::Ungroup { .. } | Command::MakeUnique { .. } | Command::ReplaceComponent { .. } | Command::ReplaceComponentFile { .. } | Command::Connected { .. } |
                 Command::SelectLoop { .. } | Command::SelectRing { .. } | Command::SelectGrow { .. } |
                 Command::SameAs { .. } | Command::Entities { .. } | Command::Resize { .. } | Command::SetAxes { .. } | Command::AlignAxes { .. }
             ) => self.run_groups(c),
@@ -1465,7 +1542,7 @@ impl Engine {
             c @ (
                 Command::Photoreal { .. } | Command::Render { .. } | Command::Environment { .. } |
                 Command::BlenderInfo { .. } | Command::RenderBlender { .. } | Command::BlenderStatus { .. } | Command::BlenderStop |
-                Command::Sun { .. } | Command::AddLocation { .. } | Command::MapTile { .. } | Command::Thumbnail { .. } |
+                Command::Sun { .. } | Command::AddLocation { .. } | Command::SetLocation { .. } | Command::MapTile { .. } | Command::Thumbnail { .. } |
                 Command::SaveImage { .. } | Command::AnimRender { .. } | Command::AnimRenderStatus { .. } | Command::AnimRenderStop | Command::AnimRenderFrames { .. }
             ) => self.run_rendering(c),
             c @ (Command::ImportScan { .. } | Command::PhotoScanInfo { .. } | Command::PhotoScan { .. } | Command::PhotoScanStatus | Command::PhotoScanStop) => self.run_scanning(c),
@@ -1476,22 +1553,22 @@ impl Engine {
             c @ (Command::CutStock { .. } | Command::CutPlan { .. } | Command::ExportCutDiagrams { .. } | Command::ExportCutLabels { .. } | Command::ExportCutList { .. } | Command::CutPart { .. } | Command::ExportCnc { .. } | Command::Dado { .. } | Command::Rabbet { .. } | Command::Tenon { .. }) => self.run_woodworker(c),
             c @ (
                 Command::Guide { .. } | Command::Dimension { .. } | Command::DimensionEdit { .. } | Command::Text { .. } | Command::Units { .. } |
-                Command::ClearGuides { .. } | Command::ShowView { .. } | Command::SaveView { .. } |
+                Command::ClearGuides { .. } | Command::ShowView { .. } | Command::SaveView { .. } | Command::SceneState { .. } | Command::ShadowFlags { .. } |
                 Command::MatchPhoto { .. } | Command::DeleteView { .. } | Command::Parts { .. } | Command::Quantities { .. } | Command::PluginData { .. } | Command::PartsLayout { .. } | Command::LayOutParts { .. } |
                 Command::Info { .. } | Command::ProjectPhoto { .. } | Command::PhotoSolve { .. } |
                 Command::Finish { .. } | Command::Options { .. } | Command::Report { .. }
             ) => self.run_annotate(c),
             c @ (
-                Command::Save { .. } | Command::ModelText | Command::Open { .. } | Command::ExportGlb { .. } | Command::ExportWeb { .. } | Command::ExportFbx { .. } | Command::ExportStl { .. } | Command::Export3mf { .. } |
+                Command::Save { .. } | Command::FileStatus { .. } | Command::ModelText | Command::Open { .. } | Command::ExportGlb { .. } | Command::ExportGltf { .. } | Command::ExportWeb { .. } | Command::ExportFbx { .. } | Command::ExportStl { .. } | Command::Export3mf { .. } |
                 Command::ImportDxf { .. } | Command::ImportDwg { .. } | Command::ExportDwg { .. } |
-                Command::ExportIfc { .. } | Command::ExportDae { .. } | Command::ExportDxf { .. } | Command::ExportViewDxf { .. } |
-                Command::ExportPdf { .. } | Command::ImportObj { .. } | Command::ImportSkp { .. } | Command::ImportLayout { .. } | Command::ImportSketchcraft { .. } |
+                Command::ExportIfc { .. } | Command::ExportDae { .. } | Command::ExportKmz { .. } | Command::Export3ds { .. } | Command::ExportUsdz { .. } | Command::SkpExportReport | Command::ExportSkp { .. } | Command::ExportDxf { .. } | Command::ExportViewDxf { .. } |
+                Command::ExportPdf { .. } | Command::ImportObj { .. } | Command::ImportStl { .. } | Command::Import3mf { .. } | Command::ImportSkp { .. } | Command::ImportLayout { .. } | Command::ImportSketchcraft { .. } |
                 Command::ImportCloud { .. } | Command::CloudData { .. } | Command::Cloud { .. } |
-                Command::ImportIfc { .. } | Command::ImportFbx { .. } | Command::ExportObj { .. }
+                Command::ImportIfc { .. } | Command::ImportFbx { .. } | Command::ImportGltf { .. } | Command::ExportObj { .. }
             ) => self.run_files(c),
             c @ (
                 Command::Plugins { .. } | Command::PluginEnable { .. } | Command::PluginNetwork { .. } | Command::PluginFetch { .. } | Command::InstallPlugin { .. } |
-                Command::PluginSample { .. } | Command::RemovePlugin { .. } | Command::PluginLibrary | Command::PluginLibraryInstall { .. } |
+                Command::CommunityPreview { .. } | Command::CommunityPack { .. } | Command::PackPlugin { .. } | Command::PluginSample { .. } | Command::RemovePlugin { .. } | Command::PluginLibrary | Command::PluginLibraryInstall { .. } |
                 Command::PluginLibraryPicture { .. } | Command::Warehouse | Command::WarehouseGet { .. } | Command::WarehousePicture { .. } | Command::SaveText { .. } | Command::Library { .. } |
                 Command::InsertFile { .. } | Command::SaveToLibrary { .. } | Command::LibraryAdd { .. }
             ) => self.run_library(c),
@@ -1575,10 +1652,16 @@ pub struct KnownLength {
 
 #[derive(serde::Serialize)]
 struct SunAt {
+    /// the true compass bearing of the sun (degrees clockwise from north), for showing the direction
     azimuth: f64,
+    /// where the sun sits in the model: the compass azimuth turned by the location's true north, so +Y need
+    /// not point north. This is what positions the sun in the scene and in a render.
+    scene_azimuth: f64,
     altitude: f64,
     lat: f64,
     lon: f64,
+    /// degrees clockwise from +Y to true north (0 when no location is set)
+    north: f64,
     /// false: no location set, so a default (40 N, 98 W) was used
     located: bool,
     utc_offset: f64,
@@ -1587,7 +1670,7 @@ struct SunAt {
 /// The real sun for the model's location at a local date ("2026-06-21") and time ("15:30").
 fn sun_at(model: &Model, date: Option<&str>, time: Option<&str>, utc_offset: Option<f64>) -> Result<SunAt> {
     let located = model.location.is_some();
-    let (lat, lon) = model.location.as_ref().map(|l| (l.lat, l.lon)).unwrap_or((40.0, -98.0));
+    let (lat, lon, north) = model.location.as_ref().map(|l| (l.lat, l.lon, l.north)).unwrap_or((40.0, -98.0, 0.0));
     let parts: Vec<&str> = date.unwrap_or("2026-06-21").split('-').collect();
     let num = |i: usize| parts.get(i).and_then(|s| s.trim().parse::<i64>().ok());
     let (Some(y), Some(mo), Some(da)) = (num(0), num(1), num(2)) else { bail!("date is year-month-day, like 2026-06-21") };
@@ -1599,13 +1682,45 @@ fn sun_at(model: &Model, date: Option<&str>, time: Option<&str>, utc_offset: Opt
     let m = hm.get(1).and_then(|s| s.trim().parse::<f64>().ok()).unwrap_or(0.0);
     let utc_offset = utc_offset.unwrap_or((lon / 15.0).round());
     let (azimuth, altitude) = crate::pt::solar_position(lat, lon, y as i32, mo as u32, da as u32, h + m / 60.0, utc_offset);
-    Ok(SunAt { azimuth, altitude, lat, lon, located, utc_offset })
+    // the sun's place in the model turns with true north, so +Y need not point north
+    let scene_azimuth = crate::geo::norm_north(azimuth + north);
+    Ok(SunAt { azimuth, scene_azimuth, altitude, lat, lon, north, located, utc_offset })
 }
 
-/// The sun for a sun-study frame: [azimuth, altitude] from the model's location.
+/// A scene's or the model's shadow date and time must be ones `sun` can read.
+pub(crate) fn check_sun_when(w: &crate::model::SunWhen) -> Result<()> {
+    // the reader stops at the first parts it needs, so anything after them would otherwise ride along unchecked
+    if w.date.len() > 32 || w.time.len() > 16 {
+        bail!("date is year-month-day, like 2026-06-21, and time is hours:minutes, like 15:30");
+    }
+    sun_at(&Model::default(), Some(&w.date), Some(&w.time), None).map(|_| ())
+}
+
+/// The sun for a sun-study frame: [azimuth, altitude] in model space (turned by true north) from the model's location.
 fn timeline_sun(model: &Model, date: &str, time: &str) -> Result<[f64; 2]> {
     let s = sun_at(model, Some(date), Some(time), None)?;
-    Ok([s.azimuth, s.altitude])
+    Ok([s.scene_azimuth, s.altitude])
+}
+
+#[cfg(test)]
+mod sun_tests {
+    use super::*;
+
+    #[test]
+    fn true_north_turns_the_scene_sun_but_not_the_compass_bearing() {
+        let mut m = Model::default();
+        crate::geo::set_location(&mut m, 37.8199, -122.4783, 0.0).unwrap(); // San Francisco, +Y north
+        let base = sun_at(&m, Some("2026-06-21"), Some("15:00"), Some(-7.0)).unwrap();
+        assert_eq!(base.scene_azimuth, base.azimuth, "no north turn: sun sits at its compass bearing");
+
+        // turn true north 90° clockwise of +Y: the sun's compass bearing is unchanged, but it sits 90° further
+        // around in the model
+        crate::geo::set_location(&mut m, 37.8199, -122.4783, 90.0).unwrap();
+        let turned = sun_at(&m, Some("2026-06-21"), Some("15:00"), Some(-7.0)).unwrap();
+        assert!((turned.azimuth - base.azimuth).abs() < 1e-9, "the real compass direction doesn't change");
+        assert!((turned.scene_azimuth - crate::geo::norm_north(base.azimuth + 90.0)).abs() < 1e-9);
+        assert_eq!(turned.north, 90.0);
+    }
 }
 
 /// Where a video's frames wait to be encoded (a session name is letters and digits only).

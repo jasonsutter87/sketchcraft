@@ -194,7 +194,9 @@ impl Model {
             }
             // nesting depth decides outline (even) or hole (odd)
             let flat: Vec<Vec<DVec2>> = loops.iter().map(|l| l.iter().map(|p| DVec2::new(p.dot(u), p.dot(v))).collect()).collect();
-            let inside = |i: usize, j: usize| geom::inside(flat[i][0], &flat[j]) || geom::inside((flat[i][0] + flat[i][1]) / 2.0, &flat[j]);
+            // (a loop is only inside a bigger one: a beam with one corner in a post it crosses is no hole in the post, #942)
+            let size: Vec<f64> = loops.iter().map(|l| geom::area(l)).collect();
+            let inside = |i: usize, j: usize| size[i] < size[j] && (geom::inside(flat[i][0], &flat[j]) || geom::inside((flat[i][0] + flat[i][1]) / 2.0, &flat[j]));
             let depth: Vec<usize> = (0..loops.len()).map(|i| (0..loops.len()).filter(|&j| j != i && inside(i, j)).count()).collect();
             let mut outs: Vec<(usize, Vec<DVec3>, Vec<Vec<DVec3>>)> = Vec::new();
             for i in (0..loops.len()).filter(|i| depth[*i] % 2 == 0) {
@@ -260,6 +262,17 @@ fn resolve_priorities(
     let mut tags: Vec<Option<String>> = regions.iter().map(|r| r.tag.clone()).chain(seg_tags.iter().map(|t| t.as_deref().map(str::to_string))).collect();
     tags.sort_by_key(rank);
     tags.dedup();
+    // regions that cross each other very often (two combs at right angles, from a file or a plugin) make the boolean and
+    // then the fill's triangles take minutes, which nothing can interrupt: those are drawn unresolved, as below
+    let rings: Vec<LineString<f64>> = regions.iter().flat_map(|r| std::iter::once(&r.outer).chain(&r.holes)).map(|r| ring2(r)).collect();
+    if crate::model::crosses_too_often(&rings, crate::model::MAX_CROSSINGS, &mut |_| {
+        crate::deadline::poll();
+        Ok(())
+    })
+    .unwrap_or(true)
+    {
+        return fallback;
+    }
     let work = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut claimed = MultiPolygon::<f64>::new(vec![]);
         let mut out: Vec<Region> = Vec::new();
@@ -269,6 +282,7 @@ fn resolve_priorities(
             let mut group = MultiPolygon::<f64>::new(vec![]);
             for r in &mine {
                 let poly = MultiPolygon::new(vec![Polygon::new(ring2(&r.outer), r.holes.iter().map(|h| ring2(h)).collect())]);
+                crate::deadline::poll();
                 group = if group.0.is_empty() { poly } else { group.union(&poly) };
             }
             let visible = if claimed.0.is_empty() { group.clone() } else { group.difference(&claimed) };
@@ -324,7 +338,8 @@ fn resolve_priorities(
                     .iter()
                     .map(|(a, b)| LineString::from(vec![Coord { x: a.dot(u), y: a.dot(v) }, Coord { x: b.dot(u), y: b.dot(v) }]))
                     .collect();
-                let kept = claimed.clip(&MultiLineString::new(lines), true);
+                crate::deadline::poll();
+            let kept = claimed.clip(&MultiLineString::new(lines), true);
                 for l in kept.0 {
                     for pair in l.0.windows(2) {
                         let (a, b) = (to3(&pair[0]), to3(&pair[1]));
@@ -338,8 +353,13 @@ fn resolve_priorities(
         }
         (out, segs_out)
     }));
-    // a boolean that cannot cope with some degenerate loop must not lose the drawing: the unresolved regions stand
-    work.unwrap_or(fallback)
+    // a boolean that cannot cope with some degenerate loop must not lose the drawing: the unresolved regions stand (but a
+    // command's time running out still stops the command)
+    match work {
+        Ok(done) => done,
+        Err(p) if crate::deadline::is_exceeded(&*p) => std::panic::resume_unwind(p),
+        Err(_) => fallback,
+    }
 }
 
 impl Cut {

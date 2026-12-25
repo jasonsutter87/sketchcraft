@@ -1,16 +1,45 @@
 // The Render dialog: quality, size, sun and light settings, and the progressive render.
 import { useEffect, useRef, useState } from "react";
-import { blenderHere, exec, type Scene } from "./engine";
+import { blenderHere, exec, renderPass, type Scene } from "./engine";
 import { HDRI_STRENGTH_MAX, readHdriFile } from "./hdri";
 import type { Run } from "./panelkit";
 import { savedSettings } from "./skins";
 import { pickSave, pickBlender, pickFolder } from "./files";
 import { animRange, cameraKeyed, hasKeys, type AnimData } from "./anim";
-import { blenderArg, blenderProblem, blenderState, locateBlender, type BlenderState } from "./blenderpath";
+import { blenderArg, blenderProblem, blenderProblemOnOpen, blenderState, locateBlender, type BlenderState } from "./blenderpath";
 import type { Cam } from "./Viewport";
+import { usePicture } from "./modelpreview";
 import { SheetClose, SheetHead, useEscapeToClose } from "./sheet";
 import { useLocale } from "./locale";
-import { blenderLook, lookOf, LOOKS, RENDER_DEFAULTS, type RenderSettings } from "./renderlooks";
+import { blenderLook, lookOf, LOOKS, RENDER_DEFAULTS, renderClock, type RenderSettings, type SceneRender } from "./renderlooks";
+
+/** Give the click a paint before starting work, even when the first pass takes seconds.
+ * Background windows can stop getting animation frames, so don't depend on them. */
+function paintBeforeRender() {
+  return new Promise<void>((resolve) => {
+    const timer = window.setTimeout(resolve, 150);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      window.clearTimeout(timer);
+      resolve();
+    }));
+  });
+}
+
+function elapsed(seconds: number) {
+  if (seconds < 60) return seconds.toFixed(1) + " s";
+  const two = (n: number) => String(Math.floor(n) % 60).padStart(2, "0");
+  return (seconds >= 3600 ? Math.floor(seconds / 3600) + ":" : "") + two(seconds / 60) + ":" + two(seconds);
+}
+
+/** Tick independently of the engine and of the screen-reader status. */
+function RenderClock({ since }: { since: number }) {
+  const [now, setNow] = useState(since);
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(performance.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [since]);
+  return <time role="timer">{elapsed(Math.max(0, now - since) / 1000)}</time>;
+}
 
 const RENDER_SIZES: { id: string; label: string; w?: number; h?: number }[] = [
   { id: "quality", label: "render.size.quality" },
@@ -24,9 +53,9 @@ const clampSize = (n: number) => Math.max(16, Math.min(4096, Math.round(Number.i
 
 /** Photoreal render of the current view: quality, sun, then save. */
 /** More settings: remembered between renders on this computer. */
-function useRenderSettings() {
+function useRenderSettings(initial?: RenderSettings) {
   const [adv, setAdvRaw] = useState<RenderSettings>(() => {
-    return savedSettings("sketchcraft.render", RENDER_DEFAULTS, { size: RENDER_SIZES.map((s) => s.id), backdrop: ["sky", "color"] });
+    return initial ?? savedSettings("sketchcraft.render", RENDER_DEFAULTS, { size: RENDER_SIZES.map((s) => s.id), backdrop: ["sky", "color"] });
   });
   const setAdv = (patch: Partial<RenderSettings>) =>
     setAdvRaw((a) => {
@@ -40,18 +69,20 @@ function useRenderSettings() {
 }
 
 /** The sun for a render: placed for this view, set by hand, or the real sun at a date and time. */
-function useSun() {
-  const [sunMode, setSunMode] = useState<"view" | "manual" | "real">("view");
-  const [az, setAz] = useState(200);
-  const [alt, setAlt] = useState(35);
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [minutes, setMinutes] = useState(15 * 60);
-  const [real, setReal] = useState<{ azimuth: number; altitude: number; located: boolean; lon: number } | null>(null);
+function useSun(saved?: SceneRender) {
+  const [initial] = useState(saved);
+  const [sunMode, setSunMode] = useState<"view" | "manual" | "real">(initial?.sunMode ?? "view");
+  const [az, setAz] = useState(initial?.az ?? 200);
+  const [alt, setAlt] = useState(initial?.alt ?? 35);
+  const [date, setDate] = useState(() => initial?.date ?? new Date().toISOString().slice(0, 10));
+  const [minutes, setMinutes] = useState(initial?.minutes ?? 15 * 60);
+  const [real, setReal] = useState<{ azimuth: number; altitude: number; located: boolean; lon: number; utc_offset: number } | null>(null);
   // this Mac's clock offset on that date (daylight saving included); used when
   // the site is in roughly the same timezone, else the engine guesses from longitude
+  const savedOffset = initial?.date === date ? initial.utcOffset : undefined;
   const localOffset = -new Date(`${date}T12:00:00`).getTimezoneOffset() / 60;
-  const offsetFor = (lon: number | undefined) => (lon != null && Math.abs(lon / 15 - localOffset) < 1.6 ? { utc_offset: localOffset } : {});
-  const clock = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+  const offsetFor = (lon: number | undefined) => savedOffset != null ? { utc_offset: savedOffset } : (lon != null && Math.abs(lon / 15 - localOffset) < 1.6 ? { utc_offset: localOffset } : {});
+  const clock = renderClock(minutes);
   const clock12 = `${((Math.floor(minutes / 60) + 11) % 12) + 1}:${String(minutes % 60).padStart(2, "0")} ${minutes < 720 ? "am" : "pm"}`;
   useEffect(() => {
     if (sunMode !== "real") return;
@@ -59,22 +90,22 @@ function useSun() {
     (async () => {
       // first ask where the site is, then where the sun is on its clock
       const probe = await exec({ cmd: "sun", date, time: clock });
-      if (!probe.ok) return;
+      if (!live || !probe.ok) return;
       const r = await exec({ cmd: "sun", date, time: clock, ...offsetFor(probe.lon as number) });
-      if (live && r.ok) setReal(r as unknown as { azimuth: number; altitude: number; located: boolean; lon: number });
+      if (live && r.ok) setReal(r as unknown as { azimuth: number; altitude: number; located: boolean; lon: number; utc_offset: number });
     })();
     return () => {
       live = false;
     };
   }, [sunMode, date, clock]);
-  const sunDown = sunMode === "real" && real != null && real.altitude < 1;
+  const sunDown = sunMode === "real" && real != null && real.altitude <= 0;
   return { sunMode, setSunMode, az, setAz, alt, setAlt, date, setDate, minutes, setMinutes, real, clock, clock12, sunDown, offsetFor };
 }
 
 const compassOf = (a: number) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(((a % 360) + 360) % 360 / 45) % 8];
 
 /** The Sun choices: which sun, and its direction, height, date or time. */
-function SunControls({ sun, busy }: { sun: ReturnType<typeof useSun>; busy: boolean }) {
+function SunControls({ sun, busy, onLocation }: { sun: ReturnType<typeof useSun>; busy: boolean; onLocation?: () => void }) {
   const { t } = useLocale();
   const { sunMode, setSunMode, az, setAz, alt, setAlt, date, setDate, minutes, setMinutes, real, clock12, sunDown } = sun;
   const compass = compassOf(az);
@@ -96,7 +127,7 @@ function SunControls({ sun, busy }: { sun: ReturnType<typeof useSun>; busy: bool
         {sunMode !== "real" && (
           <label className="field">
             <span>{t("render.sun.height").replace("{alt}", () => String(String(alt)))}</span>
-            <input type="range" min={5} max={85} value={alt} onChange={(e) => setAlt(Number(e.target.value))} />
+            <input type="range" min={1} max={85} value={alt} onChange={(e) => setAlt(Number(e.target.value))} />
           </label>
         )}
         {sunMode === "real" && (
@@ -107,15 +138,27 @@ function SunControls({ sun, busy }: { sun: ReturnType<typeof useSun>; busy: bool
             </label>
             <label className="field">
               <span>{t("render.time").replace("{clock}", () => String(clock12))}</span>
-              <input type="range" min={5 * 60} max={21 * 60} step={15} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} />
+              <input type="range" min={0} max={23 * 60 + 45} step={15} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} />
             </label>
-            <span className={`muted small${sunDown ? " warn" : ""}`}>
+            <span className="muted small">
               {real == null
                 ? t("render.sun.finding")
                 : sunDown
                   ? t("render.sun.down")
                   : t("render.sun.at").replace("{compass}", () => String(compassOf(real.azimuth))).replace("{alt}", () => String(String(Math.round(real.altitude))))}
-              {real && !real.located && t("render.sun.noLoc")}
+              {real && !real.located && (
+                <>
+                  {t("render.sun.noLoc")}
+                  {onLocation && (
+                    <>
+                      {" "}
+                      <button className="link" onClick={onLocation}>
+                        {t("menu.location")}
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
             </span>
           </>
         )}
@@ -190,7 +233,10 @@ function MoreSettings({ adv, setAdv, sun, busy, hdri, run, onToast }: { adv: Ren
     if (!l) return;
     const { alt, ...rest } = l.set;
     setAdv(rest);
-    if (altInUse) sun.setAlt(alt);
+    // Moonlight uses a cool directional light at a controllable angle, not a lunar ephemeris.
+    if (id === "moon") sun.setSunMode("manual");
+    if (id === "night" || id === "lamps") sun.setSunMode("view");
+    if (altInUse || id === "moon" || id === "night" || id === "lamps") sun.setAlt(alt);
   };
   return (
       <fieldset className="render-more" disabled={busy}>
@@ -233,12 +279,12 @@ function MoreSettings({ adv, setAdv, sun, busy, hdri, run, onToast }: { adv: Ren
           <input type="range" min={-3} max={3} step={0.1} value={adv.ev} onChange={(e) => setAdv({ ev: Number(e.target.value) })} />
         </label>
         <label className="field" title={t("render.sunlight.tip")}>
-          <span>{t("render.sunlight").replace("{v}", () => String(adv.sun.toFixed(1)))}</span>
-          <input type="range" min={0} max={8} step={0.1} value={adv.sun} onChange={(e) => setAdv({ sun: Number(e.target.value) })} />
+          <span>{t("render.sunlight").replace("{v}", () => String(adv.sun.toFixed(2)))}</span>
+          <input type="range" min={0} max={8} step={0.01} value={adv.sun} onChange={(e) => setAdv({ sun: Number(e.target.value) })} />
         </label>
         <label className="field" title={t("render.sky.tip")}>
-          <span>{t("render.sky").replace("{v}", () => String(adv.sky.toFixed(1)))}</span>
-          <input type="range" min={0} max={4} step={0.1} value={adv.sky} onChange={(e) => setAdv({ sky: Number(e.target.value) })} />
+          <span>{t("render.sky").replace("{v}", () => String(adv.sky.toFixed(2)))}</span>
+          <input type="range" min={0} max={4} step={0.01} value={adv.sky} onChange={(e) => setAdv({ sky: Number(e.target.value) })} />
         </label>
         <label className="field" title={t("render.warmth.tip")}>
           <span>{t("render.warmth").replace("{w}", () => String(t(adv.warmth < -0.15 ? "render.warmth.cool" : adv.warmth > 0.15 ? "render.warmth.warm" : "render.warmth.daylight")))}</span>
@@ -285,36 +331,68 @@ function MoreSettings({ adv, setAdv, sun, busy, hdri, run, onToast }: { adv: Ren
   );
 }
 
-export function RenderDialog({ camera, aspect, name, anim, hdri, run, onClose, onToast, startBlender }: { camera: () => Cam; /** the model's HDRI (a model setting: Render and Render with Blender both use it) */ hdri: Scene["hdri"]; run: Run; aspect: number; name: string; /** the model's keys: with any, the window can render the animation as a video */ anim?: AnimData | null; onClose: () => void; onToast: (t: string, bad?: boolean) => void; /** File › Render with Blender…: start Blender as the window opens */ startBlender?: boolean }) {
+export function RenderDialog({ initial, remember, saveScene, section, camera, look, aspect, name, anim, hdri, run, onClose, onToast, onLocation, startBlender, onRenderCraft }: { initial?: SceneRender; remember: (settings: SceneRender) => void; saveScene: () => void; /** the section cut on in the view: its plane, [point, direction kept]; the render is cut the same way */ section?: () => number[] | null; camera: () => Cam; /** the view as it is now: shown until there is a render */ look: (aspect: number) => string | null; /** the model's HDRI (a model setting: Render and Render with Blender both use it) */ hdri: Scene["hdri"]; run: Run; aspect: number; name: string; /** the model's keys: with any, the window can render the animation as a video */ anim?: AnimData | null; onClose: () => void; onToast: (t: string, bad?: boolean) => void; /** open Add location (shown when the real sun has no place set) */ onLocation?: () => void; /** File › Render with Blender…: start Blender as the window opens */ startBlender?: boolean; /** show the model in RenderCraft (computers only) */ onRenderCraft?: () => void }) {
   const { t } = useLocale();
+  const view = usePicture(() => look(aspect));
+  const [previewLong, setPreviewLong] = useState(initial?.previewLong ?? 960);
   const QUALITY = [
     { id: "preview", label: t("render.q.preview"), samples: 16, long: 960, about: t("render.q.preview.about") },
     { id: "good", label: t("render.q.good"), samples: 64, long: 1600, about: t("render.q.good.about") },
     { id: "final", label: t("render.q.final"), samples: 256, long: 2400, about: t("render.q.final.about") },
   ];
-  const [q, setQ] = useState("preview");
-  const { adv, setAdv } = useRenderSettings();
+  const [q, setQ] = useState(initial?.quality ?? "preview");
+  const { adv, setAdv } = useRenderSettings(initial?.settings);
   const [more, setMore] = useState(false);
-  const sun = useSun();
-  const { sunMode, offsetFor, real, date, clock, az, alt, sunDown } = sun;
-  const [busy, setBusy] = useState(false);
+  const sun = useSun(initial);
+  const { sunMode, offsetFor, real, date, clock, az, alt, minutes } = sun;
+  useEffect(() => {
+    remember({ settings: adv, quality: q, previewLong, sunMode, az, alt, date, minutes, utcOffset: real?.utc_offset });
+  }, [adv, q, previewLong, sunMode, az, alt, date, minutes, real, remember]);
+  const [since, setSince] = useState<number | null>(null);
+  const busy = since !== null;
+  const [starting, setStarting] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [shown, setShown] = useState<{ quality: string; w: number; h: number } | null>(null);
   const [img, setImg] = useState<string | null>(null);
   const [secs, setSecs] = useState<number | null>(null);
   const cam = useRef(camera());
+  // the cut as it was when the window opened, like the camera
+  const [cutArg] = useState(() => {
+    const clip = section?.();
+    return clip ? { clip } : {};
+  });
   // renders sharpen in passes: a rough picture in a moment, finer each pass
   const stopRef = useRef(false);
-  const [progress, setProgress] = useState<{ done: number; goal: number } | null>(null);
-  const go = async (more = false) => {
+  const still = useRef<AbortController | null>(null);
+  const stop = () => {
+    stopRef.current = true;
+    still.current?.abort();
+  };
+  useEffect(() => () => still.current?.abort(), []);
+  const [progress, setProgress] = useState<{ done: number; goal: number; device?: string; engineSecs?: number } | null>(null);
+
+  const withFeedback = async (work: (start: number) => Promise<void>) => {
+    const start = performance.now();
+    stopRef.current = false;
+    setStopping(false);
+    setStarting(true);
+    setSince(start);
+    try {
+      await paintBeforeRender();
+      if (!stopRef.current) await work(start);
+    } catch (error) {
+      onToast(error instanceof Error ? error.message : t("render.failed"), true);
+    } finally {
+      still.current = null;
+      setStarting(false);
+      setStopping(false);
+      setSince(null);
+    }
+  };
+
+  const go = (more = false) => withFeedback(async (t0) => {
     const preset = QUALITY.find((x) => x.id === q)!;
-    const size = RENDER_SIZES.find((x) => x.id === adv.size);
-    const [w, h] =
-      adv.size === "custom"
-        ? [clampSize(adv.width), clampSize(adv.height)]
-        : size?.w
-          ? [size.w, size.h]
-          : aspect >= 1
-            ? [preset.long, Math.round(preset.long / aspect)]
-            : [Math.round(preset.long * aspect), preset.long];
+    const [w, h] = sizeNow();
     const look = {
       bounces: adv.bounces,
       exposure: Math.pow(2, adv.ev),
@@ -326,19 +404,19 @@ export function RenderDialog({ camera, aspect, name, anim, hdri, run, onClose, o
       ground_color: adv.groundColor,
       ...(adv.backdrop === "color" ? { background: adv.backdropColor } : {}),
     };
-    stopRef.current = false;
-    setViaBlender(false);
-    setBusy(true);
     const sun = sunMode === "real" ? { date, time: clock, ...offsetFor(real?.lon) } : sunMode === "manual" ? { sun_azimuth: az, sun_altitude: alt } : { sun_altitude: alt };
-    const t0 = performance.now();
     // the goal: this quality's samples (on top of what's there, for "more")
     const goal = (more && progress ? progress.done : 0) + preset.samples;
     let per = 1;
     let base = -1;
+    const controller = new AbortController();
+    still.current = controller;
+    let engineSecs = 0;
     /** samples of this go so far */
     let made = more && progress ? progress.done : 0;
     while (!stopRef.current) {
-      const r = await exec({ cmd: "photoreal", width: w, height: h, samples: per, progressive: true, last_pass: made + per >= goal, camera: cam.current, ...sun, ...look });
+      const r = await renderPass({ cmd: "photoreal", width: w, height: h, samples: per, progressive: true, last_pass: made + per >= goal, camera: cam.current, ...cutArg, ...sun, ...look }, controller.signal);
+      if (!r || controller.signal.aborted) break;
       if (!r.ok) {
         onToast(r.error ?? t("render.failed"), true);
         break;
@@ -348,15 +426,19 @@ export function RenderDialog({ camera, aspect, name, anim, hdri, run, onClose, o
       if (base < 0) base = more ? 0 : spp - per;
       const done = spp - base;
       made = done;
+      setShown({ quality: q, w, h });
       setImg(r.data as string);
       setSecs((performance.now() - t0) / 1000);
-      setProgress({ done, goal });
+      setViaBlender(false);
+      setStarting(false);
+      const device = r.pass_device === "CPU" || r.pass_device === "GPU" ? r.pass_device : undefined;
+      if (typeof r.seconds === "number") engineSecs += r.seconds;
+      setProgress({ done, goal, device, engineSecs });
       if (done >= goal) break;
       // bigger passes as it goes (fewer round trips), never past the goal
       per = Math.max(1, Math.min(16, goal - done, Math.max(2, done)));
     }
-    setBusy(false);
-  };
+  });
   // Blender (#318): the same view, size, quality and sun, rendered by Blender's Cycles in the background
   const [blender, setBlender] = useState<BlenderState | null>(null);
   // what went wrong with Blender, shown here beside Locate Blender… (not only in a toast)
@@ -365,7 +447,8 @@ export function RenderDialog({ camera, aspect, name, anim, hdri, run, onClose, o
   const loadBlender = async (candidate?: string) => {
     const st = blenderState(await exec({ cmd: "blender_info", ...(candidate ? { blender: candidate } : blenderArg()) }));
     setBlender(st);
-    setBlenderErr(st.found ? null : blenderProblem(st, t("render.blender.missing")));
+    const missing = t("render.blender.missing");
+    setBlenderErr(st.found ? null : candidate ? blenderProblem(st, missing) : blenderProblemOnOpen(st, missing));
     return st;
   };
   useEffect(() => {
@@ -393,50 +476,43 @@ export function RenderDialog({ camera, aspect, name, anim, hdri, run, onClose, o
     }
     setBlenderErr(null);
     const preset = QUALITY.find((x) => x.id === q)!;
-    const size = RENDER_SIZES.find((x) => x.id === adv.size);
-    const [w, h] =
-      adv.size === "custom"
-        ? [clampSize(adv.width), clampSize(adv.height)]
-        : size?.w
-          ? [size.w, size.h]
-          : aspect >= 1
-            ? [preset.long, Math.round(preset.long / aspect)]
-            : [Math.round(preset.long * aspect), preset.long];
+    const [w, h] = sizeNow();
     const samples = { preview: 32, good: 128, final: 512 }[preset.id as "preview" | "good" | "final"] ?? 64;
     const sunArgs = sunMode === "real" ? { date, time: clock, ...offsetFor(real?.lon) } : sunMode === "manual" ? { sun_azimuth: az, sun_altitude: alt } : { sun_altitude: alt };
-    const started = await exec({ cmd: "render_blender", width: w, height: h, samples, camera: cam.current, exposure: Math.pow(2, adv.ev), ...blenderLook(adv), denoise: adv.denoise, ground: adv.ground, ground_color: adv.groundColor, ...(adv.backdrop === "color" ? { background: adv.backdropColor } : {}), ...sunArgs, ...blenderArg() });
-    if (!started.ok) {
-      const why = started.error ?? t("render.failed");
-      setBlenderErr(why);
-      return onToast(why, true);
-    }
-    stopRef.current = false;
-    setViaBlender(true);
-    setBusy(true);
-    setProgress({ done: 0, goal: samples });
-    const t0 = performance.now();
-    for (;;) {
-      await new Promise((r) => setTimeout(r, 500));
-      if (stopRef.current) {
-        await exec({ cmd: "blender_stop" });
+    return withFeedback(async (t0) => {
+      const started = await exec({ cmd: "render_blender", width: w, height: h, samples, camera: cam.current, ...cutArg, exposure: Math.pow(2, adv.ev), ...blenderLook(adv), denoise: adv.denoise, ground: adv.ground, ground_color: adv.groundColor, ...(adv.backdrop === "color" ? { background: adv.backdropColor } : {}), ...sunArgs, ...blenderArg() });
+      if (!started.ok) {
+        const why = started.error ?? t("render.failed");
+        setBlenderErr(why);
+        return onToast(why, true);
+      }
+      setStarting(false);
+      setViaBlender(true);
+      setSecs(null);
+      setProgress({ done: 0, goal: samples });
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 500));
+        if (stopRef.current) {
+          await exec({ cmd: "blender_stop" });
+          break;
+        }
+        const s = await exec({ cmd: "blender_status" });
+        if (!s.ok) break;
+        setSecs((performance.now() - t0) / 1000);
+        if (typeof s.sample === "number" && typeof s.samples === "number" && s.samples > 0) setProgress({ done: s.sample as number, goal: s.samples as number });
+        if (s.running) continue;
+        if (typeof s.image === "string") {
+          setShown({ quality: q, w, h });
+          setImg(s.image);
+          setProgress({ done: samples, goal: samples });
+        } else {
+          const why = String(s.error ?? t("render.failed"));
+          setBlenderErr(why);
+          onToast(why, true);
+        }
         break;
       }
-      const s = await exec({ cmd: "blender_status" });
-      if (!s.ok) break;
-      setSecs((performance.now() - t0) / 1000);
-      if (typeof s.sample === "number" && typeof s.samples === "number" && s.samples > 0) setProgress({ done: s.sample as number, goal: s.samples as number });
-      if (s.running) continue;
-      if (typeof s.image === "string") {
-        setImg(s.image);
-        setProgress({ done: samples, goal: samples });
-      } else {
-        const why = String(s.error ?? t("render.failed"));
-        setBlenderErr(why);
-        onToast(why, true);
-      }
-      break;
-    }
-    setBusy(false);
+    });
   };
   // ---- the animation as a video (#412): Image / Animation ----------------------------------------------------------------
   const animOn = hasKeys(anim);
@@ -460,8 +536,12 @@ export function RenderDialog({ camera, aspect, name, anim, hdri, run, onClose, o
     const size = RENDER_SIZES.find((x) => x.id === adv.size);
     if (adv.size === "custom") return [clampSize(adv.width), clampSize(adv.height)];
     if (size?.w) return [size.w, size.h!];
-    return aspect >= 1 ? [preset.long, Math.round(preset.long / aspect)] : [Math.round(preset.long * aspect), preset.long];
+    const long = !animating && q === "preview" ? previewLong : preset.long;
+    return aspect >= 1 ? [long, Math.round(long / aspect)] : [Math.round(long * aspect), long];
   };
+  const selected = QUALITY.find((x) => x.id === q)!;
+  const [nextW, nextH] = sizeNow();
+  const matches = shown?.quality === q && shown.w === nextW && shown.h === nextH;
   const goVideo = async (via: "photoreal" | "blender") => {
     if (frameTo < frameFrom) return onToast(t("render.video.range"), true);
     if (via === "blender" && !blender?.found) {
@@ -474,60 +554,60 @@ export function RenderDialog({ camera, aspect, name, anim, hdri, run, onClose, o
     const preset = QUALITY.find((x) => x.id === q)!;
     const [w, h] = sizeNow();
     const sunArgs = sunMode === "real" ? { date, time: clock, ...offsetFor(real?.lon) } : sunMode === "manual" ? { sun_azimuth: az, sun_altitude: alt } : { sun_altitude: alt };
-    const common = { width: w, height: h, camera: cam.current, ...(camKeys && !follow ? { fixed_camera: true } : {}), start: vFrom, end: vTo, fps: vfps, exposure: Math.pow(2, adv.ev), denoise: adv.denoise, ground: adv.ground, ground_color: adv.groundColor, ...(adv.backdrop === "color" ? { background: adv.backdropColor } : {}), ...sunArgs };
+    const common = { width: w, height: h, camera: cam.current, ...cutArg, ...(camKeys && !follow ? { fixed_camera: true } : {}), start: vFrom, end: vTo, fps: vfps, exposure: Math.pow(2, adv.ev), denoise: adv.denoise, ground: adv.ground, ground_color: adv.groundColor, ...(adv.backdrop === "color" ? { background: adv.backdropColor } : {}), ...sunArgs };
     const blenderSamples = { preview: 32, good: 128, final: 512 }[preset.id as "preview" | "good" | "final"] ?? 64;
-    const started =
-      via === "photoreal"
-        ? await exec({ cmd: "anim_render", path, samples: preset.samples, bounces: adv.bounces, sun_strength: adv.sun, sky_strength: adv.sky, warmth: adv.warmth, ...common })
-        : await exec({ cmd: "render_blender", video: path, samples: blenderSamples, ...common, ...blenderLook(adv), ...blenderArg() });
-    if (!started.ok) {
-      const why = started.error ?? t("render.failed");
-      if (via === "blender") setBlenderErr(why);
-      return onToast(why, true);
-    }
-    stopRef.current = false;
-    setViaBlender(via === "blender");
-    setBusy(true);
-    setProgress(null);
-    setImg(null);
-    setVideo({ done: 0, total: vTotal, stage: t("render.starting") });
-    const t0 = performance.now();
-    let have = 0;
-    const statusCmd = via === "photoreal" ? "anim_render_status" : "blender_status";
-    const stopCmd = via === "photoreal" ? "anim_render_stop" : "blender_stop";
-    for (;;) {
-      await new Promise((r) => setTimeout(r, 400));
-      if (stopRef.current) {
-        await exec({ cmd: stopCmd });
-        setVideo({ done: 0, total: vTotal, error: t("render.video.stopped") });
+    return withFeedback(async (t0) => {
+      const started =
+        via === "photoreal"
+          ? await exec({ cmd: "anim_render", path, samples: preset.samples, bounces: adv.bounces, sun_strength: adv.sun, sky_strength: adv.sky, warmth: adv.warmth, ...common })
+          : await exec({ cmd: "render_blender", video: path, samples: blenderSamples, ...common, ...blenderLook(adv), ...blenderArg() });
+      if (!started.ok) {
+        const why = started.error ?? t("render.failed");
+        if (via === "blender") setBlenderErr(why);
+        return onToast(why, true);
+      }
+      setStarting(false);
+      setViaBlender(via === "blender");
+      setProgress(null);
+      setImg(null);
+      setSecs(null);
+      setVideo({ done: 0, total: vTotal, stage: t("render.starting") });
+      let have = 0;
+      const statusCmd = via === "photoreal" ? "anim_render_status" : "blender_status";
+      const stopCmd = via === "photoreal" ? "anim_render_stop" : "blender_stop";
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 400));
+        if (stopRef.current) {
+          await exec({ cmd: stopCmd });
+          setVideo({ done: 0, total: vTotal, error: t("render.video.stopped") });
+          break;
+        }
+        const s = await exec({ cmd: statusCmd, have });
+        if (!s.ok) break;
+        setSecs((performance.now() - t0) / 1000);
+        const done = Number((via === "photoreal" ? s.done : s.frame) ?? 0);
+        const total = Number((via === "photoreal" ? s.total : s.frames) || vTotal);
+        if (typeof s.preview === "string") {
+          setImg(s.preview);
+          have = Number(via === "photoreal" ? s.preview_frame : done) || have;
+        }
+        setVideo({ done, total, stage: s.stage === "joining frames" ? t("render.video.joining") : undefined });
+        if (s.running) continue;
+        const saved = (via === "photoreal" ? s.saved : s.video) as string | undefined;
+        if (saved) {
+          setVideo({ done: total, total, saved });
+          onToast(t("render.video.saved").replace("{file}", () => String(saved.split("/").pop())).replace("{secs}", () => vSecs.toFixed(1)));
+        } else if (s.stopped) {
+          setVideo({ done, total, error: t("render.video.stopped") });
+        } else {
+          const why = String(s.error ?? t("render.failed"));
+          setVideo({ done, total, error: why, framesKept: via === "photoreal" && s.ffmpeg_missing === true });
+          if (via === "blender") setBlenderErr(why);
+          onToast(why, true);
+        }
         break;
       }
-      const s = await exec({ cmd: statusCmd, have });
-      if (!s.ok) break;
-      setSecs((performance.now() - t0) / 1000);
-      const done = Number((via === "photoreal" ? s.done : s.frame) ?? 0);
-      const total = Number((via === "photoreal" ? s.total : s.frames) || vTotal);
-      if (typeof s.preview === "string") {
-        setImg(s.preview);
-        have = Number(via === "photoreal" ? s.preview_frame : done) || have;
-      }
-      setVideo({ done, total, stage: s.stage === "joining frames" ? t("render.video.joining") : undefined });
-      if (s.running) continue;
-      const saved = (via === "photoreal" ? s.saved : s.video) as string | undefined;
-      if (saved) {
-        setVideo({ done: total, total, saved });
-        onToast(t("render.video.saved").replace("{file}", () => String(saved.split("/").pop())).replace("{secs}", () => vSecs.toFixed(1)));
-      } else if (s.stopped) {
-        setVideo({ done, total, error: t("render.video.stopped") });
-      } else {
-        const why = String(s.error ?? t("render.failed"));
-        setVideo({ done, total, error: why, framesKept: via === "photoreal" && s.ffmpeg_missing === true });
-        if (via === "blender") setBlenderErr(why);
-        onToast(why, true);
-      }
-      break;
-    }
-    setBusy(false);
+    });
   };
   const saveFrames = async () => {
     const folder = await pickFolder(t("render.video.frames.pick"));
@@ -544,14 +624,50 @@ export function RenderDialog({ camera, aspect, name, anim, hdri, run, onClose, o
     if (r.ok) onToast(t("render.saved").replace("{file}", () => String(String(path.split("/").pop()))));
   };
   const dismiss = () => {
-    stopRef.current = true;
+    stop();
     onClose();
   };
   useEscapeToClose(dismiss);
+  const waiting = starting || stopping;
+  const stage = stopping ? t("render.stopping") : animating ? t("render.starting") : t("render.preparing");
+  const timer = busy ? <RenderClock since={since} /> : secs != null ? <time>{elapsed(secs)}</time> : null;
   return (
     <div className="sheet-backdrop" onClick={dismiss}>
-      <div className={`sheet render-dlg${more ? " more" : ""}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t("render.title")}>
+      <div className={`sheet staged render-dlg${more ? " more" : ""}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t("render.title")}>
         <SheetClose onClose={dismiss} />
+        <div className="render-view">
+          <div className={img ? "render-frame" : "render-frame empty"} style={!img && view ? { backgroundImage: `url(${view})` } : undefined}>
+            {img ? <img src={img} alt={t("render.alt")} /> : <div className="render-empty">{busy ? null : animating ? t("render.video.empty") : t("render.empty")}</div>}
+            {waiting && (
+              <div className="render-progress active waiting" data-testid="render-wait">
+                <span role="status">{stage}</span>
+                {timer}
+              </div>
+            )}
+            {!waiting && animating && video && (
+              <div className={busy ? "render-progress active" : "render-progress"} data-testid="video-progress">
+                <i style={{ width: `${Math.min(100, (video.done / Math.max(1, video.total)) * 100)}%` }} />
+                <span role="status">
+                  {video.stage ?? video.error ?? (video.saved ? t("render.done") : t("render.video.progress").replace("{done}", () => String(video.done)).replace("{total}", () => String(video.total)))}
+                  {video.stage || video.error || video.saved ? ` · ${t("render.video.progress").replace("{done}", () => String(video.done)).replace("{total}", () => String(video.total))}` : ""}
+                </span>
+                {timer}
+              </div>
+            )}
+            {!waiting && !animating && progress && (
+              <div className={busy ? "render-progress active" : "render-progress"}>
+                <i style={{ width: `${Math.min(100, (progress.done / progress.goal) * 100)}%` }} />
+                <span role="status">
+                  {t("render.progress").replace("{state}", () => String(busy ? t("render.sharpening") : progress.done >= progress.goal ? t("render.done") : t("render.stopped"))).replace("{done}", () => String(String(progress.done))).replace("{goal}", () => String(String(progress.goal)))}
+                  {shown && !busy && ` · ${QUALITY.find((x) => x.id === shown.quality)?.label}`}
+                </span>
+                {progress.device && <b title={progress.engineSecs ? t("render.engineTime").replace("{time}", () => elapsed(progress.engineSecs!)) : undefined}>{progress.device}</b>}
+                {timer}
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="sheet-col">
         <SheetHead title={t("render.title")} note={t("render.note")} />
         {animOn && (
           <div className="seg render-mode" role="radiogroup" aria-label={t("render.title")} data-testid="render-mode">
@@ -562,155 +678,153 @@ export function RenderDialog({ camera, aspect, name, anim, hdri, run, onClose, o
             ))}
           </div>
         )}
-        <div className="render-view">
-          {img ? <img src={img} alt={t("render.alt")} /> : <div className="render-empty">{busy ? t("render.starting") : animating ? t("render.video.empty") : t("render.empty")}</div>}
-          {animating && video && (
-            <div className="render-progress" aria-live="polite" data-testid="video-progress">
-              <i style={{ width: `${Math.min(100, (video.done / Math.max(1, video.total)) * 100)}%` }} />
-              <span>
-                {video.stage ?? video.error ?? (video.saved ? t("render.done") : t("render.video.progress").replace("{done}", () => String(video.done)).replace("{total}", () => String(video.total)))}
-                {video.stage || video.error || video.saved ? ` · ${t("render.video.progress").replace("{done}", () => String(video.done)).replace("{total}", () => String(video.total))}` : ""}
-                {secs != null ? ` · ${secs.toFixed(1)} s` : ""}
-              </span>
-            </div>
-          )}
-          {!animating && progress && (
-            <div className="render-progress" aria-live="polite">
-              <i style={{ width: `${Math.min(100, (progress.done / progress.goal) * 100)}%` }} />
-              <span>
-                {t("render.progress").replace("{state}", () => String(busy ? t("render.sharpening") : progress.done >= progress.goal ? t("render.done") : t("render.stopped"))).replace("{done}", () => String(String(progress.done))).replace("{goal}", () => String(String(progress.goal)))}{secs != null ? ` · ${secs.toFixed(1)} s` : ""}
-              </span>
-            </div>
-          )}
-        </div>
         <div className="render-controls">
-          {animating && (
-            <>
-              <div className="row gap render-frames" data-testid="render-frames">
-                <label className="field">
-                  <span>{t("render.frames")}</span>
-                  <input type="number" min={0} value={frameFrom} onChange={(e) => setFrameFrom(Number(e.target.value))} disabled={busy} aria-label={t("render.frames")} />
-                </label>
-                <span className="muted small">{t("render.frames.to")}</span>
-                <input type="number" min={0} value={frameTo} onChange={(e) => setFrameTo(Number(e.target.value))} disabled={busy} aria-label={t("render.frames.to")} />
-                <span className="muted small">{t("render.frames.at")}</span>
-                <input type="number" min={1} max={60} value={vfps} onChange={(e) => setVfps(Math.max(1, Math.min(60, Number(e.target.value) || 1)))} disabled={busy} aria-label={t("render.fps")} />
-                <span className="muted small">{t("render.fps")}</span>
-                {camKeys && (
-                  <label className="field check" title={t("render.video.followTip")}>
-                    <input type="checkbox" data-testid="render-follow" checked={follow} onChange={(e) => setFollow(e.target.checked)} disabled={busy} />
-                    <span>{t("render.video.follow")}</span>
+          <div className="render-settings">
+            {animating && (
+              <>
+                <div className="row gap render-frames" data-testid="render-frames">
+                  <label className="field">
+                    <span>{t("render.frames")}</span>
+                    <input type="number" min={0} value={frameFrom} onChange={(e) => setFrameFrom(Number(e.target.value))} disabled={busy} aria-label={t("render.frames")} />
                   </label>
-                )}
-              </div>
+                  <span className="muted small">{t("render.frames.to")}</span>
+                  <input type="number" min={0} value={frameTo} onChange={(e) => setFrameTo(Number(e.target.value))} disabled={busy} aria-label={t("render.frames.to")} />
+                  <span className="muted small">{t("render.frames.at")}</span>
+                  <input type="number" min={1} max={60} value={vfps} onChange={(e) => setVfps(Math.max(1, Math.min(60, Number(e.target.value) || 1)))} disabled={busy} aria-label={t("render.fps")} />
+                  <span className="muted small">{t("render.fps")}</span>
+                  {camKeys && (
+                    <label className="field check" title={t("render.video.followTip")}>
+                      <input type="checkbox" data-testid="render-follow" checked={follow} onChange={(e) => setFollow(e.target.checked)} disabled={busy} />
+                      <span>{t("render.video.follow")}</span>
+                    </label>
+                  )}
+                </div>
+                <label className="field">
+                  <span>{t("render.size")}</span>
+                  <select value={adv.size} onChange={(e) => setAdv({ size: e.target.value })} disabled={busy}>
+                    {RENDER_SIZES.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {t(x.label)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
+            <div className="seg">
+              {QUALITY.map((x) => (
+                <button key={x.id} aria-pressed={q === x.id} className={q === x.id ? "on" : ""} onClick={() => setQ(x.id)} title={x.about} disabled={busy}>
+                  {x.label}
+                </button>
+              ))}
+            </div>
+            {q === "preview" && adv.size === "quality" && !animating && (
               <label className="field">
                 <span>{t("render.size")}</span>
-                <select value={adv.size} onChange={(e) => setAdv({ size: e.target.value })} disabled={busy}>
-                  {RENDER_SIZES.map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {t(x.label)}
-                    </option>
-                  ))}
+                <select data-testid="preview-size" value={previewLong} disabled={busy} onChange={(e) => setPreviewLong(Number(e.target.value))}>
+                  {[512, 960].map((n) => <option key={n} value={n}>{n} px</option>)}
                 </select>
               </label>
-            </>
-          )}
-          <div className="seg">
-            {QUALITY.map((x) => (
-              <button key={x.id} className={q === x.id ? "on" : ""} onClick={() => setQ(x.id)} title={x.about} disabled={busy}>
-                {x.label}
+            )}
+            <SunControls sun={sun} busy={busy} onLocation={onLocation} />
+            <button className="btn small ghost render-more-toggle" onClick={() => setMore((m) => !m)} aria-expanded={more}>
+              {more ? "▾" : "▸"} {t("render.more")}
+            </button>
+            {more && !animating && (
+              <button className="btn small ghost render-save-scene" disabled={busy} onClick={saveScene} data-testid="render-save-scene">
+                {t("render.saveScene")}
               </button>
-            ))}
+            )}
+            {more && <MoreSettings adv={adv} setAdv={setAdv} sun={sun} busy={busy} hdri={hdri} run={run} onToast={onToast} />}
+            {blender && (blenderErr || blender.path || blender.missing) && (
+              <div className={`render-blender${blenderErr ? " bad" : ""}`}>
+                {blenderErr ? (
+                  <span role="alert" className="render-blender-error">
+                    {blenderErr}
+                  </span>
+                ) : (
+                  <span className="muted small render-blender-at" title={blender.version}>
+                    {blender.missing ? t("render.blender.optional") : t("render.blender.at").replace("{path}", () => String(blender.path))}
+                  </span>
+                )}
+                <span className="row gap render-blender-pick">
+                  <button className="btn small ghost" onClick={() => void locate("file")} disabled={busy}>
+                    {blenderErr || blender.missing ? t("render.blender.locate") : t("render.blender.change")}
+                  </button>
+                  <button className="btn small ghost" onClick={() => void locate("folder")} disabled={busy} title={t("render.blender.folder.tip")}>
+                    {t("render.blender.folder")}
+                  </button>
+                </span>
+              </div>
+            )}
           </div>
-          <SunControls sun={sun} busy={busy} />
-          <button className="btn small ghost render-more-toggle" onClick={() => setMore((m) => !m)} aria-expanded={more}>
-            {more ? "▾" : "▸"} {t("render.more")}
-          </button>
-          {more && <MoreSettings adv={adv} setAdv={setAdv} sun={sun} busy={busy} hdri={hdri} run={run} onToast={onToast} />}
-          {blender && (blenderErr || blender.path) && (
-            <div className={`render-blender${blenderErr ? " bad" : ""}`}>
-              {blenderErr ? (
-                <span role="alert" className="render-blender-error">
-                  {blenderErr}
-                </span>
-              ) : (
-                <span className="muted small render-blender-at" title={blender.version}>
-                  {t("render.blender.at").replace("{path}", () => String(blender.path))}
-                </span>
-              )}
-              <span className="row gap render-blender-pick">
-                <button className="btn small ghost" onClick={() => void locate("file")} disabled={busy}>
-                  {blenderErr ? t("render.blender.locate") : t("render.blender.change")}
-                </button>
-                <button className="btn small ghost" onClick={() => void locate("folder")} disabled={busy} title={t("render.blender.folder.tip")}>
-                  {t("render.blender.folder")}
-                </button>
-              </span>
+          {!animating && !busy && (
+            <div className="render-next" role="status">
+              {t("render.next").replace("{quality}", () => selected.label).replace("{size}", () => `${nextW} × ${nextH}`).replace("{samples}", () => String(selected.samples))}
             </div>
           )}
-          <div className="row gap">
+          {animating && (
+            <span className="muted small render-saves" data-testid="render-saves">
+              {video?.saved ? t("render.video.saved").replace("{file}", () => String(video.saved!.split("/").pop())).replace("{secs}", () => vSecs.toFixed(1)) : t("render.video.saves").replace("{file}", () => `${name}.mp4`).replace("{secs}", () => vSecs.toFixed(1))}
+            </span>
+          )}
+          <div className="sheet-foot render-actions">
+            {!animating && (
+              <button className="btn ghost" onClick={save} disabled={!img || busy}>
+                {t("render.savePngBtn")}
+              </button>
+            )}
             {busy ? (
-              <button className="btn small" onClick={() => (stopRef.current = true)} title={animating ? t("render.video.stop.tip") : t("render.stop.tip")}>
+              <button className="btn primary" disabled={stopping} onClick={() => { stop(); setStopping(true); }} title={animating ? t("render.video.stop.tip") : t("render.stop.tip")}>
                 {t("render.stop")}
               </button>
             ) : (
               <>
                 {animating ? (
                   <>
-                    <button className="btn small" data-testid="render-video" onClick={() => void goVideo("photoreal")} disabled={sunDown} title={t("render.video.tip")}>
-                      {t("render.video")}
-                    </button>
                     {blenderHere && (
-                      <button className="btn small ghost" data-testid="render-video-blender" onClick={() => void goVideo("blender")} disabled={sunDown || blender == null} title={blender?.found ? t("render.video.blender.tip") : blenderProblem(blender ?? { found: false }, t("render.blender.missing"))}>
+                      <button className="btn ghost" data-testid="render-video-blender" onClick={() => void goVideo("blender")} disabled={blender == null} title={blender?.found ? t("render.video.blender.tip") : blenderProblem(blender ?? { found: false }, t("render.blender.missing"))}>
                         {t("render.blender")}
                       </button>
                     )}
                     {video?.framesKept && (
-                      <button className="btn small ghost" onClick={() => void saveFrames()} title={t("render.video.frames.tip")}>
+                      <button className="btn ghost" onClick={() => void saveFrames()} title={t("render.video.frames.tip")}>
                         {t("render.video.frames")}
                       </button>
                     )}
+                    <button className="btn primary" data-testid="render-video" onClick={() => void goVideo("photoreal")} title={t("render.video.tip")}>
+                      {t("render.video")}
+                    </button>
                   </>
                 ) : (
                   <>
-                <button className="btn small" onClick={() => go(false)} disabled={sunDown}>
-                  {img ? t("render.again") : t("render.go")}
-                </button>
+                {onRenderCraft && (
+                  <button className="btn ghost" data-testid="render-rendercraft" onClick={onRenderCraft} title={t("palette.d.renderCraft")}>
+                    {t("menu.renderCraft")}
+                  </button>
+                )}
                 {blenderHere && (
-                  <button className="btn small ghost" onClick={() => void goBlender()} disabled={sunDown || blender == null} title={blender?.found ? t("render.blender.tip").replace("{version}", () => String(blender.version ?? "Blender")) : blenderProblem(blender ?? { found: false }, t("render.blender.missing"))}>
+                  <button className="btn ghost" onClick={() => void goBlender()} disabled={blender == null} title={blender?.found ? t("render.blender.tip").replace("{version}", () => String(blender.version ?? "Blender")) : blenderProblem(blender ?? { found: false }, t("render.blender.missing"))}>
                     {t("render.blender")}
                   </button>
                 )}
                   </>
                 )}
-                {!animating && img && progress && !viaBlender && (
-                  <button className="btn small ghost" onClick={() => go(true)} disabled={sunDown} title={t("render.sharpen.tip")}>
+                {!animating && img && progress && matches && !viaBlender && (
+                  <button className="btn ghost" onClick={() => go(true)} title={t("render.sharpen.tip")}>
                     {t("render.sharpen")}
                   </button>
                 )}
+                {!animating && (
+                <button className="btn primary" onClick={() => go(false)}>
+                  {img ? t("render.again") : t("render.go")}
+                </button>
+                )}
               </>
             )}
-            {!animating && (
-              <button className="btn small ghost" onClick={save} disabled={!img || busy}>
-                {t("render.savePngBtn")}
-              </button>
-            )}
-            <button
-              className="btn small ghost"
-              onClick={() => {
-                stopRef.current = true;
-                onClose();
-              }}
-            >
-              {t("cut.close")}
-            </button>
 
           </div>
-          {animating && (
-            <span className="muted small render-saves" data-testid="render-saves">
-              {video?.saved ? t("render.video.saved").replace("{file}", () => String(video.saved!.split("/").pop())).replace("{secs}", () => vSecs.toFixed(1)) : t("render.video.saves").replace("{file}", () => `${name}.mp4`).replace("{secs}", () => vSecs.toFixed(1))}
-            </span>
-          )}
+        </div>
         </div>
       </div>
     </div>

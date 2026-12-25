@@ -40,6 +40,16 @@ seam where the sheet meets itself again can still step. Plain colors just fill.
 Each click is one undo step. Agents reach the same thing with
 `paint {ids, material, scope: "connected" | "all" | "object", through}`.
 
+## See-through materials and glass
+
+Pick faces or groups and drag **See-through** in **Attributes › Paint and textures** (in the other workspaces it sits with
+the textures). 0% is solid, 95% is nearly gone. Only what you picked changes: it gets a material of its own, named
+after the one it had, like `Oak (50%)`. The **Glass** finish next to it is clear to begin with, and so is the glass in the
+windows of the Library. To change the glass of one window, double-click into it and pick the pane.
+
+What is behind shows in every colour style, and renders show it as tinted glass. A closed box has a near and a far side, so
+it looks more solid than a single sheet. Agents: `finish {ids, opacity}`, from 0.05 to 1.
+
 ## Vertex painting
 
 **Tools > Vertex Paint** (or press `Shift+S` and search for it) paints colour onto the *corners* of faces, the way a game
@@ -121,6 +131,29 @@ background color and the ground. **Remove grain** (on at first) clears the speck
 computer and offline, so a **Preview** is often all you need. **Finish** in the right panel sets each
 material: matte, satin, gloss, metal, glass, glow.
 
+A timer starts as soon as you request a picture, including while the first image is being prepared.
+After each pass the progress bar shows how many samples have finished. **CPU** or **GPU** tells you which
+device traced the latest pass. Hover over that label to see the total time the engine reported for this run.
+If you click **Stop**, the current pass may need to finish before the picture stops changing.
+
+If a section cut is on, the render is cut in the same place and the cut surfaces are filled, in Render, Render with Blender
+and videos. As in the view, only groups and components are filled. Pick a scene with a cut, or use **X**, before you open Render. A video made with Blender leaves the cut
+surfaces open.
+
+### Night lighting and saved scenes
+
+**Real sun** covers the whole day. After sunset there is no direct sunlight. The plain sky dims through twilight,
+while an HDRI keeps its own brightness. To light a room, give a material the **Glow** finish.
+
+In **More settings › Look**, **Night** leaves faint sky light, **Moonlight** places a cool directional light
+you can turn by hand, and **Artificial lighting** leaves only the model's lights. Moonlight is an artistic preset.
+An embedded HDRI supplies the direction of the light instead, so use **Rotation** to turn it.
+
+Choose **Save as scene…**, name the scene, then save the model. Select that scene before opening **Render** to
+restore the camera, quality, size, sun, exposure, sky and other picture settings. Use a custom size to keep the
+same framing on a different screen. Scenes can remember different rotations and strengths of the same HDRI.
+The model shares the image and materials across scenes. RenderCraft has its own controls.
+
 ### PBR sets: roughness, metalness and normal maps
 
 A material with a picture can also carry the other pictures of a free PBR set (for example a CC0 set from
@@ -159,6 +192,20 @@ In **Previz**, the left panel's **Views** tab has **Cameras**: **Position camera
 (drag to turn your head) and **Walk** (drag, or the arrow keys or WASD; Shift runs). Frame the shot, name it and **Save** it as
 a scene. **Match photo…**, **Model from photos…** and **Reference image…** sit below, under **From photos**.
 
+### Open in RenderCraft
+
+**RenderCraft** is this project's own free app for realistic pictures and films: it has its own lights, a timeline for
+camera moves and a day going by, and it works offline without an account. **File › Open in RenderCraft**, or the button
+in the Render window, shows your model there from the view you are in, unsaved changes included.
+
+- **Not installed yet?** SketchCraft asks once, then downloads the latest version from
+  [its releases page](https://github.com/jasonsutter87/rendercraft/releases), checks that it is the file that was
+  released, puts it with your own apps and opens it. Nothing asks for an administrator password.
+- **Changed the model?** Choose **Open in RenderCraft** again. The window that is open takes the new version in, and
+  keeps the lights and the film you made there.
+- **It's somewhere else?** Set `SKETCHCRAFT_RENDERCRAFT` to the full path of the program.
+- It works on a Mac, Windows or Linux computer, not on a phone or in the browser.
+
 ### Render with Blender
 
 The Render window also has **Render with Blender**. It renders the same view, size, quality and sun with Blender's
@@ -194,7 +241,8 @@ apart, or along a path you drew, looking ahead or at something.
 
 The **Layout** tab (or **File › Open in Layout**) is a sheet of paper with views of your model on it: plans,
 elevations and 3D views, to scale. **+ Add page** adds another page of the same paper. The pages stay live: change the
-model and they follow, and your 3D model stays open, so switch back to **Model** any time.
+model and they follow, and your 3D model stays open, so switch back to **Model** any time. A 3D view starts in perspective:
+clear its **Perspective** box, or give it a scale, for a parallel view drawn to scale.
 
 **File › Make blueprint (PDF)** and **Drawing sheets (PDF)** lay out views at
 true scale with a title block. Plans, elevations, sections and parallel 3D views are

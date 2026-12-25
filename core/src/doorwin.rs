@@ -103,7 +103,9 @@ fn script(kind: &str, w: f64, h: f64) -> Vec<Value> {
             json!({"cmd": "polygon", "points": [[0, 0, 0], [w, 0, 0], [w, 0, h], [0, 0, h]], "as": "w"}),
             json!({"cmd": "pushpull", "face": "@w", "distance": 0.08, "as": "front"}),
             json!({"cmd": "offset", "face": "@front", "distance": f, "as": "inner"}),
-            json!({"cmd": "pushpull", "face": "@inner", "distance": -0.06, "as": "glass"}),
+            // open right through, with one sheet of glass in it: the room shows through a clear pane
+            json!({"cmd": "pushpull", "face": "@inner", "distance": -0.08}),
+            json!({"cmd": "polygon", "points": [[f, -0.02, f], [w - f, -0.02, f], [w - f, -0.02, h - f], [f, -0.02, h - f]], "as": "glass"}),
             json!({"cmd": "end_group"}),
             json!({"cmd": "paint", "ids": ["@frame"], "color": [0.97, 0.97, 0.95]}),
             json!({"cmd": "material", "name": "Glass", "color": [0.45, 0.6, 0.72]}),
@@ -337,6 +339,7 @@ impl Model {
         let mut left = 0;
         for outline in &cuts.holes {
             crate::deadline::poll();
+            self.check_deadline()?;
             let Some(hole) = openings::find_hole(self, &scope, outline) else { continue };
             self.check_unlocked(&[hole.front])?;
             let before = scope.undo_point(self);
@@ -383,6 +386,7 @@ impl Model {
         scope.only_near(self, |m| {
             for (id, outline) in &outlines {
                 crate::deadline::poll();
+                m.check_deadline()?;
                 // before the host is looked for: a copy half in another opening's hole has none under its middle
                 m.refuse_clash(*id, outline, &scope)?;
                 let Some(host) = openings::host_under(m, &scope, outline) else { continue };
