@@ -12,6 +12,9 @@ What changed in each SketchCraft release, newest first. The format follows
   with thin partitions beside them, and a room's name or a door's leaf is no longer taken for a wall (#530).
 
 ### Fixed
+- **Map region no longer opens terminal windows on Windows.** Each piece of the map flashed one up and took the keyboard. The
+  same goes for making videos, Blender renders, DWG and IFC files, and plugin downloads. Moving the map now drops the pieces it
+  no longer shows, and closing it stops the rest. (Refs #971)
 - **LayOut pages look like they did in LayOut.** A `.layout` page now shows its coloured shapes and pictures on the sheet,
   not only its lines, with pictures the right way up. The page keeps its own border and title block, without one of ours
   drawn over it. (Refs #784, Refs #851)
