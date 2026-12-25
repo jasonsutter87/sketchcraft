@@ -147,6 +147,7 @@ export interface MaterialInfo {
   metalness?: number | null;
   glass?: boolean | null;
   emission?: number | null;
+  lamp?: { lumens: number; kelvin: number } | null;
   /** the other pictures of a PBR set, laid the way `texture` is (see core's `PbrMaps`) */
   maps?: { roughness?: string | null; metalness?: string | null; normal?: string | null; normalStrength: number } | null;
 }

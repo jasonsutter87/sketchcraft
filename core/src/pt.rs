@@ -19,6 +19,7 @@ use std::collections::HashMap;
 /// The same tracer on the graphics card, where there is one.
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 mod gpu;
+mod photometry;
 
 // ----- materials ------------------------------------------------------------------
 
@@ -34,6 +35,7 @@ enum Kind {
 struct Mat {
     kind: Kind,
     emission: f32,
+    front_only: bool,
     color: Vec3,
     rough: f32,
     /// 0 dielectric .. 1 metal (a scalar from the material, or 1 for a metal by name)
@@ -555,7 +557,8 @@ const SUN_COS: f32 = 0.99995;
 fn build_scene(m: &Model, o: &PtOpts) -> Scene {
     let mut mats: Vec<Mat> = Vec::new();
     let mut textures: Vec<Texture> = Vec::new();
-    let mut by_key: HashMap<String, u32> = HashMap::new();
+    let mut lamps = HashMap::new();
+    let mut by_key: HashMap<(bool, String), u32> = HashMap::new();
     let mut tex_by_name: HashMap<String, usize> = HashMap::new();
     let mut tris = Vec::new();
     let mut zmin = f32::MAX;
@@ -565,14 +568,23 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
     for f in faces {
         crate::deadline::poll();
         let name = f.material.clone().unwrap_or_default();
+        let mm = m.find_material(&name);
+        let lamp = mm.and_then(|mat| mat.lamp);
         let color = f.color.unwrap_or(DEFAULT);
         // an image laid on the face maps along the face: one entry per direction
-        let along_face = m.find_material(&name).and_then(|mm| mm.texture.as_ref()).map_or(false, |t| t.project.is_none());
+        let along_face = mm.and_then(|mm| mm.texture.as_ref()).map_or(false, |t| t.project.is_none());
         let n = f.normal.normalize_or_zero();
-        let key = if along_face { format!("{name}|{color:?}|{:.3},{:.3},{:.3}", n.x, n.y, n.z) } else { format!("{name}|{color:?}") };
-        let mat = *by_key.entry(key).or_insert_with(|| {
+        let key = if lamp.is_some() { name.clone() } else if along_face { format!("{name}|{color:?}|{:.3},{:.3},{:.3}", n.x, n.y, n.z) } else { format!("{name}|{color:?}") };
+        let mat = *by_key.entry((lamp.is_some(), key)).or_insert_with(|| {
             // asked for on the material, else guessed from its name
-            let mm = m.find_material(&name);
+            if let Some(lamp) = lamp {
+                let mat = mats.len() as u32;
+                lamps.insert(mat, (lamp.lumens, 0.0_f64));
+                mats.push(Mat { kind: if lamp.lumens > 0.0 { Kind::Light } else { Kind::Paint },
+                    emission: 0.0, front_only: true, color: if lamp.lumens > 0.0 { photometry::white(lamp.kelvin) } else { Vec3::from(color.map(srgb_to_linear)) },
+                    rough: 0.9, metal: 0.0, tex: None, maps: None });
+                return mat;
+            }
             let kind = match mm {
                 Some(x) if x.glass == Some(true) => Kind::Glass,
                 Some(x) if x.emission.is_some_and(|e| e > 0.0) => Kind::Light,
@@ -631,7 +643,7 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
             let metal = mm.and_then(|x| x.metalness).unwrap_or(if kind == Kind::Metal { 1.0 } else if maps.is_some_and(|k| k.metal.is_some()) { 1.0 } else { 0.0 });
             // Keep the historical brightness of lamps with emission 1 and lights inferred by name.
             let emission = mm.and_then(|m| m.emission).filter(|e| *e > 0.0).unwrap_or(1.0);
-            mats.push(Mat { kind, emission, color: lin, rough, metal, tex, maps });
+            mats.push(Mat { kind, emission, front_only: false, color: lin, rough, metal, tex, maps });
             (mats.len() - 1) as u32
         });
         let vc = crate::vertex_paint::CornerColors::of(&f);
@@ -643,7 +655,10 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
                 continue;
             }
             let mut tri = Tri::flat(a, b - a, c - a, n, mat);
-            if vc.any() {
+            if let Some((_, area)) = lamps.get_mut(&mat) {
+                // Measure before cutting so a section cannot concentrate the remaining light.
+                *area += (t[1] - t[0]).cross(t[2] - t[0]).length() * 0.5;
+            } else if vc.any() {
                 tri.tint = [vc.tint(t[0]), vc.tint(t[1]), vc.tint(t[2])].map(Vec3::from);
             }
             match cut {
@@ -669,9 +684,12 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
             }
         }
     }
+    for (i, (lumens, area)) in lamps {
+        mats[i as usize].emission = photometry::strength(lumens, area);
+    }
     smooth_normals(&mut tris);
     for cap in caps {
-        mats.push(Mat { kind: Kind::Paint, emission: 0.0, color: Vec3::from(cap.color.map(srgb_to_linear)), rough: 1.0, metal: 0.0, tex: None, maps: None });
+        mats.push(Mat { kind: Kind::Paint, emission: 0.0, front_only: false, color: Vec3::from(cap.color.map(srgb_to_linear)), rough: 1.0, metal: 0.0, tex: None, maps: None });
         let mat = (mats.len() - 1) as u32;
         for t in cap.tris {
             let (a, b, c) = (t[0].as_vec3(), t[1].as_vec3(), t[2].as_vec3());
@@ -827,7 +845,7 @@ fn lamp_indices(bvh: &Bvh, mats: &[Mat]) -> Vec<u32> {
 }
 
 /// Uniform triangle choice and uniform area on it, converted to density per solid angle.
-/// Lights are two-sided, just as when seen by the camera.
+/// Use the absolute cosine for the PDF. Photometric lights reject back-side contributions separately.
 fn lamp_pdf(t: &Tri, count: usize, wi: Vec3, distance: f32) -> f32 {
     let projected = t.e1.cross(t.e2).dot(wi).abs() * 0.5 * count as f32;
     if projected > 0.0 { (distance * distance / projected).min(1e18) } else { 0.0 }
@@ -944,6 +962,7 @@ impl Scene {
                 Kind::Light => {
                     let ti = hit.unwrap().1;
                     let light = &self.bvh.tris[ti];
+                    if self.mats[light.mat as usize].front_only && light.n.dot(d) >= 0.0 { break; }
                     let weight = bounce_pdf.map_or(1.0, |pdf| mis_weight(pdf, lamp_pdf(light, self.lamps.len(), d, t)));
                     l += beta * albedo * (6.0 * self.mats[light.mat as usize].emission * weight);
                     break;
@@ -1012,7 +1031,7 @@ impl Scene {
                 let wi = ray.normalize_or_zero();
                 let ci = ns.dot(wi);
                 let pe = lamp_pdf(lamp, count, wi, ray.length());
-                if pe > 1e-8 && ci > 0.0 && n.dot(wi) > 0.0 && self.bvh.hit(start, wi, 1e30).is_some_and(|(_, i)| i == ti) {
+                if (!self.mats[lamp.mat as usize].front_only || lamp.n.dot(wi) < 0.0) && pe > 1e-8 && ci > 0.0 && n.dot(wi) > 0.0 && self.bvh.hit(start, wi, 1e30).is_some_and(|(_, i)| i == ti) {
                     let (f, pb) = bsdf(ns, wo, wi, a, f0, diffuse, p_spec);
                     let tint = lamp.tint[0] * (1.0 - u) + lamp.tint[1] * (u - v) + lamp.tint[2] * v;
                     let le = self.material_at(ti, q, lamp.n).albedo * tint * (6.0 * self.mats[lamp.mat as usize].emission);

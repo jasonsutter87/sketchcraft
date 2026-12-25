@@ -3041,6 +3041,8 @@ export default {
   "materials.isLaid": "Dispuesto a lo largo de cada cara donde se aplica.",
   "materials.tileWidth": "Ancho del mosaico",
   "materials.pbr": "Conjunto PBR",
+  "materials.lamp": "Lámpara",
+  "materials.lampTip": "En el render nativo, las caras con este material comparten los lúmenes y emiten por delante. Kelvin define el color. Restaurar recupera el acabado original.",
   "materials.pbr.tip": "Imágenes de rugosidad, metalicidad y normales de un conjunto PBR gratuito (ambientCG, Poly Haven), colocadas igual que la imagen de color",
   "materials.roughness": "Rugosidad {v}",
   "materials.metalness": "Metalicidad {v}",

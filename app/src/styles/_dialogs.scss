@@ -26,6 +26,17 @@
   }
 }
 
+.lamp-material {
+  display: grid;
+  gap: 4px;
+  font-size: $font-m;
+
+  select {
+    min-width: 0;
+    width: 100%;
+  }
+}
+
 /* a PBR set's roughness, metalness and normal pictures in the Materials panel (a small preview, then Choose and Remove) */
 .pbr-set {
   margin-top: 8px;

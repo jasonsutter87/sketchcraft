@@ -181,7 +181,7 @@ impl Gpu {
                 v4(tu, w),
                 v4(tv, h),
                 v4(origin, m.emission),
-                [tex(maps.and_then(|k| k.rough)), tex(maps.and_then(|k| k.metal)), tex(maps.and_then(|k| k.normal)), 0.0],
+                [tex(maps.and_then(|k| k.rough)), tex(maps.and_then(|k| k.metal)), tex(maps.and_then(|k| k.normal)), if m.front_only { 1.0 } else { 0.0 }],
             ]);
         }
         let mut at = 0u32;
@@ -309,7 +309,7 @@ fn check_scene() -> Scene {
         let n = e1.cross(e2).normalize();
         [Tri::flat(a, e1, e1 + e2, n, mat), Tri::flat(a, e1 + e2, e2, n, mat)]
     };
-    let mat = |kind, color: [f32; 3], rough, metal| Mat { kind, emission: 1.0, color: color.into(), rough, metal, tex: None, maps: None };
+    let mat = |kind, color: [f32; 3], rough, metal| Mat { kind, emission: 1.0, front_only: false, color: color.into(), rough, metal, tex: None, maps: None };
     // the floor has soft corners and a vertex-colour tint, so the card's blending of both is compared too
     let soft = |mut t: Tri| {
         if t.mat == 0 {

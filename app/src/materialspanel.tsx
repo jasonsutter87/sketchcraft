@@ -110,6 +110,49 @@ function PbrSet({ material, run, onToast }: { material: MaterialInfo; run: Run; 
   );
 }
 
+/** Edit the named material without painting the selection. One command, one Undo. */
+function LampSettings({ materials, suggested, run, onToast }: { materials: MaterialInfo[]; suggested?: string | null; run: Run; onToast: (message: string) => void }) {
+  const { t } = useLocale();
+  const [name, setName] = useState("");
+  const active = materials.find((m) => m.name === name);
+  const lamp = active?.lamp;
+  const apply = async (settings: { lamp: NonNullable<MaterialInfo["lamp"]> } | { clear_lamp: true }) => {
+    if (!active) return;
+    const result = await run({ cmd: "material", name: active.name, ...settings });
+    if (result.ok) onToast(active.name + " · " + ("lamp" in settings ? `${settings.lamp.lumens} lm · ${settings.lamp.kelvin} K` : t("restore.restore")));
+  };
+  if (!materials.length) return null;
+  return (
+    <details className="build-options" data-testid="lamp-settings" onToggle={(event) => {
+      if (event.currentTarget.open && suggested && materials.some((m) => m.name === suggested)) setName(suggested);
+    }}>
+      <summary className="section-title">{t("materials.lamp")} · lm / K</summary>
+      <p>{t("materials.lampTip")}</p>
+      <label className="lamp-material">
+        <span>{t("cb.material")}</span>
+        <select value={active?.name ?? ""} onChange={(e) => setName(e.target.value)}>
+          <option value="">—</option>
+          {materials.map((m) => <option key={m.name} value={m.name}>{m.name}{m.lamp ? ` · ${m.lamp.lumens} lm` : ""}</option>)}
+        </select>
+      </label>
+      {active && (
+        <form key={JSON.stringify([name, lamp])} onSubmit={(event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          void apply({ lamp: { lumens: Number(data.get("lumens")), kelvin: Number(data.get("kelvin")) } });
+        }}>
+          <label className="field"><span>lm</span><input name="lumens" type="number" min={0} max={1000000} step="any" required defaultValue={lamp?.lumens ?? 800} /></label>
+          <label className="field"><span>K</span><input name="kelvin" type="number" min={2000} max={10000} required defaultValue={lamp?.kelvin ?? 2700} /></label>
+          <div className="row gap">
+            <button className="btn small" type="submit">{t("proj.apply")}</button>
+            {lamp && <button className="btn small ghost" type="button" onClick={() => void apply({ clear_lamp: true })}>{t("restore.restore")}</button>}
+          </div>
+        </form>
+      )}
+    </details>
+  );
+}
+
 /** Make what is picked see-through (glass in a window, a wall to look past): its own material at that opacity, so nothing
  *  else painted with the same one changes. One undo step when the slider is let go. */
 function SeeThrough({ scene, sel, run }: { scene: Scene; sel: Sel; run: Run }) {
@@ -219,6 +262,7 @@ export function Textures({
         ))}
       </div>
       <SeeThrough scene={scene} sel={sel} run={run} />
+      <LampSettings materials={scene.materials} suggested={scene.faces.find((f) => f.id === sel.faces[0])?.material ?? paintMaterial} run={run} onToast={onToast} />
       <div className="section-title">{t("materials.textures")}</div>
       <div className="swatches">
         {textures.map((m) => (

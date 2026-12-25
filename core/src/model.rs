@@ -455,6 +455,30 @@ fn yes() -> bool {
     true
 }
 
+/// Total front-side flux shared by the surfaces painted with one material.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "LampInput")]
+pub struct Lamp {
+    pub lumens: f32,
+    pub kelvin: u16,
+}
+
+#[derive(Deserialize)]
+struct LampInput {
+    lumens: f32,
+    kelvin: u16,
+}
+
+impl TryFrom<LampInput> for Lamp {
+    type Error = &'static str;
+    fn try_from(value: LampInput) -> Result<Self, Self::Error> {
+        if !(0.0..=1_000_000.0).contains(&value.lumens) || !(2000..=10000).contains(&value.kelvin) {
+            return Err("use 0–1000000 lumens and 2000–10000 kelvin");
+        }
+        Ok(Self { lumens: value.lumens, kelvin: value.kelvin })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Material {
     /// The color (for textures: the image's average color, used by renders).
@@ -477,6 +501,9 @@ pub struct Material {
     /// glows (a lamp, a screen): how bright, 0..100
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "unit_range::emission")]
     pub emission: Option<f32>,
+    /// Optional photometric override for the native path tracer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lamp: Option<Lamp>,
     /// pictures that vary the finish across the surface (a free PBR set: roughness, metalness, normal)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maps: Option<PbrMaps>,
@@ -537,7 +564,7 @@ impl PbrMaps {
 impl Default for Material {
     fn default() -> Self {
         // solid unless asked: a derived default would make new materials invisible
-        Material { color: [0.8, 0.8, 0.8], texture: None, opacity: 1.0, roughness: None, metalness: None, glass: None, emission: None, maps: None }
+        Material { color: [0.8, 0.8, 0.8], texture: None, opacity: 1.0, roughness: None, metalness: None, glass: None, emission: None, lamp: None, maps: None }
     }
 }
 

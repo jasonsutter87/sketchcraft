@@ -249,6 +249,10 @@ fn visible(p: vec3f, to: vec3f) -> vec3f {
 }
 
 // Triangle indices are packed in the first edges' spare lanes; the first second edge holds their count.
+fn emitting_side(ti: u32, m: u32, dir: vec3f) -> bool {
+  return mats[m + 5u].w == 0.0 || dot(cross(tris[ti + 1u].xyz, tris[ti + 2u].xyz), dir) < 0.0;
+}
+
 fn lamp_pdf(ti: u32, count: u32, wi: vec3f, distance_to_light: f32) -> f32 {
   let projected = abs(dot(cross(tris[ti + 1u].xyz, tris[ti + 2u].xyz), wi)) * 0.5 * f32(count);
   if (projected <= 0.0) { return 0.0; }
@@ -356,6 +360,7 @@ fn trace(o0: vec3f, d0: vec3f) -> Path {
     if (kind == LIGHT) {
       let ti = TS * hit.tri;
       let m = bitcast<u32>(tris[ti].w) * MAT;
+      if (!emitting_side(ti, m, d)) { break; }
       var weight = 1.0;
       if (bounce_pdf >= 0.0) { weight = mis(bounce_pdf, lamp_pdf(ti, lamps, d, t)); }
       out.light += beta * albedo * (6.0 * mats[m + 4u].w * weight);
@@ -414,8 +419,8 @@ fn trace(o0: vec3f, d0: vec3f) -> Path {
       let dir = ray / max(length(ray), 1e-12);
       let ci = dot(ns, dir);
       let pe = lamp_pdf(ti, lamps, dir, length(ray));
-      if (pe > 1e-8 && ci > 0.0 && dot(n, dir) > 0.0 && closest(start, dir, false).tri == index) {
-        let m = bitcast<u32>(tris[ti].w) * MAT;
+      let m = bitcast<u32>(tris[ti].w) * MAT;
+      if (emitting_side(ti, m, dir) && pe > 1e-8 && ci > 0.0 && dot(n, dir) > 0.0 && closest(start, dir, false).tri == index) {
         var color = mats[m].xyz;
         let tex = bitcast<u32>(mats[m + 1u].z);
         if (tex != NONE) {

@@ -27,3 +27,38 @@ and over MCP.
 
 ## R5: quality
 - Depth of field, portals for interiors, bloom, white balance
+
+## Lamps in the native renderer
+
+In Materials, open **Lamp · lm / K**, choose a named material and apply a flux
+and colour temperature. The defaults are 800 lm and 2700 K. Use 0 lm to turn
+the lamp off. Restore removes the override and brings back the previous finish.
+The same settings work in scripts, for example on a material called Bulb.
+
+```json
+{"cmd":"material","name":"Bulb","lamp":{"lumens":800,"kelvin":2700}}
+```
+
+Paint the outside of a bulb or the front of a diffuser. The material emits
+uniformly from its front faces, overriding texture, tint and glass during the
+native render. All visible instances painted with the same material share
+one total flux. Give independent fixtures distinct material names. Changing
+the visible area redistributes the flux. A section cut simply removes light
+from the cut-away portion. Opaque shades and grilles cast shadows.
+
+The native CPU and GPU tracers use a Lambertian source with luminance
+`lumens / (π × area in m²)` in cd/m². The blackbody approximation covers
+2000–10000 K and preserves luminance. The allowed flux is 0–1,000,000 lm.
+One scene-linear luminance unit represents 32 cd/m² before exposure. Each
+extra stop doubles the exposure multiplier. The existing relative sun, sky
+and HDRI settings, sample clipping and tone mapping limit absolute accuracy.
+Use this for visual comparisons, not as a calibrated lux meter.
+
+Live shows a glow cue. Blender and interchange formats retain the underlying
+material. Existing models keep their relative emission. A new explicit
+`emission` value switches back to that mode. To restore the saved finish
+without specifying a new value, use the following command.
+
+```json
+{"cmd":"material","name":"Bulb","clear_lamp":true}
+```

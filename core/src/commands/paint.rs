@@ -112,7 +112,10 @@ impl Engine {
                 std::fs::write(&path, serde_json::to_string_pretty(&skin)?)?;
                 json!({"path": path.to_string_lossy()})
             }
-            Command::Material { name, color, roughness, metalness, glass, emission, roughness_map, metalness_map, normal_map, normal_strength } => {
+            Command::Material { name, color, roughness, metalness, glass, emission, lamp, clear_lamp, roughness_map, metalness_map, normal_map, normal_strength } => {
+                if lamp.is_some() && (clear_lamp || emission.is_some() || glass == Some(true)) {
+                    bail!("set lamp separately from clear_lamp, emission or glass");
+                }
                 let mat = m.materials.entry(name.clone()).or_default();
                 if let Some(c) = color {
                     mat.color = c;
@@ -126,6 +129,11 @@ impl Engine {
                 }
                 if let Some(g) = glass {
                     mat.glass = Some(g);
+                }
+                if clear_lamp || emission.is_some() || glass == Some(true) {
+                    mat.lamp = None;
+                } else if lamp.is_some() {
+                    mat.lamp = lamp;
                 }
                 if let Some(e) = emission {
                     mat.emission = Some(if e.is_finite() { e.clamp(0.0, 100.0) } else { 0.0 });

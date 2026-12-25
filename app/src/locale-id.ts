@@ -3041,6 +3041,8 @@ export default {
   "materials.isLaid": "Diletakkan sepanjang setiap permukaan yang dicat.",
   "materials.tileWidth": "Lebar ubin",
   "materials.pbr": "Set PBR",
+  "materials.lamp": "Lampu",
+  "materials.lampTip": "Pada render bawaan, semua sisi depan dengan bahan ini berbagi lumen. Kelvin menentukan warna. Pulihkan mengembalikan lapisan semula.",
   "materials.pbr.tip": "Gambar kekasaran, logam, dan normal dari set PBR gratis (ambientCG, Poly Haven), dipasang seperti gambar warna",
   "materials.roughness": "Kekasaran {v}",
   "materials.metalness": "Logam {v}",

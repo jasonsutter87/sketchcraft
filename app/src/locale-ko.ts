@@ -3041,6 +3041,8 @@ export default {
   "materials.isLaid": "칠한 각 면을 따라 배치됨.",
   "materials.tileWidth": "타일 너비",
   "materials.pbr": "PBR 세트",
+  "materials.lamp": "램프",
+  "materials.lampTip": "내장 렌더러에서는 이 재질의 모든 앞면이 광속을 나눠 가집니다. 켈빈으로 색상을 설정합니다. 복원하면 원래 마감으로 돌아갑니다.",
   "materials.pbr.tip": "무료 PBR 세트(ambientCG, Poly Haven)의 거칠기, 금속성, 노멀 이미지를 색상 이미지와 같은 방식으로 입힙니다",
   "materials.roughness": "거칠기 {v}",
   "materials.metalness": "금속성 {v}",

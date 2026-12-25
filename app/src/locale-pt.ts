@@ -3041,6 +3041,8 @@ export default {
   "materials.isLaid": "Disposto ao longo de cada face em que é aplicado.",
   "materials.tileWidth": "Largura do ladrilho",
   "materials.pbr": "Conjunto PBR",
+  "materials.lamp": "Lâmpada",
+  "materials.lampTip": "No render nativo, todas as faces com este material dividem os lúmens e emitem pelo lado da frente. Kelvin define a cor. Restaurar recupera o acabamento original.",
   "materials.pbr.tip": "Imagens de rugosidade, metalicidade e normais de um conjunto PBR gratuito (ambientCG, Poly Haven), aplicadas como a imagem de cor",
   "materials.roughness": "Rugosidade {v}",
   "materials.metalness": "Metalicidade {v}",

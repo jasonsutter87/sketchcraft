@@ -1356,7 +1356,9 @@ export default function Viewport(props: Props) {
         const emit = new Float32Array(s.positions.length / 3);
         let any = false;
         for (let t = 0; t < s.triFace.length; t++) {
-          const e = infoOf.get(matByFace.get(s.triFace[t]) ?? "")?.emission;
+          const material = infoOf.get(matByFace.get(s.triFace[t]) ?? "");
+          // Live shows a glow cue. Only the path tracer integrates flux over world area.
+          const e = material?.lamp ? (material.lamp.lumens > 0 ? 3 : 0) : material?.emission;
           if (e && e > 0) {
             any = true;
             emit.fill(Math.min(e, 30) * 0.7, t * 3, t * 3 + 3); // Glow is 3: about twice the colour's own brightness, so it blooms

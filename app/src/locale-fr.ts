@@ -3041,6 +3041,8 @@ export default {
   "materials.isLaid": "Posée le long de chaque face sur laquelle elle est appliquée.",
   "materials.tileWidth": "Largeur de la tuile",
   "materials.pbr": "Jeu PBR",
+  "materials.lamp": "Lampe",
+  "materials.lampTip": "Dans le rendu natif, les faces de ce matériau se partagent les lumens et émettent par l’avant. Les kelvins règlent la couleur. Restaurez la finition pour annuler.",
   "materials.pbr.tip": "Images de rugosité, de métal et de normales d'un jeu PBR gratuit (ambientCG, Poly Haven), posées comme l'image de couleur",
   "materials.roughness": "Rugosité {v}",
   "materials.metalness": "Métallicité {v}",

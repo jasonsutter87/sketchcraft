@@ -3041,6 +3041,8 @@ export default {
   "materials.isLaid": "Ułożony wzdłuż każdej ściany, którą pomalowano.",
   "materials.tileWidth": "Szerokość kafla",
   "materials.pbr": "Zestaw PBR",
+  "materials.lamp": "Lampa",
+  "materials.lampTip": "W natywnym renderze przednie strony powierzchni z tym materiałem dzielą strumień świetlny. Kelwiny określają barwę. Przywróć odtwarza pierwotne wykończenie.",
   "materials.pbr.tip": "Obrazy chropowatości, metaliczności i normalnych z darmowego zestawu PBR (ambientCG, Poly Haven), ułożone tak jak obraz koloru",
   "materials.roughness": "Chropowatość {v}",
   "materials.metalness": "Metaliczność {v}",

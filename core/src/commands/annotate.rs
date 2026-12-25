@@ -431,6 +431,7 @@ impl Engine {
                         mat.roughness = roughness.map(|x| x.clamp(0.0, 1.0));
                         mat.metalness = metalness.map(|x| x.clamp(0.0, 1.0));
                         mat.glass = glass;
+                        mat.lamp = None;
                         mat.emission = emission.map(|x| x.clamp(0.0, 100.0));
                         m.materials.insert(name.clone(), mat);
                     }

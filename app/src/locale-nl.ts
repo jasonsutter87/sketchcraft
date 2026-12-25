@@ -3041,6 +3041,8 @@ export default {
   "materials.isLaid": "Langs elk vlak gelegd waarop het is geverfd.",
   "materials.tileWidth": "Tegelbreedte",
   "materials.pbr": "PBR-set",
+  "materials.lamp": "Lamp",
+  "materials.lampTip": "Bij de ingebouwde rendering delen alle voorkanten met dit materiaal de lumen. Kelvin bepaalt de kleur. Herstel zet de oorspronkelijke afwerking terug.",
   "materials.pbr.tip": "Ruwheid-, metaal- en normaalafbeeldingen uit een gratis PBR-set (ambientCG, Poly Haven), gelegd zoals de kleurafbeelding",
   "materials.roughness": "Ruwheid {v}",
   "materials.metalness": "Metaalgehalte {v}",
