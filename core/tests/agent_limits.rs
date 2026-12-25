@@ -46,7 +46,7 @@ fn room(name: &str) -> (Room, u64, u64) {
 }
 
 fn limits(live: &Live, only: &[u64], ask: bool, record: Option<PathBuf>) -> Limited {
-    Limited::new(Limits { only: only.iter().map(|i| *i as _).collect(), ask_deletes: ask, may_delete: vec![], record }, &live.engine.model)
+    Limited::new(Limits { only: only.iter().map(|i| *i as _).collect(), ask_deletes: ask, record, ..Default::default() }, &live.engine.model)
 }
 
 /// (refused, the reply's text)
@@ -261,4 +261,104 @@ fn a_yes_is_for_what_was_named_only() {
     let l = Limited::new(Limits { ask_deletes: true, may_delete: vec![drive as _], ..Default::default() }, &r.live.engine.model);
     refused(&mut r, &l, "Car", json!([{"cmd": "delete", "ids": [car]}]));
     done(&mut r, &l, json!([{"cmd": "delete", "ids": [drive]}]));
+}
+
+/// The keys a refusal gave, for a yes.
+fn keys_of(r: &mut Room, l: &Limited, cmds: Value) -> Vec<String> {
+    let (bad, text) = run(r, l, cmds);
+    assert!(bad, "{text}");
+    let v: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    v["things"].as_array().unwrap().iter().filter_map(|t| t["key"].as_str().map(String::from)).collect()
+}
+
+#[test]
+fn what_has_no_id_of_its_own_needs_a_yes_and_gets_one_by_name() {
+    let (mut r, _, _) = room("extras");
+    ok(&mut r.live, json!({"cmd": "section_plane", "origin": [0, 0, 0.5], "normal": [0, 0, 1]}));
+    for n in ["Street", "Yard, back"] {
+        ok(&mut r.live, json!({"cmd": "save_view", "name": n, "eye": [9, 9, 9], "target": [0, 0, 0]}));
+    }
+    let plane = r.live.engine.model.sections[0].id;
+    let l = limits(&r.live, &[], true, None);
+    let (bad, _) = run(&mut r, &l, json!([{"cmd": "section_edit", "id": plane, "delete": true}]));
+    assert!(bad && r.live.engine.model.sections.len() == 1);
+    let gone = json!([{"cmd": "delete_view", "name": "Yard, back"}]);
+    let keys = keys_of(&mut r, &l, gone.clone());
+    assert_eq!(keys.len(), 1);
+    assert_eq!(sketchcraft::agentscope::keys(&keys.join(",")), Some(keys.clone()));
+    let l = Limited::new(Limits { ask_deletes: true, may_delete_also: keys, ..Default::default() }, &r.live.engine.model);
+    done(&mut r, &l, gone);
+    let (bad, _) = run(&mut r, &l, json!([{"cmd": "delete_view", "name": "Street"}]));
+    assert!(bad, "a yes to one scene is not a yes to the next");
+    for s in ["", "--only", "a b", "Loose", "loose,"] {
+        assert_eq!(sketchcraft::agentscope::keys(s), None, "{s:?}");
+    }
+}
+
+#[test]
+fn a_yes_for_one_copy_leaves_the_others_as_they_are() {
+    let (mut r, car, _) = room("copy");
+    let first = ok(&mut r.live, json!({"cmd": "make_component", "ids": [car], "name": "Chair"}));
+    let second = ok(&mut r.live, json!({"cmd": "place", "component": first["component"], "at": [0, 5, 0]}))["instance"].as_u64().unwrap();
+    let def = r.live.engine.model.instances[&(second as _)].def;
+    let faces: Vec<_> = r.live.engine.model.definitions[&def].model.faces.keys().copied().collect();
+    let l = Limited::new(Limits { ask_deletes: true, may_delete: vec![first["instance"].as_u64().unwrap() as _], ..Default::default() }, &r.live.engine.model);
+    refused(&mut r, &l, "Chair", json!([{"cmd": "edit", "id": second}, {"cmd": "delete", "ids": faces}, {"cmd": "close", "all": true}]));
+    done(&mut r, &l, json!([{"cmd": "delete", "ids": [first["instance"]]}]));
+}
+
+#[test]
+fn the_agent_can_take_its_own_changes_of_form_back() {
+    let (mut r, car, drive) = room("back");
+    let slab = ok(&mut r.live, json!({"cmd": "make_component", "ids": [drive], "name": "Slab"}))["instance"].as_u64().unwrap();
+    let def = r.live.engine.model.instances[&(slab as _)].def;
+    let l = limits(&r.live, &[], true, None);
+    done(&mut r, &l, json!([{"cmd": "make_component", "ids": [car], "name": "Car"}]));
+    done(&mut r, &l, json!([{"cmd": "undo"}]));
+    done(&mut r, &l, json!([{"cmd": "explode", "id": slab}]));
+    done(&mut r, &l, json!([{"cmd": "undo"}]));
+    // back in its first form, it is as safe as before
+    let faces: Vec<_> = r.live.engine.model.definitions[&def].model.faces.keys().copied().collect();
+    refused(&mut r, &l, "Slab", json!([{"cmd": "edit", "id": slab}, {"cmd": "delete", "ids": faces}, {"cmd": "close"}]));
+    refused(&mut r, &l, "Car", json!([{"cmd": "delete", "ids": [car]}]));
+    // all that was in it is in the model itself now, so the empty component may go; what came out of it may not
+    done(&mut r, &l, json!([{"cmd": "explode", "id": slab}]));
+    done(&mut r, &l, json!([{"cmd": "purge"}]));
+    let out: Vec<_> = r.live.engine.model.faces.iter().filter(|(_, f)| f.group != Some(car as _)).map(|(id, _)| *id).collect();
+    let (bad, text) = run(&mut r, &l, json!([{"cmd": "delete", "ids": out}]));
+    assert!(bad, "{text}");
+}
+
+#[test]
+fn taking_a_door_out_asks_about_the_door_and_not_the_wall() {
+    let (mut r, _, drive) = room("door");
+    ok(&mut r.live, json!({"cmd": "scale", "ids": [drive], "center": [5, 0, 0], "factor": [4, 0.2, 3]}));
+    let face = r.live.engine.model.faces.iter().find(|(id, f)| f.group == Some(drive as _) && r.live.engine.model.normal(**id).y < -0.9).map(|(id, _)| *id).unwrap();
+    let door = ok(&mut r.live, json!({"cmd": "opening", "kind": "window", "host": face, "at": [7, 0, 1.5], "width": 1, "height": 1}));
+    let door = door["instance"].as_u64().or_else(|| door["ids"][0].as_u64()).unwrap_or_else(|| panic!("{door}"));
+    let l = limits(&r.live, &[], true, None);
+    let gone = json!([{"cmd": "delete", "ids": [door]}]);
+    let (bad, text) = run(&mut r, &l, gone.clone());
+    let v: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    assert!(bad && v["things"].as_array().unwrap().len() == 1 && v["things"][0]["id"] == door, "{text}");
+    let l = Limited::new(Limits { ask_deletes: true, may_delete: vec![door as _], ..Default::default() }, &r.live.engine.model);
+    done(&mut r, &l, gone);
+    let wall = a_face(&r, drive);
+    refused(&mut r, &l, "Drive", json!([{"cmd": "delete", "ids": [wall]}]));
+}
+
+#[test]
+fn a_yes_to_a_loose_face_is_not_one_to_the_next() {
+    let (mut r, _, _) = room("loose");
+    let [a, b] = [20.0, 30.0].map(|x| ok(&mut r.live, json!({"cmd": "rect", "from": [x, 0, 0], "to": [x + 1.0, 1, 0]}))["face"].clone());
+    let l = limits(&r.live, &[], true, None);
+    // a new group round it doesn't make it the agent's
+    refused(&mut r, &l, "", json!([{"cmd": "group", "ids": [a], "name": "Mine"}, {"cmd": "undo"}, {"cmd": "delete", "ids": [a]}]));
+    let keys = keys_of(&mut r, &l, json!([{"cmd": "delete", "ids": [a]}]));
+    let l = Limited::new(Limits { ask_deletes: true, may_delete_also: keys, ..Default::default() }, &r.live.engine.model);
+    refused(&mut r, &l, "", json!([{"cmd": "delete", "ids": [b]}]));
+    done(&mut r, &l, json!([{"cmd": "delete", "ids": [a]}]));
+    done(&mut r, &l, json!([{"cmd": "group", "ids": [b], "name": "Mine"}]));
+    let mine = *r.live.engine.model.groups.iter().find(|(_, g)| g.name == "Mine").unwrap().0;
+    refused(&mut r, &l, "Mine", json!([{"cmd": "delete", "ids": [mine]}]));
 }

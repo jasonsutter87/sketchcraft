@@ -179,8 +179,8 @@ async fn agent_ask(app: tauri::AppHandle, ask: agents::Ask, on: tauri::ipc::Chan
 
 #[cfg(desktop)]
 #[tauri::command(async)]
-fn agent_stop(agents: tauri::State<agents::Agents>) {
-    agents.stop();
+fn agent_stop(agents: tauri::State<agents::Agents>, run: u64) {
+    agents.stop(run);
 }
 
 /// The AI panel's "Undo this": take one answer's changes back, and leave what the person did since.
@@ -735,7 +735,7 @@ pub fn run() {
                 }
                 #[cfg(desktop)]
                 if let Some(a) = app.try_state::<agents::Agents>() {
-                    a.stop();
+                    a.stop(u64::MAX);
                 }
                 sketchcraft::helper::kill_all();
             }

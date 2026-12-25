@@ -6,7 +6,7 @@ import { useSyncExternalStore } from "react";
 /** Something pinned: the only thing the agent may change. */
 export type Pin = { id: number; name: string };
 /** One thing the agent was stopped at, or asked for. No id: loose lines and faces, a material, a setting. */
-export type Thing = { kind: string; id?: number; name: string };
+export type Thing = { kind: string; id?: number; name: string; /** what a yes to deleting it is given by, without an id */ key?: string };
 /** A part before and after (the engine's `parts`). */
 export type Part = { id: number; name: string; material?: string | null; extent?: number[]; origin?: number[] };
 export type Change = { kind: "size" | "material" | "name"; of?: string; was: string; now: string } | { kind: "moved"; of?: string; now: string } | { kind: "added" | "removed"; now: string };
@@ -65,19 +65,27 @@ export function hear(turn: Turn, e: AgentEvent, name: (id: number) => string | n
 
 function merged(old: Turn["wants"], del: boolean, things: Thing[]): Turn["wants"] {
   const all = [...(old?.things ?? [])];
-  for (const t of things) if (!all.some((x) => x.kind === t.kind && x.id === t.id && x.name === t.name)) all.push(t);
+  for (const t of things) if (!all.some((x) => x.kind === t.kind && x.id === t.id && x.name === t.name && x.key === t.key)) all.push(t);
   return { delete: !!old?.delete || del, things: all };
 }
 
+/** What may be deleted: ids, and the engine's keys for what has none. */
+export type Yes = { mayDelete: number[]; mayDeleteAlso: string[] };
+
 /** What a yes allows: more pins, the whole model (when something without an id is meant), or deleting just what was named. */
-export function allowed(wants: NonNullable<Turn["wants"]>, pins: Pin[]): { pins: Pin[]; deletes: boolean; mayDelete: number[] } {
+export function allowed(wants: NonNullable<Turn["wants"]>, pins: Pin[]): { pins: Pin[] } & Yes {
   const more = wants.things.filter((t) => t.kind === "object" && t.id != null);
-  // a scene, a page, a loose line: there is no id to name it to the engine by
-  const all = more.length < wants.things.length;
-  const yes = { deletes: !!wants.delete && all, mayDelete: wants.delete && !all ? more.map((t) => t.id!) : [] };
-  if (!pins.length || all) return { pins: [], ...yes };
+  const yes = { mayDelete: wants.delete ? more.map((t) => t.id!) : [], mayDeleteAlso: wants.delete ? wants.things.flatMap((t) => t.key ?? []) : [] };
+  if (!pins.length || more.length < wants.things.length) return { pins: [], ...yes };
   return { pins: [...pins, ...more.filter((t) => !pins.some((p) => p.id === t.id)).map((t) => ({ id: t.id!, name: t.name }))], ...yes };
 }
+
+/** How many things a button names; the rest are "…". */
+const MOST_NAMES = 6;
+export const listed = (names: string[]) => {
+  const all = [...new Set(names)];
+  return all.length > MOST_NAMES ? `${all.slice(0, MOST_NAMES).join(", ")}…` : all.join(", ");
+};
 
 /** Would a yes let go of the pin? The button says so then. */
 export const opensAll = (wants: NonNullable<Turn["wants"]>, pins: Pin[]) => pins.length > 0 && allowed(wants, pins).pins.length === 0;

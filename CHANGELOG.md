@@ -16,7 +16,7 @@ opened inside components and swapped in place.
   and say what you want ("make it 5.2 m long and dark green"). Only what you picked can change, deleting needs your yes,
   and each answer shows what changed with an **Undo this** of its own. No SketchCraft account, credits or key (#947).
 - **The desktop app is an MCP server too.** The installed program answers `mcp --doc ...`, and the server has
-  `--only`, `--ask-deletes` and `--may-delete` to limit what an agent may change.
+  `--only`, `--ask-deletes`, `--may-delete` and `--may-delete-also` to limit what an agent may change.
 - **Night renders and lighting per scene.** Render after sunset with Real sun, or choose Night, Moonlight or Artificial
   lighting in More settings. Save a scene there to recall its camera, lighting, size and quality with the model.
 - **A new screen for phones.** The model fills it. Your five main tools are under your thumb, with the rest behind
