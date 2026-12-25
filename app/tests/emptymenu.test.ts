@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anythingHidden, emptySpaceItems } from "../src/emptymenu";
+import { anythingHidden, emptySpaceItems, SAVE_SCENE } from "../src/emptymenu";
 import type { MenuAction } from "../src/menuactions";
 
 const acts = (over: Record<string, Partial<MenuAction>> = {}) => {
@@ -38,6 +38,16 @@ describe("the right-click menu on empty space", () => {
     const { out } = acts();
     delete out["edit.pasteinplace"];
     expect(emptySpaceItems(out, true).map((i) => i.label)).not.toContain("Paste in place");
+  });
+  it("offers Save as scene under Camera, when the app gives it an action", () => {
+    const { out, ran } = acts();
+    expect(emptySpaceItems(out, true).some((i) => i.labelId === "render.saveScene")).toBe(false);
+    const items = emptySpaceItems({ ...out, [SAVE_SCENE]: { run: () => void ran.push(SAVE_SCENE), enabled: true } }, true);
+    const at = items.findIndex((i) => i.labelId === "render.saveScene");
+    expect(items.slice(0, at).filter((i) => i.heading).pop()?.label).toBe("Camera");
+    expect(items[at].disabled).toBe(false);
+    items[at].run();
+    expect(ran).toEqual([SAVE_SCENE]);
   });
   it("finds hidden things", () => {
     const none = { faces: [{ hidden: false }], groups: [], instances: [] };

@@ -251,12 +251,44 @@
   }
 }
 
+/* the scene just saved: its tab wears a ring for a few seconds (a shape, not only a color), and pulses once where motion
+   is welcome. The ring is drawn inside the tab, so nothing moves and a bar that scrolls doesn't clip it. */
+.app .views .su-scene.saved {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  outline: 2px solid var(--accent-ink);
+  outline-offset: -2px;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: scene-saved 0.7s ease-out;
+  }
+}
+@keyframes scene-saved {
+  from {
+    box-shadow: inset 0 0 0 7px var(--accent);
+  }
+  to {
+    box-shadow: inset 0 0 0 0 var(--accent);
+  }
+}
+
+/* one row with more scenes than fit scrolls sideways (a wheel does it too), with no scroll bar to add height */
+@mixin views-one-row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 /* the Vertical layout's view bar sits at the bottom between the tool strip and the Value box (_workspaces.scss), a
    narrower space, so it folds sooner there */
 @container (max-width: 1270px) {
   @media (pointer: fine) {
     .app.dock-left:not(.web-layout) .views {
-      flex-wrap: nowrap;
+      @include views-one-row;
 
       .views-more {
         display: block;
@@ -275,7 +307,7 @@
 
 @container (max-width: 960px) {
   .app:not(.dock-classic) .views {
-    flex-wrap: nowrap;
+    @include views-one-row;
 
     .views-more {
       display: block;

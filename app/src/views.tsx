@@ -47,20 +47,24 @@ function SectionList({ scene, run }: { scene: Scene; run: Run }) {
   );
 }
 
-export function Views({ scene, run, camera, goTo, onMatchPhoto, onPhotoModel, onPhotoScan, onRefImage, selected = [] }: { scene: Scene; run: Run; camera: () => Cam; goTo: (c: Cam & { photo?: string }) => void; onMatchPhoto: (f: File) => void; onPhotoModel: () => void; onPhotoScan: () => void; onRefImage: () => void; selected?: number[] }) {
+export function Views({ scene, run, saveScene, goTo, onMatchPhoto, onPhotoModel, onPhotoScan, onRefImage, selected = [] }: { scene: Scene; run: Run; /** save the view under this name (none: it asks); the name saved, or null */ saveScene: (name: string, only?: number[]) => Promise<string | null>; goTo: (c: Cam & { photo?: string }) => void; onMatchPhoto: (f: File) => void; onPhotoModel: () => void; onPhotoScan: () => void; onRefImage: () => void; selected?: number[] }) {
   const { t } = useLocale();
   const [name, setName] = useState("");
   const photoInput = useRef<HTMLInputElement>(null);
   /** `only`: a scene that shows just the selection, and hides what is drawn later (#229) */
   const save = async (only?: number[]) => {
-    const n = name.trim() || t("views.viewDefault").replace("{n}", () => String(String(scene.views.length + 1)));
-    await run({ cmd: "save_view", name: n, ...camera(), ...(only ? { only } : {}) });
-    setName("");
+    // not saved (cancelled, or an error): the name stays in the box to try again
+    const proposed = name.trim() || t("views.viewDefault").replace("{n}", () => String(scene.views.length + 1));
+    if (await saveScene(proposed, only)) setName((current) => current === name ? "" : current);
   };
   return (
     <>
       <div className="row">
-        <input className="num wide-input" placeholder={t("views.namePlaceholder")} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} />
+        <input className="num wide-input" placeholder={t("views.namePlaceholder")} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          e.stopPropagation(); // don't let this Enter answer the overwrite prompt it opens
+          if (!e.repeat) void save();
+        }} />
         <button className="btn small" onClick={() => save()}>
           <Icons.plus /> {t("menu.save")}
         </button>

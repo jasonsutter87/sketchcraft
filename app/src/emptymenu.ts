@@ -12,6 +12,9 @@ export function anythingHidden(scene: { faces: { hidden: boolean }[]; groups: { 
 /** [action id, label id, English label] for each entry that runs a menu action */
 type Entry = [string, string, string];
 
+/** the one entry no menu of the menu bar has: App.tsx adds its action beside theirs */
+export const SAVE_SCENE = "scene.save";
+
 const VIEWS = ["iso", "top", "front", "right", "back", "left"];
 
 export function emptySpaceItems(actions: Record<string, MenuAction>, hidden: boolean): MenuItem[] {
@@ -30,6 +33,7 @@ export function emptySpaceItems(actions: Record<string, MenuAction>, hidden: boo
   heading("Camera", "menu.camera");
   add(["view.perspective", "menu.perspective", "Perspective"]);
   add(["view.parallel", "menu.parallel", "Parallel projection"]);
+  add([SAVE_SCENE, "render.saveScene", "Save as scene…"]);
   heading("Standard views", "menu.standardViews");
   for (const v of VIEWS) add([`view.${v}`, `menu.view.${v}`, v[0].toUpperCase() + v.slice(1)]);
   heading("Style", "menu.style");

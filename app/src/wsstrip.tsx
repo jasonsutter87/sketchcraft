@@ -5,7 +5,6 @@
 import { useEffect, useState } from "react";
 import { useLevels } from "./floorspanel";
 import { FLOOR_NAMES } from "./floornames";
-import { ask } from "./ask";
 import { useLocale } from "./locale";
 import { type Reply, type Scene } from "./engine";
 import { contextItems } from "./contextmenu";
@@ -36,15 +35,15 @@ interface Props {
     animation: () => void;
     /** go to a scene with everything it remembers */
     showView: (v: { name: string; eye: [number, number, number]; target: [number, number, number]; fov: number; photo?: string | null }) => void;
-    /** the style and section to remember in a new scene */
-    sceneProps: () => Record<string, unknown>;
+    /** ask for a name and save the view as a scene: the name saved, or null */
+    saveScene: () => Promise<string | null>;
     /** open Tools > Round corner… */
     roundCorner?: () => void;
   };
 }
 
 /** Where the strip is one row that scrolls (docked above the model, #601), a mouse wheel scrolls it sideways: it has no scroll bar. */
-function wheelSideways(e: React.WheelEvent<HTMLElement>) {
+export function wheelSideways(e: React.WheelEvent<HTMLElement>) {
   const strip = e.currentTarget;
   if (strip.scrollWidth > strip.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) strip.scrollLeft += e.deltaY;
 }
@@ -162,7 +161,7 @@ function ShapeStrip({ scene, sel, setSel, run, api, actions }: Props) {
   );
 }
 
-function PrevizStrip({ scene, run, api, actions }: Props) {
+function PrevizStrip({ scene, run, actions }: Props) {
   const { t } = useLocale();
   const [on, setOn] = useState<string | null>(null);
   return (
@@ -184,11 +183,8 @@ function PrevizStrip({ scene, run, api, actions }: Props) {
       <button
         title={t("wsstrip.saveSceneTip")}
         onClick={async () => {
-          const name = await ask(t("wsstrip.nameScene"), t("wsstrip.sceneDefault").replace("{n}", () => String(String(scene.views.length + 1))));
-          if (name && api.current) {
-            const r = await run({ cmd: "save_view", name, ...api.current.camera(), ...actions.sceneProps() });
-            if (r.ok) setOn(name);
-          }
+          const name = await actions.saveScene();
+          if (name) setOn(name);
         }}
       >
         {t("wsstrip.addScene")}

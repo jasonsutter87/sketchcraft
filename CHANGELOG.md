@@ -6,6 +6,11 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Save as scene… in the right-click menu**, under Camera, on empty space in the view.
+- **Saved scene confirmation.** The Views panel, Previz, Render and the right-click menu ask before replacing a scene.
+  After saving, the scene tab scrolls into sight and stays highlighted alongside a brief confirmation.
+
 ### Changed
 - **Blueprint trace reads scans far better.** On our test scans it now finds every staircase (it found about one in three),
   almost every door it reports is a door, and it sees more of the windows. Outside walls thicker than about 27 cm are found,
