@@ -1190,7 +1190,8 @@ function ModelingApp() {
   const level = scene ? levelKey(scene) : "";
   const levelSeen = useRef(level);
   useEffect(() => {
-    if (levelSeen.current && levelSeen.current !== level) setSel(EMPTY);
+    // (a plugin opens and closes groups as it builds: what it selected at the end stays)
+    if (levelSeen.current && levelSeen.current !== level && !pluginPick.current) setSel(EMPTY);
     levelSeen.current = level;
   }, [level]);
   const animSel = scene?.editing != null ? EMPTY : sel;
@@ -1200,7 +1201,8 @@ function ModelingApp() {
     if (!scene) return;
     const shown = selectable(scene);
     // a model asked for before a plugin selected what it built may not have it yet; the next one does
-    const pick = pluginPick.current && sceneAsked.current < pluginPick.current.at ? pluginPick.current.sel : EMPTY;
+    if (pluginPick.current && sceneAsked.current >= pluginPick.current.at) pluginPick.current = null;
+    const pick = pluginPick.current?.sel ?? EMPTY;
     const f = new Set([...shown.faces.map((x) => x.id), ...pick.faces]);
     const e = new Set([...shown.edgeList.map((x) => x.id), ...pick.edges]);
     const g = new Set([...shown.groups.map((x) => x.id), ...pick.groups]);
