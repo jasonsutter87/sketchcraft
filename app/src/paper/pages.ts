@@ -33,6 +33,8 @@ export interface SheetInfo {
   order: number;
   fields: Record<string, string>;
   issued: number;
+  /** it brings its own border and title block (an imported LayOut page): none of ours is drawn */
+  plain?: boolean;
   items: SheetItemInfo[];
 }
 

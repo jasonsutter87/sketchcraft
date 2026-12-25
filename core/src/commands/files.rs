@@ -4,7 +4,7 @@
 use super::*;
 
 fn layout_result(r: crate::sketchup_layout::LayoutResult, group: Option<Id>) -> Value {
-    json!({"group": group, "pages": r.pages, "page_names": r.page_names, "layers": r.layers, "faces": r.faces, "edges": r.edges, "labels": r.labels, "dimensions": r.dimensions, "images": r.images, "fills": r.fills, "skipped": r.skipped, "units": r.units, "focus": [r.focus[0].to_array(), r.focus[1].to_array()]})
+    json!({"group": group, "pages": r.pages, "page_names": r.page_names, "layers": r.layers, "faces": r.faces, "edges": r.edges, "labels": r.labels, "dimensions": r.dimensions, "images": r.images, "fills": r.fills, "skipped": r.skipped, "unsupported": r.unsupported, "units": r.units, "focus": [r.focus[0].to_array(), r.focus[1].to_array()]})
 }
 
 impl Engine {

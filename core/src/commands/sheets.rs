@@ -879,7 +879,7 @@ impl Engine {
                     .iter()
                     .map(|(id, s)| {
                         let items: Vec<Value> = m.sheet_items.iter().filter(|(_, i)| i.sheet() == Some(**id)).map(|(k, i)| item_json(k, i)).collect();
-                        json!({"id": id, "name": s.name, "number": s.number, "paper": {"w_mm": s.paper.w_mm, "h_mm": s.paper.h_mm, "name": s.paper.name}, "order": s.order, "title_block": s.title_block, "fields": s.fields, "issued": s.issued.len(), "items": items})
+                        json!({"id": id, "name": s.name, "number": s.number, "paper": {"w_mm": s.paper.w_mm, "h_mm": s.paper.h_mm, "name": s.paper.name}, "order": s.order, "title_block": s.title_block, "fields": s.fields, "plain": s.extra.get(crate::drafting::PLAIN_SHEET) == Some(&json!(true)), "issued": s.issued.len(), "items": items})
                     })
                     .collect();
                 let unsupported: Vec<Value> = m.sheet_items.iter().filter(|(_, i)| i.is_raw()).map(|(k, i)| json!({"id": k, "kind": i.kind_name(), "sheet": i.sheet()})).collect();
@@ -983,7 +983,7 @@ pub(super) fn page_of(m: &Model, sheet: Id) -> PageSpec {
     let mut texts: Vec<(i32, Id, &Text)> = m.sheet_items.iter().filter_map(|(id, i)| if let SheetItem::Known(ItemKind::Text(t)) = &**i { (t.sheet == sheet).then_some((t.z, *id, t)) } else { None }).collect();
     texts.sort_by_key(|(z, id, _)| (*z, *id));
     let texts = texts.iter().map(|(_, _, t)| super::tables::text_draw(t)).collect();
-    PageSpec { title: s.name.clone(), viewports: vps.iter().map(|(_, _, v)| spec_of(m, v)).collect(), table: Vec::new(), paper: None, size_mm: Some([s.paper.w_mm, s.paper.h_mm]), dims, lines, texts, tables }
+    PageSpec { title: s.name.clone(), viewports: vps.iter().map(|(_, _, v)| spec_of(m, v)).collect(), table: Vec::new(), paper: None, size_mm: Some([s.paper.w_mm, s.paper.h_mm]), dims, lines, texts, tables, plain: s.extra.get(crate::drafting::PLAIN_SHEET) == Some(&json!(true)) }
 }
 
 /// The page description of an old-style viewport becomes a saved viewport. What the saved form has no field for
@@ -1088,6 +1088,9 @@ pub(super) fn viewport_to_spec(v: &Viewport) -> ViewportSpec {
         }
     }
     s.scene = v.scene.clone();
+    // only while it looks straight down at the page: turned to look at something else, it is a drawing like any other
+    let down = matches!(&v.view, ViewKind::View3d { eye, target, .. } if (eye[0] - target[0]).hypot(eye[1] - target[1]) < 1e-3 && eye[2] > target[2]);
+    s.page_art = down && v.extra.get(crate::drafting::PAGE_ART) == Some(&json!(true));
     s
 }
 

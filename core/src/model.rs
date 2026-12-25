@@ -1736,7 +1736,7 @@ impl Model {
 
     /// The faces of `result` (polygons on `parent`'s plane, from a boolean in the 2D basis of that plane), made of
     /// vertices already there where they land on one of `parent`'s or `near`, else new ones. They take `parent`'s
-    /// material and group; nothing is inserted yet.
+    /// material, picture placement and group; nothing is inserted yet.
     fn pieces_of(&mut self, parent: &Face, result: &geo::MultiPolygon<f64>, near: &[Id], look: &mut Lookup) -> Result<Vec<Face>> {
         let fp = self.pts(&parent.outer);
         let n = geom::newell(&fp);
@@ -1839,7 +1839,7 @@ impl Model {
                 continue;
             }
             for (outer, holes) in self.part_where_touching(outer, holes, u, v) {
-                pieces.push(Face { outer, holes, material: parent.material.clone(), back_material: parent.back_material.clone(), group: parent.group, ..Default::default() });
+                pieces.push(Face { outer, holes, material: parent.material.clone(), back_material: parent.back_material.clone(), group: parent.group, tex: parent.tex.clone(), ..Default::default() });
             }
         }
         Ok(pieces)

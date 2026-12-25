@@ -74,8 +74,8 @@ files saved by SketchUp Make 2017. You get the geometry, groups, components, col
 - **SketchUp LayOut documents.** `.layout` files open directly in the desktop, browser and phone apps, and the Layout
   workspace opens with them: every page is a sheet showing the page at its own size. The page's linework and filled
   shapes are geometry, text and dimensions are editable annotations, and pictures are textured faces. LayOut layers become
-  tags. Linear dimensions keep the values and drawing scale shown on the sheet; radial dimensions and other LayOut-only
-  entities are not imported yet.
+  tags. Linear dimensions keep the values and drawing scale shown on the sheet; SketchUp model views (open the
+  `.skp` itself for those), radial dimensions and other LayOut-only entities are not imported yet.
 - Other CAD and BIM formats: DXF, DWG and IFC ([Files](05-files.md)).
 
 If a file does not open, write it up on the [issue tracker](https://github.com/jasonsutter87/sketchcraft/issues) (there

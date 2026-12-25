@@ -11,6 +11,17 @@ What changed in each SketchCraft release, newest first. The format follows
   almost every door it reports is a door, and it sees more of the windows. Outside walls thicker than about 27 cm are found,
   with thin partitions beside them, and a room's name or a door's leaf is no longer taken for a wall (#530).
 
+### Fixed
+- **LayOut pages look like they did in LayOut.** A `.layout` page now shows its coloured shapes and pictures on the sheet,
+  not only its lines, with pictures the right way up. The page keeps its own border and title block, without one of ours
+  drawn over it. (Refs #784, Refs #851)
+- **Text from LayOut files keeps every character:** curly quotes, accents, symbols such as ⌀, and languages such as Korean.
+  Line breaks inside the file no longer split a sentence. (Refs #784)
+- **Bringing in a second LayOut file leaves the first alone.** A see-through fill no longer changes the same colour
+  elsewhere in the model, and the new pages come after the ones already there. (Refs #784)
+- **LayOut import says what it left out.** A page made only of SketchUp model views, which aren't read yet, says so and
+  points to the `.skp`, instead of a message that didn't say why. (Refs #784)
+
 ## [0.3.27] - 2026-12-24
 
 The hands-on version: your own AI agent works on what you pick, phones get a screen of their own, and components can be
