@@ -327,7 +327,7 @@ pub fn start(s: Setup) -> Result<Job> {
     }
     let scene = dir.join("scene.json");
     std::fs::write(&scene, serde_json::to_vec_pretty(&cfg)?)?;
-    let mut child = Command::new(s.blender)
+    let mut child = crate::helper::hide_window(&mut Command::new(s.blender))
         .arg("-b")
         .arg("--factory-startup")
         .arg("--python")

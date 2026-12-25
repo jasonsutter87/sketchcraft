@@ -6,12 +6,19 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Lamp brightness in lumens and colour temperature in kelvin.** In Materials, choose Lamp and a material to light a
+  native render. Start with 800 lm at 2700 K, or restore the original finish. Faces with the same material share the light output.
+
 ### Changed
 - **Blueprint trace reads scans far better.** On our test scans it now finds every staircase (it found about one in three),
   almost every door it reports is a door, and it sees more of the windows. Outside walls thicker than about 27 cm are found,
   with thin partitions beside them, and a room's name or a door's leaf is no longer taken for a wall (#530).
 
 ### Fixed
+- **Map region no longer opens terminal windows on Windows.** Each piece of the map flashed one up and took the keyboard. The
+  same goes for making videos, Blender renders, DWG and IFC files, and plugin downloads. Moving the map now drops the pieces it
+  no longer shows, and closing it stops the rest. (Refs #971)
 - **Small lamps in renders.** Emission strength controls how brightly a material lights its surroundings. The renderer now samples light from glowing faces directly on both CPU and GPU.
 - **LayOut pages look like they did in LayOut.** A `.layout` page now shows its coloured shapes and pictures on the sheet,
   not only its lines, with pictures the right way up. The page keeps its own border and title block, without one of ours
