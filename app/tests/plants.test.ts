@@ -199,6 +199,56 @@ describe.skipIf(!bin)("Trees and plants in the engine", () => {
   };
   const instances = async () => (await engine.run({ cmd: "info" })).instances as { id: number; name: string; component: number }[];
 
+  it("copies a compact recipe across documents and regrows only the selected copy in place", async () => {
+    await engine.run({ cmd: "new" });
+    await plant({ kind: "Birch", seed: 32, detail: "Low poly", count: 2, season: "Autumn" });
+    const read = async () => JSON.parse((await engine.run({ cmd: "plugin_data", plugin: "trees-and-plants" })).value);
+    const notes = await read();
+    const [first, second] = await instances();
+    expect(notes[first.component]).not.toEqual(notes[second.component]);
+    const p = loadPlugin("plants", engine);
+    const pick = { instances: [second.id] };
+    let text = "";
+    await p.commands["plants-recipe"](p.ctx([(f: any) => { text = defaults(f).recipe; return null; }], pick));
+    expect(text).toEqual(notes[second.component]);
+    expect(text.length).toBeLessThan(200);
+    expect(await instances()).toEqual([first, second]);
+    await engine.run({ cmd: "new" });
+    await p.commands["plants-recipe"](p.ctx([{ recipe: text }, defaults]));
+    const [tree] = await instances();
+    expect((await read())[tree.component]).toEqual(text);
+    const other = await engine.run({ cmd: "place", component: tree.component, at: [23, 0, 0] });
+    expect(other.ok).toBe(true);
+    const batch = await engine.run({ cmd: "begin_batch" });
+    await p.commands["plants-recipe"](p.ctx([defaults, (f: any) => {
+      const a = defaults(f);
+      expect(a.seed).toBe(33);
+      expect(a.season).toBe("Autumn");
+      return { ...a, season: "Winter" };
+    }], { instances: [other.instance] }));
+    await engine.run({ cmd: "end_batch", id: batch.id });
+    const after = await instances();
+    expect(after).toHaveLength(2);
+    expect(after[0]).toEqual(tree);
+    expect(after[1].id).toBe(other.instance);
+    expect((await read())[after[1].component]).toContain("Winter");
+    expect((await engine.run({ cmd: "info" })).bounds.max[0]).toBeGreaterThan(20);
+    await engine.run({ cmd: "undo" });
+    expect((await instances())[1].component).toBe(tree.component);
+    expect(await read()).toEqual({ [tree.component]: text });
+  });
+
+  it("refuses malformed recipes and overflowing seed ranges before drawing", async () => {
+    await engine.run({ cmd: "new" });
+    const p = loadPlugin("plants", engine);
+    for (const recipe of ["oops", "{}", '["plant-1"]', '["plant-1","Palm",42,1e999,0,4,"Summer","Natural","None","Medium","Spruce","Bushy","White"]']) {
+      await p.commands["plants-recipe"](p.ctx([{ recipe }, defaults]));
+      expect(p.toasts.at(-1)).toMatch(/invalid/i);
+    }
+    await plant({ seed: 999999, count: 2 });
+    expect(await instances()).toHaveLength(0);
+  });
+
   it("grows each kind as one solid component with a name, and says how many triangles", async () => {
     for (const kind of KINDS) {
       await engine.run({ cmd: "new" });
