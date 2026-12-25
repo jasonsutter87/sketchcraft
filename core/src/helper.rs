@@ -63,6 +63,18 @@ fn drain(mut r: impl Read + Send + 'static, keep_at_most: usize) -> std::thread:
     })
 }
 
+/// On Windows, start `c` without a console window: one would flash up over the app and take the keyboard (#971).
+/// Elsewhere there is nothing to hide.
+pub fn hide_window(c: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW
+        c.creation_flags(0x0800_0000);
+    }
+    c
+}
+
 /// Run `c` for at most `limit`. On time-out the helper and its whole process tree are killed and the
 /// error says so (`ErrorKind::TimedOut`). Nothing is read from the keyboard.
 pub fn run(c: Command, limit: Duration) -> std::io::Result<Output> {
@@ -74,6 +86,7 @@ pub fn run(c: Command, limit: Duration) -> std::io::Result<Output> {
 /// never taken for a whole one.
 pub fn run_keeping(mut c: Command, limit: Duration, keep: usize) -> std::io::Result<Output> {
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    hide_window(&mut c);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
