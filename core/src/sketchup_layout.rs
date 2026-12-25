@@ -1398,8 +1398,7 @@ impl Importer<'_> {
                 if hole_points.len() < 3 {
                     continue;
                 }
-                let group = self.model.active_group;
-                let ring: Result<Vec<Id>> = hole_points
+                let ring: Vec<Id> = hole_points
                     .iter()
                     .map(|point| self.vertex(*point))
                     .collect::<Result<_>>()?;
