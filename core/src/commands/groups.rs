@@ -237,12 +237,12 @@ impl Engine {
                     _ => bail!("replace_component takes exactly one of component (an id in the model) or asset (a built-in)"),
                 };
                 let ctx = self.ctx;
-                let limit = self_untrusted.then_some(UNTRUSTED_COPY_SECONDS);
+                let limit = Some(if self_untrusted { UNTRUSTED_COPY_SECONDS } else { REPLACE_SECONDS });
                 replaced_reply(self.model.with_deadline(limit, |root| root.replace_instances(ctx, &ids, target, align))?)
             }
             Command::ReplaceComponentFile { ids, path, align } => {
                 let ctx = self.ctx;
-                let limit = self_untrusted.then_some(UNTRUSTED_COPY_SECONDS);
+                let limit = Some(if self_untrusted { UNTRUSTED_COPY_SECONDS } else { REPLACE_SECONDS });
                 let target = Target::File(&path);
                 replaced_reply(self.model.with_deadline(limit, |root| root.replace_instances(ctx, &ids, target, align))?)
             }
@@ -357,6 +357,10 @@ impl Engine {
 
         let placed = m.instances.get(&id).map(|i| i.def);
         let Some(component) = placed else { bail!("{id} is not a group or component placement") };
+        // (nothing drawn inside could be placed: there is no way back from a point to where it was)
+        if !m.instances[&id].transform.inverse().is_finite() {
+            bail!("this copy is scaled to nothing, so it can't be opened; set its size first, or open another copy");
+        }
 
         let stale_group = self.model.definitions.get(&component).is_some_and(|d| d.model.active_group.is_some());
         if stale_group {

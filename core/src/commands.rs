@@ -401,6 +401,8 @@ pub const MAX_OPEN_BYTES_UNTRUSTED: u64 = 256 << 20;
 pub const MAX_OBJ_BYTES: u64 = 256 << 20;
 
 /// How long copying (copy, duplicate, array) for an agent or a plugin may take before it is stopped and put back.
+/// The longest the person's own replace may take before it is put back: thousands of doors in one wall would hold the app for minutes.
+pub(crate) const REPLACE_SECONDS: std::time::Duration = std::time::Duration::from_secs(30);
 pub(crate) const UNTRUSTED_COPY_SECONDS: std::time::Duration = std::time::Duration::from_secs(8);
 const UNDO_LIMIT: usize = 200;
 /// Undo history never holds more than about this much (per-step sizes are estimates; measured with 11 MB picture

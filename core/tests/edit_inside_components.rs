@@ -622,6 +622,16 @@ fn deform_in_an_open_component_copies_nothing_for_a_part_placed_once() {
     assert_eq!(d.e.model.definitions.len(), definitions);
 }
 
+#[test]
+fn a_copy_scaled_to_nothing_says_why_it_does_not_open() {
+    let mut e = Engine::new();
+    let f = ok(&mut e, json!({"cmd": "rect", "from": [0, 0, 0], "to": [1, 1, 0]}))["face"].clone();
+    let i = ok(&mut e, json!({"cmd": "make_component", "ids": [f], "name": "Flat"}))["instance"].as_u64().unwrap();
+    e.model.instances.get_mut(&(i as _)).unwrap().transform = glam::DMat4::from_scale(glam::DVec3::ZERO);
+    let r = e.exec_json(&json!({"cmd": "edit", "id": i}).to_string());
+    assert!(r["ok"] == false && r["error"].as_str().unwrap().contains("scaled to nothing"), "{r}");
+}
+
 fn solid(e: &mut Engine, from: [f64; 3], to: [f64; 2], height: f64) -> Vec<u32> {
     let before: Vec<u32> = e.model.faces.keys().copied().collect();
     let face = ok(e, json!({"cmd": "rect", "from": from, "to": [to[0], to[1], from[2]]}))["face"].clone();

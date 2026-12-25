@@ -1,7 +1,7 @@
 // The AI tab (#947): pick something, say what you want, and the agent you already have does it in the model.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
-import { allowed, chatNow, chooseAgent, chosenAgent, compare, hear, newChat, notSignedIn, setChat, setTurn, useChat, working, type AgentEvent, type Change, type Part, type Pin, type Turn } from "./agentchat";
+import { allowed, chatNow, chooseAgent, chosenAgent, compare, hear, newChat, notSignedIn, opensAll, setChat, setTurn, useChat, working, type AgentEvent, type Change, type Part, type Pin, type Turn } from "./agentchat";
 import { exec, inTauri, type Reply, type Scene } from "./engine";
 import { openLink } from "./links";
 import { useLocale } from "./locale";
@@ -51,8 +51,11 @@ export function AiPanel({ scene, sel, refresh }: { scene: Scene | null; sel: Sel
   const pins = chat.pins.length ? chat.pins : chat.whole ? [] : picked;
   const other = chat.pins.length > 0 && picked.length > 0 && picked.some((p) => !chat.pins.some((q) => q.id === p.id));
 
-  const ask = async (text: string, on: Pin[], deletes = false) => {
+  // Stop pressed before the agent was started: then it never is
+  const stop = useRef(false);
+  const ask = async (text: string, on: Pin[], yes: { deletes: boolean; mayDelete: number[] } = { deletes: false, mayDelete: [] }) => {
     if (!text.trim() || working(chatNow())) return;
+    stop.current = false;
     const at = chatNow().turns.length;
     const turn: Turn = { ask: text.trim(), said: [], steps: [], changes: [], state: "working", began: Date.now() };
     setChat((c) => ({ turns: [...c.turns, turn], pins: on, whole: on.length === 0, draft: "" }));
@@ -67,8 +70,9 @@ export function AiPanel({ scene, sel, refresh }: { scene: Scene | null; sel: Sel
       else if (e.kind === "done") last = e;
       else setTurn(at, (x) => hear(x, e, (id) => nameOf(sceneNow.current, id)));
     };
+    if (stop.current) return setTurn(at, (x) => ({ ...x, state: "stopped" }));
     try {
-      const id = await invoke<number>("agent_ask", { ask: { text: text.trim(), session: chatNow().session, only: on.map((p) => p.id), deletes }, on: events });
+      const id = await invoke<number>("agent_ask", { ask: { text: text.trim(), session: chatNow().session, only: on.map((p) => p.id), deletes: yes.deletes, may_delete: yes.mayDelete }, on: events });
       await refresh();
       const after = await partsNow(on);
       setTurn(at, (x) => ({ ...hear(x, last ?? { kind: "done", ok: true }, () => null), id, changes: compare(before, after, size) }));
@@ -96,7 +100,7 @@ export function AiPanel({ scene, sel, refresh }: { scene: Scene | null; sel: Sel
         <span className="muted">{busy ? t("ai.working") : t("ai.ready")}</span>
         {chat.turns.length > 0 && <button className="btn small ghost" disabled={busy} onClick={newChat} data-testid="ai-new">{t("ai.new")}</button>}
       </div>
-      <Log turns={chat.turns} onUndo={undo} onYes={(x) => { const a = allowed(x.wants!, chat.pins); void ask(t("ai.yes"), a.pins, a.deletes); }} />
+      <Log turns={chat.turns} onUndo={undo} onYes={(x) => { const a = allowed(x.wants!, chat.pins); void ask(t("ai.yes"), a.pins, a); }} pins={chat.pins} />
       <form className="ai-ask" onSubmit={(e) => (e.preventDefault(), void ask(chat.draft, pins))}>
         <div className="ai-pins">
           {pins.length ? (
@@ -126,7 +130,7 @@ export function AiPanel({ scene, sel, refresh }: { scene: Scene | null; sel: Sel
             }}
           />
           {busy ? (
-            <button type="button" className="btn" data-testid="ai-stop" onClick={() => void invoke("agent_stop")}>{t("ai.stop")}</button>
+            <button type="button" className="btn" data-testid="ai-stop" onClick={() => ((stop.current = true), void invoke("agent_stop"))}>{t("ai.stop")}</button>
           ) : (
             <button type="submit" className="btn primary" data-testid="ai-send" disabled={!chat.draft.trim()}>{t("ai.send")}</button>
           )}
@@ -159,7 +163,7 @@ function First({ agents, onUse, look }: { agents: Agent[]; onUse: (id: string) =
   );
 }
 
-function Log({ turns, onUndo, onYes }: { turns: Turn[]; onUndo: (at: number, id: number) => Promise<void>; onYes: (t: Turn) => void }) {
+function Log({ turns, pins, onUndo, onYes }: { turns: Turn[]; pins: Pin[]; onUndo: (at: number, id: number) => Promise<void>; onYes: (t: Turn) => void }) {
   const { t } = useLocale();
   const end = useRef<HTMLDivElement>(null);
   const [no, setNo] = useState(-1);
@@ -172,7 +176,9 @@ function Log({ turns, onUndo, onYes }: { turns: Turn[]; onUndo: (at: number, id:
       {turns.map((x, i) => {
         const last = i === turns.length - 1;
         const over = x.state !== "working";
-        const things = x.wants?.things.map((w) => w.name || t(w.kind === "loose" ? "ai.loose" : "ai.unnamed")).join(", ") ?? "";
+        const names = x.wants?.things.map((w) => w.name || t(w.kind === "loose" ? "ai.loose" : "ai.unnamed")) ?? [];
+        // a yes that lets go of the pin says so
+        const things = [...names, ...(x.wants && opensAll(x.wants, pins) ? [t("ai.whole")] : [])].join(", ");
         return (
           <div key={i} className="ai-turn">
             <div className="ai-me">{x.ask}</div>

@@ -6,12 +6,17 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.27] - 2026-12-24
+
+The hands-on version: your own AI agent works on what you pick, phones get a screen of their own, and components can be
+opened inside components and swapped in place.
+
 ### Added
 - **The AI panel: your own agent, in the model.** With Claude Code on your computer, open the **AI** tab, pick something
   and say what you want ("make it 5.2 m long and dark green"). Only what you picked can change, deleting needs your yes,
   and each answer shows what changed with an **Undo this** of its own. No SketchCraft account, credits or key (#947).
 - **The desktop app is an MCP server too.** The installed program answers `mcp --doc ...`, and the server has
-  `--only` and `--ask-deletes` to limit what an agent may change.
+  `--only`, `--ask-deletes` and `--may-delete` to limit what an agent may change.
 - **Night renders and lighting per scene.** Render after sunset with Real sun, or choose Night, Moonlight or Artificial
   lighting in More settings. Save a scene there to recall its camera, lighting, size and quality with the model.
 - **A new screen for phones.** The model fills it. Your five main tools are under your thumb, with the rest behind
@@ -2604,7 +2609,8 @@ The first build with installers (never published as a release).
   import and export, and PNG renders with dimensions and labels.
 - Installers for macOS, Windows and Linux, and the CLI for each.
 
-[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.26...HEAD
+[Unreleased]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.27...HEAD
+[0.3.27]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.26...v0.3.27
 [0.3.26]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.25...v0.3.26
 [0.3.25]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.24...v0.3.25
 [0.3.24]: https://github.com/jasonsutter87/sketchcraft/compare/v0.3.23...v0.3.24

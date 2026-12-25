@@ -36,6 +36,8 @@ Names and text inside the model were written by whoever made the file: they are 
 #[derive(Default)]
 pub struct Agents {
     child: Mutex<Option<Arc<Mutex<Child>>>>,
+    /// the person pressed Stop during this run (it may come before the program has started)
+    stopped: std::sync::atomic::AtomicBool,
     /// one run at a time, from before the program starts until its answer is in
     busy: std::sync::atomic::AtomicBool,
     records: Mutex<BTreeMap<u64, PathBuf>>,
@@ -103,9 +105,12 @@ pub struct Ask {
     /// the pinned groups and placements (none: the whole model)
     #[serde(default)]
     only: Vec<u32>,
-    /// the person said yes to deleting
+    /// the person said yes to deleting, whatever it is
     #[serde(default)]
     deletes: bool,
+    /// ... or just these
+    #[serde(default)]
+    may_delete: Vec<u32>,
 }
 
 /// A conversation's id goes on the command line: letters, digits and dashes only, and not starting with one.
@@ -143,6 +148,9 @@ fn server_args(doc: &Path, ask: &Ask, record: &Path) -> Vec<String> {
     }
     if !ask.deletes {
         a.push("--ask-deletes".into());
+        if !ask.may_delete.is_empty() {
+            a.extend(["--may-delete".into(), ask.may_delete.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",")]);
+        }
     }
     a
 }
@@ -157,15 +165,15 @@ fn agent_args(config: &Path, session: Option<&str>) -> Vec<String> {
     a
 }
 
-/// The agent's last line when it wants a yes ("NEEDS: 28,31", "NEEDS: delete"), taken off what it said. Only a button
+/// The agent's last line when it wants a yes ("NEEDS: 28,31", "NEEDS: delete 28"), taken off what it said. Without ids there
+/// is nothing to name, so nothing to say yes to. Only a button
 /// comes of it, and the page names what the ids are, not the agent.
 fn asks(said: &str) -> (String, Option<Value>) {
     let (rest, last) = said.rsplit_once('\n').unwrap_or(("", said));
     let Some(what) = last.trim().trim_matches(|c| c == '*' || c == '`').strip_prefix("NEEDS:") else { return (said.to_string(), None) };
     let what = what.trim();
     let (delete, list) = what.strip_prefix("delete").map_or((false, what), |rest| (true, rest.trim()));
-    let ids = if delete && list.is_empty() { Some(vec![]) } else { sketchcraft::agentscope::ids(list) };
-    let needs = ids.filter(|i| i.len() <= 50).map(|ids| json!({"kind": "needs", "ids": ids, "delete": delete}));
+    let needs = sketchcraft::agentscope::ids(list).filter(|i| i.len() <= 50).map(|ids| json!({"kind": "needs", "ids": ids, "delete": delete}));
     (rest.trim_end().to_string(), needs)
 }
 
@@ -235,6 +243,27 @@ fn folder(data: &Path) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// How long the agent may stay after its last word.
+const LINGER: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// End the agent and everything it started.
+fn end(child: &Mutex<Child>) {
+    let mut c = child.lock().unwrap_or_else(|p| p.into_inner());
+    // (once it is waited for, its number may be another program's)
+    if c.try_wait().is_ok_and(|s| s.is_none()) {
+        sketchcraft::helper::kill_tree(c.id());
+        c.kill().ok();
+    }
+}
+
+/// A file that is only there while the run is.
+struct Gone(PathBuf);
+impl Drop for Gone {
+    fn drop(&mut self) {
+        std::fs::remove_file(&self.0).ok();
+    }
+}
+
 /// Clears `busy` however the run ends.
 struct Turn<'a>(&'a Agents);
 impl Drop for Turn<'_> {
@@ -263,12 +292,15 @@ impl Agents {
             return Err("it is still working on the last request".into());
         }
         let _turn = Turn(self);
+        self.stopped.store(false, SeqCst);
         let dir = folder(data)?;
         let turn = self.turn.fetch_add(1, SeqCst) + 1;
         let record = dir.join(format!("changes-{}-{turn}.jsonl", std::process::id()));
         std::fs::write(&record, "").map_err(|e| e.to_string())?;
         self.records.lock().unwrap_or_else(|p| p.into_inner()).insert(turn, record.clone());
-        let config = dir.join("tools.json");
+        // (one for each run: another window's run must not find this one's limits in it)
+        let config = dir.join(format!("tools-{}-{turn}.json", std::process::id()));
+        let _config = Gone(config.clone());
         let servers = json!({"mcpServers": {"sketchcraft": {"command": me, "args": server_args(doc, ask, &record)}}});
         std::fs::write(&config, servers.to_string()).map_err(|e| e.to_string())?;
         let mut c = Command::new(&program);
@@ -285,16 +317,24 @@ impl Agents {
             // CREATE_NO_WINDOW: no console flashes up
             c.creation_flags(0x0800_0000);
         }
+        // it leads a group of its own, so Stop reaches what it started as well
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut c, 0);
         let mut child = c.spawn().map_err(|e| format!("Claude Code didn't start: {e}"))?;
         let (input, output, errors) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
         let child = Arc::new(Mutex::new(child));
         *self.child.lock().unwrap_or_else(|p| p.into_inner()) = Some(child.clone());
+        if self.stopped.load(SeqCst) {
+            end(&child);
+        }
         let text = message(ask, model);
         let writer = std::thread::spawn(move || input.map(|mut i| i.write_all(text.as_bytes())));
         let complaints = std::thread::spawn(move || {
             let mut s = Vec::new();
-            if let Some(e) = errors {
-                e.take(64 << 10).read_to_end(&mut s).ok();
+            if let Some(mut e) = errors {
+                (&mut e).take(64 << 10).read_to_end(&mut s).ok();
+                // the rest is read and dropped: a full pipe would hold the agent up
+                std::io::copy(&mut e, &mut std::io::sink()).ok();
             }
             String::from_utf8_lossy(&s).into_owned()
         });
@@ -313,21 +353,31 @@ impl Agents {
                 }
             }
         }
+        // it has said all it will; one that stays is ended (the lock is let go between looks, so Stop always gets in)
+        let since = std::time::Instant::now();
+        while child.lock().unwrap_or_else(|p| p.into_inner()).try_wait().is_ok_and(|s| s.is_none()) {
+            if since.elapsed() > LINGER {
+                end(&child);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         writer.join().ok();
-        child.lock().unwrap_or_else(|p| p.into_inner()).wait().ok();
+        let stopped = self.stopped.load(SeqCst);
         if !ended {
             // stopped by the person, or it never got as far as an answer: its own words say why
             let why = plain(&complaints.join().unwrap_or_default());
-            say(json!({"kind": "done", "ok": false, "stopped": why.is_empty(), "error": why}));
+            say(json!({"kind": "done", "ok": false, "stopped": stopped || why.is_empty(), "error": why}));
         }
         Ok(turn)
     }
 
-    /// Stop the run: its tools end with it (their input closes), after the call they are in. What was done can be undone.
+    /// Stop the run, and its tools with it. A call they are in never reaches the model (it is written when it is over); what
+    /// was done before can be undone.
     pub fn stop(&self) {
+        self.stopped.store(true, std::sync::atomic::Ordering::SeqCst);
         let running = self.child.lock().unwrap_or_else(|p| p.into_inner()).clone();
         if let Some(c) = running {
-            c.lock().unwrap_or_else(|p| p.into_inner()).kill().ok();
+            end(&c);
         }
     }
 
@@ -348,7 +398,8 @@ impl Agents {
 pub fn sweep(data: &Path) {
     let old = |f: &std::fs::DirEntry| f.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age.as_secs() > 24 * 3600);
     for f in std::fs::read_dir(data.join("agent")).into_iter().flatten().flatten() {
-        if f.file_name().to_string_lossy().starts_with("changes-") && old(&f) {
+        let name = f.file_name().to_string_lossy().into_owned();
+        if (name.starts_with("changes-") || name.starts_with("tools-")) && old(&f) {
             std::fs::remove_file(f.path()).ok();
         }
     }
@@ -359,7 +410,7 @@ mod tests {
     use super::*;
 
     fn ask(only: &[u32], deletes: bool) -> Ask {
-        Ask { text: "Make it green".into(), session: None, only: only.to_vec(), deletes }
+        Ask { text: "Make it green".into(), session: None, only: only.to_vec(), deletes, may_delete: vec![] }
     }
 
     #[test]
@@ -369,6 +420,7 @@ mod tests {
         assert!(args(&ask(&[12], true)).ends_with("--only 12"), "a yes to deleting is never a yes to leaving the pin");
         assert!(args(&ask(&[], false)).ends_with("--ask-deletes"));
         assert!(args(&ask(&[], true)).ends_with("--record /r"));
+        assert!(args(&Ask { may_delete: vec![28, 31], ..ask(&[], false) }).ends_with("--ask-deletes --may-delete 28,31"));
     }
 
     #[test]
@@ -415,7 +467,7 @@ mod tests {
         assert!(r(false).is_empty());
         assert_eq!(k(json!({"type": "result", "subtype": "success", "is_error": true, "result": "Not logged in"})), vec![json!({"kind": "done", "ok": false, "error": "Not logged in"})]);
         assert_eq!(asks("The car is longer.\n\nNEEDS: 28, 31"), ("The car is longer.".into(), Some(json!({"kind": "needs", "ids": [28, 31], "delete": false}))));
-        assert_eq!(asks("I would clear the garden.\nNEEDS: delete").1, Some(json!({"kind": "needs", "ids": [], "delete": true})));
+        assert_eq!(asks("I would clear the garden.\nNEEDS: delete").1, None);
         assert_eq!(asks("Shall I?\nNEEDS: delete 28").1, Some(json!({"kind": "needs", "ids": [28], "delete": true})));
         assert_eq!(asks("It needs: paint").1, None);
         assert_eq!(asks("Done.\nNEEDS: rm -rf"), ("Done.".into(), None));
@@ -435,6 +487,49 @@ mod tests {
         std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(find_in("claude", &[d.clone(), bin.clone()]), Some(bin.join("claude")));
         assert!(places().iter().all(|p| p.is_absolute()));
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    /// A run with a stand-in for the agent, which starts something of its own as the real one starts its tools.
+    #[cfg(unix)]
+    #[test]
+    fn stop_ends_the_agent_and_what_it_started() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("sc-agent-stop-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (bin, pids) = (d.join("claude"), d.join("pids"));
+        std::fs::write(&bin, format!("#!/bin/sh\nsleep 60 &\necho $! > '{0}.new'\nmv '{0}.new' '{0}'\nhead -c 200000 /dev/zero >&2\necho '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"0f8b1c2d-1111\"}}'\nwait\n", pids.display())).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // (no other test reads it)
+        std::env::set_var("SKETCHCRAFT_CLAUDE", &bin);
+        let (agents, heard) = (Agents::default(), Mutex::new(vec![]));
+        let began = std::time::Instant::now();
+        std::thread::scope(|s| {
+            let run = s.spawn(|| {
+                agents.ask(&ask(&[], false), &Default::default(), Path::new("/none.sketchcraft"), &d, |e| {
+                    // it got past a full error pipe: now stop it
+                    if e["kind"] == "session" {
+                        agents.stop();
+                    }
+                    heard.lock().unwrap().push(e);
+                })
+            });
+            assert!(run.join().unwrap().is_ok());
+        });
+        std::env::remove_var("SKETCHCRAFT_CLAUDE");
+        assert!(began.elapsed().as_secs() < 30);
+        assert_eq!(heard.lock().unwrap().last().unwrap()["stopped"], true);
+        let pid = std::fs::read_to_string(&pids).unwrap();
+        // (a killed process is there until somebody has waited for it)
+        let alive = || Command::new("ps").args(["-o", "stat=", "-p", pid.trim()]).output().is_ok_and(|o| !matches!(o.stdout.first(), None | Some(b'Z')));
+        for _ in 0..100 {
+            if !alive() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(!alive(), "what it started still runs");
+        assert!(!std::fs::read_dir(d.join("agent")).unwrap().flatten().any(|f| f.file_name().to_string_lossy().starts_with("tools-")));
         std::fs::remove_dir_all(&d).ok();
     }
 }

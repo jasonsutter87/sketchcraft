@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowed, compare, hear, notSignedIn, type Part, type Turn } from "../src/agentchat";
+import { allowed, compare, hear, notSignedIn, opensAll, type Part, type Turn } from "../src/agentchat";
 
 const turn: Turn = { ask: "x", said: [], steps: [], changes: [], state: "working", began: 0 };
 const name = (id: number) => (id === 28 ? "Drive" : null);
@@ -33,15 +33,21 @@ describe("what the agent says", () => {
 describe("what a yes allows", () => {
   const car = { id: 1, name: "Car" };
   it("adds just the named things to the pin", () => {
-    expect(allowed({ things: [{ kind: "object", id: 28, name: "Drive" }] }, [car])).toEqual({ pins: [car, { id: 28, name: "Drive" }], deletes: false });
+    expect(allowed({ things: [{ kind: "object", id: 28, name: "Drive" }] }, [car])).toEqual({ pins: [car, { id: 28, name: "Drive" }], deletes: false, mayDelete: [] });
   });
   it("lets go of the pin only when something without an id is meant, still without deleting", () => {
-    expect(allowed({ things: [{ kind: "material", name: "Red" }] }, [car])).toEqual({ pins: [], deletes: false });
+    expect(allowed({ things: [{ kind: "material", name: "Red" }] }, [car])).toEqual({ pins: [], deletes: false, mayDelete: [] });
+    expect(opensAll({ things: [{ kind: "material", name: "Red" }] }, [car])).toBe(true);
+    expect(opensAll({ things: [{ kind: "object", id: 28, name: "Drive" }] }, [car])).toBe(false);
   });
-  it("allows deleting only when that was asked", () => {
-    expect(allowed({ delete: true, things: [] }, [])).toEqual({ pins: [], deletes: true });
-    expect(allowed({ things: [] }, [])).toEqual({ pins: [], deletes: false });
-    expect(allowed({ delete: true, things: [{ kind: "object", id: 1, name: "Car" }] }, [car])).toEqual({ pins: [car], deletes: true });
+  it("allows deleting only what was named, and only when that was asked", () => {
+    expect(allowed({ delete: true, things: [{ kind: "object", id: 28, name: "Drive" }] }, [])).toEqual({ pins: [], deletes: false, mayDelete: [28] });
+    expect(allowed({ delete: true, things: [{ kind: "setting", name: "Plans" }] }, [])).toEqual({ pins: [], deletes: true, mayDelete: [] });
+    expect(allowed({ things: [] }, [])).toEqual({ pins: [], deletes: false, mayDelete: [] });
+    expect(allowed({ delete: true, things: [{ kind: "object", id: 1, name: "Car" }] }, [car])).toEqual({ pins: [car], deletes: false, mayDelete: [1] });
+  });
+  it("offers no yes when the agent names nothing", () => {
+    expect(hear(turn, { kind: "needs", ids: [], delete: true }, name).wants).toBeUndefined();
   });
 });
 

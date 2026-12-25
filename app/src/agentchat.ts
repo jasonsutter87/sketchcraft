@@ -51,7 +51,7 @@ export function hear(turn: Turn, e: AgentEvent, name: (id: number) => string | n
         const n = name(id);
         return n == null ? [] : [{ kind: "object", id, name: n }];
       });
-      return e.delete || things.length ? { ...turn, wants: merged(turn.wants, !!e.delete, things) } : turn;
+      return things.length ? { ...turn, wants: merged(turn.wants, !!e.delete, things) } : turn;
     }
     case "unconnected":
       return { ...turn, state: "failed", error: "unconnected" };
@@ -69,13 +69,18 @@ function merged(old: Turn["wants"], del: boolean, things: Thing[]): Turn["wants"
   return { delete: !!old?.delete || del, things: all };
 }
 
-/** What a yes allows: more pins, the whole model (when something without an id is meant), or deleting. */
-export function allowed(wants: NonNullable<Turn["wants"]>, pins: Pin[]): { pins: Pin[]; deletes: boolean } {
-  const deletes = !!wants.delete;
+/** What a yes allows: more pins, the whole model (when something without an id is meant), or deleting just what was named. */
+export function allowed(wants: NonNullable<Turn["wants"]>, pins: Pin[]): { pins: Pin[]; deletes: boolean; mayDelete: number[] } {
   const more = wants.things.filter((t) => t.kind === "object" && t.id != null);
-  if (!pins.length || more.length < wants.things.length) return { pins: [], deletes };
-  return { pins: [...pins, ...more.filter((t) => !pins.some((p) => p.id === t.id)).map((t) => ({ id: t.id!, name: t.name }))], deletes };
+  // a scene, a page, a loose line: there is no id to name it to the engine by
+  const all = more.length < wants.things.length;
+  const yes = { deletes: !!wants.delete && all, mayDelete: wants.delete && !all ? more.map((t) => t.id!) : [] };
+  if (!pins.length || all) return { pins: [], ...yes };
+  return { pins: [...pins, ...more.filter((t) => !pins.some((p) => p.id === t.id)).map((t) => ({ id: t.id!, name: t.name }))], ...yes };
 }
+
+/** Would a yes let go of the pin? The button says so then. */
+export const opensAll = (wants: NonNullable<Turn["wants"]>, pins: Pin[]) => pins.length > 0 && allowed(wants, pins).pins.length === 0;
 
 /** How many changed things are told one by one; the rest would only push the words away. */
 const MOST_ROWS = 6;
