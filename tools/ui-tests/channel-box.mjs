@@ -160,6 +160,11 @@ const type = async (field, text) => {
   await field.fill(text);
   await field.press('Enter');
 };
+/** Undo for the model: in a field that still has the cursor (until the panel has the new length), it undoes the typing */
+const undoModel = async () => {
+  await until(() => p.evaluate(() => !document.activeElement?.matches('input')));
+  await p.keyboard.press('Control+z');
+};
 const bad = async () => ((await p.locator('.toast.bad').count()) ? (await p.locator('.toast.bad').textContent()) : '');
 const reads = async (field, value) => check(await until(async () => Number(await field.inputValue()) === value), `the panel shows ${value}`, await field.inputValue());
 const longest = p.getByLabel('Longest side');
@@ -201,11 +206,11 @@ check(await until(async () => (await attrError.allTextContents()).join().include
 check((await legSize()) === '0.2 0.1 0.6', 'and keeps the length', await legSize());
 await type(lenz, '700mm');
 check(await until(async () => (await legSize()) === '0.2 0.1 0.7'), 'lenz takes a new length', await legSize());
-await p.keyboard.press('Control+z');
+await undoModel();
 check(await until(async () => (await legSize()) === '0.2 0.1 0.6' && (await lenz.inputValue()) === '0.6'), 'Undo brings the row back', await lenz.inputValue());
 await type(lenz, '0.7');
 check(await until(async () => (await legSize()) === '0.2 0.1 0.7'), 'the undone length typed again is written', await legSize());
-await p.keyboard.press('Control+z');
+await undoModel();
 check(await until(async () => (await legSize()) === '0.2 0.1 0.6'), 'and Undo takes it back', await legSize());
 await reads(sizeX, 0.2);
 const behindTheBack = async (field, text, change) => {
