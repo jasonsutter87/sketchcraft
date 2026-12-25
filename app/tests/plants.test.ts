@@ -10,7 +10,7 @@ import { bin, defaults, loadPlugin, startEngine, type Engine } from "./pluginhar
 const src = fs.readFileSync(path.resolve(__dirname, "../../core/plugins/plants/main.js"), "utf8");
 const lib: { growPlant: (o: any) => any; checkOptions: (o: any) => string } = new Function("sketchcraft", `${src}\nreturn { growPlant, checkOptions };`)({ command: () => {}, tool: () => {} });
 
-const KINDS = ["Broadleaf tree", "Conifer", "Palm", "Birch", "Willow", "Shrub", "Hedge", "Grass clump", "Potted plant"];
+const KINDS = ["Broadleaf tree", "Conifer", "Palm", "Birch", "Willow", "Shrub", "Hedge", "Grass clump", "Potted plant", "Azalea"];
 const DETAILS = ["Low poly", "Medium", "Detailed"];
 const base = { kind: "Broadleaf tree", seed: 1, height: 0, spread: 0, hedgeLength: 4, season: "Summer", leaf: "Natural", flowers: "None", detail: "Medium", style: "Spruce", potPlant: "Bushy", pot: "Terracotta", count: 1, name: "" };
 const grow = (o: object) => lib.growPlant({ ...base, ...o });
@@ -52,7 +52,7 @@ describe("Trees and plants: the working-out", () => {
     for (const kind of KINDS) {
       for (const detail of DETAILS) {
         const p = grow({ kind, detail, height: kind === "Hedge" ? 1.2 : 0, spread: 0 });
-        const typical = { "Broadleaf tree": [9, 7], Conifer: [12, 5], Palm: [8, 5], Birch: [10, 4.5], Willow: [9, 9], Shrub: [1.2, 1.5], Hedge: [1.2, 0.7], "Grass clump": [0.9, 0.7], "Potted plant": [1.2, 0.6] }[kind]!;
+        const typical = { "Broadleaf tree": [9, 7], Conifer: [12, 5], Palm: [8, 5], Birch: [10, 4.5], Willow: [9, 9], Shrub: [1.2, 1.5], Azalea: [0.65, 1.1], Hedge: [1.2, 0.7], "Grass clump": [0.9, 0.7], "Potted plant": [1.2, 0.6] }[kind]!;
         expect(Math.abs(p.height / typical[0] - 1), `${kind} ${detail} height ${p.height}`).toBeLessThan(0.12);
         if (kind !== "Hedge") expect(Math.abs(p.spread / typical[1] - 1), `${kind} ${detail} spread ${p.spread}`).toBeLessThan(0.45);
       }
@@ -133,7 +133,7 @@ describe("Trees and plants: the working-out", () => {
   });
 
   it("is finer at a higher detail, with the triangle count kept sensible", () => {
-    const limits: Record<string, number[]> = { "Broadleaf tree": [1500, 6500, 25000], Conifer: [300, 6500, 25000], Palm: [1500, 4000, 8000], Birch: [2000, 6500, 25000], Willow: [2500, 6500, 25000], Shrub: [1600, 6500, 18000], Hedge: [400, 6500, 14000], "Grass clump": [200, 1500, 4000], "Potted plant": [1800, 5000, 12000] };
+    const limits: Record<string, number[]> = { "Broadleaf tree": [1500, 6500, 25000], Conifer: [300, 6500, 25000], Palm: [1500, 4000, 8000], Birch: [2000, 6500, 25000], Willow: [2500, 6500, 25000], Shrub: [1600, 6500, 18000], Azalea: [680, 2800, 6200], Hedge: [400, 6500, 14000], "Grass clump": [200, 1500, 4000], "Potted plant": [1800, 5000, 12000] };
     for (const kind of KINDS) {
       const n = DETAILS.map((detail) => grow({ kind, detail }).triangles);
       expect(n[0], kind).toBeLessThan(n[1]);
@@ -169,6 +169,21 @@ describe("Trees and plants: the working-out", () => {
     const colour = (o: object) => grow(o).parts.find((p: any) => /^Leaves$/.test(p.name)).material.color.join();
     expect(colour({ kind: "Broadleaf tree", season: "Autumn" })).not.toBe(colour({ kind: "Broadleaf tree", season: "Summer" }));
     expect(colour({ kind: "Broadleaf tree", season: "Summer", leaf: "Purple" })).not.toBe(colour({ kind: "Broadleaf tree", season: "Summer" }));
+  });
+
+  it("builds the azalea canopy from open leaf whorls without a solid core", () => {
+    for (const detail of DETAILS) {
+      const make = (season: string) => grow({ kind: "Azalea", flowers: "Pink", season, detail });
+      const spring = make("Spring"), winter = make("Winter");
+      expect(spring.parts.some((p: any) => p.name === "Flowers")).toBe(true);
+      expect(winter.parts.some((p: any) => p.name === "Flowers")).toBe(false);
+      const sheets = spring.parts.filter((p: any) => p.name !== "Stems");
+      expect(sheets.every((p: any) => p.twoSided)).toBe(true);
+      expect(winter.parts.filter((p: any) => p.name.startsWith("Leaves"))).toHaveLength(3);
+      for (const p of sheets) for (const f of p.faces) {
+        expect(f.flat().every(Number.isFinite)).toBe(true);
+      }
+    }
   });
 
   it("adds flowers when asked", () => {
@@ -209,7 +224,7 @@ describe.skipIf(!bin)("Trees and plants in the engine", () => {
     const p = loadPlugin("plants", engine);
     const pick = { instances: [second.id] };
     let text = "";
-    await p.commands["plants-recipe"](p.ctx([(f: any) => { text = defaults(f).recipe; return null; }], pick));
+    await p.commands["plants-recipe"](p.ctx([(f: any) => { text = String(defaults(f).recipe); return null; }], pick));
     expect(text).toEqual(notes[second.component]);
     expect(text.length).toBeLessThan(200);
     expect(await instances()).toEqual([first, second]);

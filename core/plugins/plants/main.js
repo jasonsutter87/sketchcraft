@@ -5,7 +5,7 @@
 // Everything below the sketchcraft.command lines is plain working-out on lists of points (no engine), so it can be
 // tested on its own: growPlant(options) returns { parts, triangles, height, spread }.
 
-const KINDS = ["Broadleaf tree", "Conifer", "Palm", "Birch", "Willow", "Shrub", "Hedge", "Grass clump", "Potted plant"];
+const KINDS = ["Broadleaf tree", "Conifer", "Palm", "Birch", "Willow", "Shrub", "Hedge", "Grass clump", "Potted plant", "Azalea"];
 const SEASONS = ["Spring", "Summer", "Autumn", "Winter"];
 const LEAF_COLOURS = ["Natural", "Fresh green", "Deep green", "Gold", "Red", "Purple", "Silver blue"];
 const FLOWERS = ["None", "White", "Pink", "Yellow", "Red", "Purple", "Orange"];
@@ -22,11 +22,12 @@ const TYPICAL = {
   Birch: [10, 4.5],
   Willow: [9, 9],
   Shrub: [1.2, 1.5],
+  Azalea: [0.65, 1.1],
   Hedge: [1.5, 0.7],
   "Grass clump": [0.9, 0.7],
   "Potted plant": [1.2, 0.6],
 };
-const LIMITS = { "Broadleaf tree": [1, 40], Conifer: [1, 50], Palm: [1.5, 30], Birch: [1, 30], Willow: [2, 30], Shrub: [0.2, 6], Hedge: [0.2, 6], "Grass clump": [0.1, 3], "Potted plant": [0.2, 3] };
+const LIMITS = { "Broadleaf tree": [1, 40], Conifer: [1, 50], Palm: [1.5, 30], Birch: [1, 30], Willow: [2, 30], Shrub: [0.2, 6], Azalea: [0.15, 3], Hedge: [0.2, 6], "Grass clump": [0.1, 3], "Potted plant": [0.2, 3] };
 const MAX_TRIANGLES = 60000;
 const MAX_VARIANTS = 8;
 
@@ -163,7 +164,7 @@ async function plantForm(ctx, options, selected) {
     ],
   });
   if (!a) return;
-  o = { ...o, ...a, seed: Math.round(a.seed), count: Math.max(1, Math.min(MAX_VARIANTS, Math.round(a.count) || 1)), name: (a.name || "").trim() };
+  o = { ...o, ...a, seed: Math.round(a.seed), count: Math.max(1, Math.min(MAX_VARIANTS, Math.round(a.count) || 1)), name: selected ? selected.name : (a.name || "").trim() };
 
   for (const key of ["height", "spread", "hedgeLength"]) o[key] = Number(o[key]);
   const bad = checkOptions(o);
@@ -293,25 +294,30 @@ async function buildPlant(ctx, plant, name, at) {
   if (ctx.progress) ctx.progress(`Building ${plant.parts.reduce((n, p) => n + tris(p), 0).toLocaleString("en-US")} triangles...`);
   const outer = await ctx.run({ cmd: "begin_group", name });
   if (!outer.ok) return null;
-  const inner = [];
+  let complete = true;
   try {
     for (const part of plant.parts) {
       if (!part.faces.length) continue;
       const g = await ctx.run({ cmd: "begin_group", name: part.name });
-      if (!g.ok) continue;
+      if (!g.ok) { complete = false; break; }
       const faceIds = [];
       for (let at = 0; at < part.faces.length; at += 20000) {
         const r = await ctx.run({ cmd: "polygons", exact: true, items: part.faces.slice(at, at + 20000) });
-        if (r.ok) for (const f of r.faces) if (f != null) faceIds.push(f);
+        if (!r.ok) { complete = false; break; }
+        for (const f of r.faces) if (f != null) faceIds.push(f);
       }
       await ctx.run({ cmd: "end_group" });
-      inner.push(g.group);
+      if (!complete || !faceIds.length) { complete = false; break; }
       await ctx.run({ cmd: "paint", ids: [g.group], material: part.material.name });
       if ((part.twoSided || part.backMaterial) && faceIds.length) await ctx.run({ cmd: "paint", ids: faceIds, material: (part.backMaterial || part.material).name, back: true });
       if (part.soften) await ctx.run({ cmd: "soften", ids: [g.group] });
     }
   } finally {
     await ctx.run({ cmd: "end_group" });
+  }
+  if (!complete) {
+    await ctx.run({ cmd: "delete", ids: [outer.group] });
+    return null;
   }
   const c = await ctx.run({ cmd: "make_component", ids: [outer.group], name });
   if (!c.ok) return null;
@@ -882,6 +888,63 @@ function flowersOn(centres, o, rnd, D, count) {
 
 // ---- the plants ----------------------------------------------------------------------------------------------------
 
+// Evergreen azalea. Shoots carry whorls of overlapping leaves, with gaps
+// between them all the way into the crown. No solid shell under the foliage.
+function azalea(o, H, S, D, rnd) {
+  const stems = newPart("Stems", material("Stems", rgb(BARK.Shrub), 0.95), { soften: true });
+  const leaves = leafColours(o, true).map((c, i) =>
+    newPart("Leaves " + (i + 1), material("Azalea", mul(c, [1, 0.88, 0.74][i]), 0.78), { twoSided: true }));
+  const parts = [stems, ...leaves];
+  const bloom = o.flowers !== "None" && o.season !== "Winter";
+  const petals = bloom && newPart("Flowers", material("Azalea bloom", rgb(FLOWER[o.flowers])), { twoSided: true });
+  if (petals) parts.push(petals);
+  const R = S / 2;
+  const count = [7, 13, 21][D.i];
+  const shoots = [4, 5, 7][D.i];
+  const radius = [0.38, 0.28, 0.21][D.i];
+  const phase = rnd() * Math.PI * 2;
+  const point = (a, r, z) => [R * r * Math.cos(a), R * r * Math.sin(a), H * z];
+  const blade = (part, p, a, size, width, lift) => {
+    const v = point(a, size, size * lift);
+    const tip = add(p, v);
+    const mid = add(p, mul(v, 0.55));
+    const w = point(a + Math.PI / 2, width, 0);
+    const left = add(mid, w), right = sub(mid, w);
+    if (D.i === 0) part.faces.push([p, right, tip, left].map(round6));
+    else {
+      // The raised midrib gives each leaf a shallow fold.
+      const ridge = add(mid, [0, 0, H * size * 0.11]);
+      part.faces.push([p, right, ridge].map(round6), [p, ridge, left].map(round6));
+      part.faces.push([ridge, right, tip].map(round6), [ridge, tip, left].map(round6));
+    }
+  };
+  for (let i = 0; i < count; i++) {
+    const a = phase + GOLDEN * i;
+    const r = Math.sqrt((i + 0.25) / count);
+    const z = (0.78 - 0.47 * r * r) * between(rnd, 0.88, 1.1);
+    const fork = point(a, 0.56 * r, z * 0.68);
+    const root = point(a, 0.12 * r, 0);
+    tube(stems, [root, fork], [0.019 * R, 0.011 * R], D.twigSides);
+    for (let j = 0; j < shoots; j++) {
+      const b = a + j * GOLDEN;
+      const p = add(point(a, 0.72 * r, z), point(b, between(rnd, 0.12, 0.24), between(rnd, -0.08, 0.1)));
+      tube(stems, [fork, p], [0.009 * R, 0], D.twigSides);
+      const spin = rnd() * Math.PI * 2;
+      for (let k = 0; k < 8; k++) {
+        const size = radius * between(rnd, 0.66, 1.16);
+        const shade = clamp(Math.floor(2.2 - p[2] / H - k * 0.13 + between(rnd, -0.6, 1)), 0, 2);
+        blade(leaves[shade], p, spin + k * GOLDEN, size, size * between(rnd, 0.2, 0.34), k * 0.1 + between(rnd, -0.38, 0.04));
+      }
+      if (petals && (j === 0 || (j === 1 && i % 2 === 0))) {
+        const centre = add(p, [0, 0, H * radius * 0.5]);
+        tube(stems, [p, centre], [0.006 * R, 0], 3);
+        for (let k = 0; k < 5; k++) blade(petals, centre, spin + k * 2 * Math.PI / 5, 0.135, 0.083, 0.38);
+      }
+    }
+  }
+  return { parts };
+}
+
 function growPlant(o) {
   const rnd = rng(o.seed * 7919 + KINDS.indexOf(o.kind) * 131 + 17);
   const typ = TYPICAL[o.kind];
@@ -895,6 +958,7 @@ function growPlant(o) {
     case "Willow": plant = deciduous(o, H, S, D, rnd, "willow"); break;
     case "Conifer": plant = conifer(o, H, S, D, rnd); break;
     case "Palm": plant = palm(o, H, S, D, rnd); break;
+    case "Azalea": plant = azalea(o, H, S, D, rnd); break;
     case "Shrub": plant = shrub(o, H, S, D, rnd); break;
     case "Hedge": plant = hedge(o, H, S, D, rnd); break;
     case "Grass clump": plant = grass(o, H, S, D, rnd); break;
