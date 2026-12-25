@@ -43,6 +43,8 @@ opened inside components and swapped in place.
 - **Make component from components.** Select components, alone or with faces and groups, to wrap them in a new one.
 
 ### Fixed
+- **What a plugin builds stays selected.** On a slow computer or a big model, the part a plugin had just made could lose
+  its selection.
 - **Push/Pull opens the hole in more than one push.** A window or door pushed part way in, then on to the far side, goes
   right through, as it does in one push. Before, the bottom of the pocket slid out of the back of the solid.
 - **Cut surfaces are filled inside their outlines only.** On a cut through parts that cross or touch themselves (a beam

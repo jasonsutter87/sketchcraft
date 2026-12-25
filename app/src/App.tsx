@@ -579,7 +579,20 @@ function ModelingApp() {
     window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), undo ? 9000 : bad ? Math.min(30000, Math.max(8000, text.length * 80)) : 3600);
   }, []);
 
-  const refresh = useCallback(async () => (setScene(await loadScene()), liveLinkRef.current?.notify()), []);
+  // when the model on screen was asked for, and what a plugin selected last (and when): the two can cross on the way
+  const sceneAsked = useRef(0);
+  const pluginPick = useRef<{ sel: Sel; at: number } | null>(null);
+  const pickForPlugin = useCallback((s: Sel) => {
+    pluginPick.current = { sel: s, at: performance.now() };
+    setSel(s);
+  }, []);
+  const refresh = useCallback(async () => {
+    const at = performance.now();
+    const next = await loadScene();
+    sceneAsked.current = at;
+    setScene(next);
+    liveLinkRef.current?.notify();
+  }, []);
 
   const desktopFiles = inTauri && !onMobileApp;
   const [recent, setRecent] = useState<RecentFile[]>([]);
@@ -762,7 +775,7 @@ function ModelingApp() {
   const saveAsNow = () => void file.save(true);
   // what a plugin says is shown as the plugin's, never in the app's own voice
   const sayAs = useCallback((plugin: Plugin, t: string, bad?: boolean, undo?: boolean) => say(plugin.builtin ? t : trRef.current("app.pluginSays").replace("{name}", () => String(cleanLabel(plugin.name, 40))).replace("{text}", () => String(t)), bad, undo), [say]);
-  const { plugins, setPlugins, pluginShown, setPluginShown, pluginRuns, toolSession, pluginTool, pluginForm, runningPlugins, reloadPlugins, livePlugins, pluginButtons, runPluginCommand, runScript } = usePlugins({ sel, setSel, scene, tool, setTool, say, sayAs, runForPlugin, refresh, appCommand: (pid, cid) => (pid === PLAY_PLUGIN && cid === "play" ? (startPlayRef.current(), true) : false) });
+  const { plugins, setPlugins, pluginShown, setPluginShown, pluginRuns, toolSession, pluginTool, pluginForm, runningPlugins, reloadPlugins, livePlugins, pluginButtons, runPluginCommand, runScript } = usePlugins({ sel, setSel: pickForPlugin, scene, tool, setTool, say, sayAs, runForPlugin, refresh, appCommand: (pid, cid) => (pid === PLAY_PLUGIN && cid === "play" ? (startPlayRef.current(), true) : false) });
   // Scripts (#786): write one, run it, change its values. Where plugins are put away (the phone app), so are these
   const scripts = useScripts();
   const scriptRunner = useScriptRunner({ scene, sel, runScript, refresh, fit: () => window.requestAnimationFrame(() => api.current?.fit()) });
@@ -1186,10 +1199,12 @@ function ModelingApp() {
   useEffect(() => {
     if (!scene) return;
     const shown = selectable(scene);
-    const f = new Set(shown.faces.map((x) => x.id));
-    const e = new Set(shown.edgeList.map((x) => x.id));
-    const g = new Set(shown.groups.map((x) => x.id));
-    const i = new Set(shown.instances.map((x) => x.id));
+    // a model asked for before a plugin selected what it built may not have it yet; the next one does
+    const pick = pluginPick.current && sceneAsked.current < pluginPick.current.at ? pluginPick.current.sel : EMPTY;
+    const f = new Set([...shown.faces.map((x) => x.id), ...pick.faces]);
+    const e = new Set([...shown.edgeList.map((x) => x.id), ...pick.edges]);
+    const g = new Set([...shown.groups.map((x) => x.id), ...pick.groups]);
+    const i = new Set([...shown.instances.map((x) => x.id), ...pick.instances]);
     setSel((s) => ({ faces: s.faces.filter((x) => f.has(x)), edges: s.edges.filter((x) => e.has(x)), groups: s.groups.filter((x) => g.has(x)), instances: s.instances.filter((x) => i.has(x)) }));
   }, [scene]);
 
