@@ -7,6 +7,7 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Changed
+- **Faster scene changes.** Saving a camera or recalling a view with unchanged model settings now keeps the drawing in memory. Recalling a scene applies its section cut once.
 - **Blueprint trace reads scans far better.** On our test scans it now finds every staircase (it found about one in three),
   almost every door it reports is a door, and it sees more of the windows. Outside walls thicker than about 27 cm are found,
   with thin partitions beside them, and a room's name or a door's leaf is no longer taken for a wall (#530).

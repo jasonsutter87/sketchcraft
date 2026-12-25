@@ -104,6 +104,8 @@ function applySame(prev: Scene | undefined, d: Record<string, unknown>): Scene {
     if (k in d) out[k] = d[k];
     else delete out[k];
   }
+  // A saved camera changes the scene strip without replacing the drawing.
+  if ("views" in d) out.views = d.views;
   out.srev = d.srev;
   out.patch = undefined;
   out.same = true;

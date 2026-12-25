@@ -3,6 +3,28 @@
 
 use super::*;
 
+/// Conservative fast path for ShowView. A cut, isolation, or a different visibility
+/// snapshot still goes through apply_view and the ordinary undo/refresh path.
+pub(super) fn already_applied(m: &Model, v: &crate::model::View) -> bool {
+    if v.only.is_some() || v.section.is_some() || !m.active_sections.is_empty()
+        || v.tags.as_ref().is_some_and(|tags| tags.iter().any(|(t, on)| m.tags.get(t) != Some(on)))
+        || v.hidden.as_ref().is_some_and(|ids| !ids.is_empty() || crate::scene::any_hidden(m))
+        || v.axes.is_some() && v.axes != m.axes
+        || v.sun.is_some() && v.sun != m.sun_when
+        || v.active_tag.is_some() && v.active_tag != m.active_tag
+    {
+        return false;
+    }
+    if let (Some(h), Some(saved)) = (&m.hdri, v.style.as_ref().and_then(|s| s.pointer("/render/hdri"))) {
+        if saved["rotation"].as_f64().is_some_and(|a| a.rem_euclid(360.0) as f32 != h.rotation)
+            || saved["strength"].as_f64().is_some_and(|s| s as f32 != h.strength)
+        {
+            return false;
+        }
+    }
+    true
+}
+
 /// What an agent or a plugin may save as scenes (#229's "show only" lists are copied into every undo step).
 const MAX_SCENES_UNTRUSTED: usize = 500;
 const MAX_SCENE_IDS_UNTRUSTED: usize = 20_000;

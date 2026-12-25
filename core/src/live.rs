@@ -150,8 +150,8 @@ pub struct Live {
     pub engine: Engine,
     /// the scene last sent to a viewport as bytes, what it was made from and how it is laid out: the next one can be a delta (#34)
     scene_cache: std::sync::Mutex<Option<crate::scene::SceneCache>>,
-    /// what the last scene sent was made from, to tell when the next one would draw the same (only Edit and Close moved, #559)
-    same_cache: std::sync::Mutex<Option<SameStamp>>,
+    /// Drawing stamp and saved camera revision at the last binary scene (#559).
+    same_cache: std::sync::Mutex<Option<(SameStamp, u64)>>,
     scene_seq: std::sync::atomic::AtomicU64,
     pub doc: PathBuf,
     seen: Option<FileStamp>,
@@ -1649,20 +1649,24 @@ impl Live {
         let followable = laid.is_none() && posed.is_none() && self.engine.ctx.is_none();
         let m = &self.engine.model;
         let stamp_now = |seq: u64| SameStamp { seq, geo: self.engine.geo_revision(), loads: self.loads as u64, next_id: m.next_id as u32, counts: [m.vertices.len(), m.edges.len(), m.faces.len(), m.groups.len(), m.instances.len(), m.definitions.len(), m.guides.len()] };
+        let stamp = |seq| (stamp_now(seq), self.engine.views_revision);
         let mut same = self.same_cache.lock().unwrap_or_else(|e| e.into_inner());
         let mut cache = self.scene_cache.lock().unwrap_or_else(|e| e.into_inner());
         // Edit and Close of a group only move where the person works: the drawing is the one the page holds. Only what the
         // scene says about that is sent (a few hundred bytes), not the model again; the page keeps its meshes
-        if let (true, Some(since), Some(st)) = (followable, since, same.as_ref()) {
+        if let (true, Some(since), Some((st, views))) = (followable, since, same.as_ref()) {
             let now = stamp_now(st.seq);
             if st.seq == since && *st == now {
                 let seq = self.scene_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
                 let mut s = crate::scene::context_head(&self.engine.model);
+                if *views != self.engine.views_revision {
+                    s["views"] = json!(m.views);
+                }
                 s["srev"] = json!(seq);
                 s["same"] = json!(true);
                 s["base"] = json!(since);
                 self.decorate(&mut s, &laid);
-                *same = Some(stamp_now(seq));
+                *same = Some(stamp(seq));
                 if let Some(c) = cache.as_mut().filter(|c| c.seq == since) {
                     c.seq = seq;
                 }
@@ -1682,7 +1686,7 @@ impl Live {
                     if let Some(old) = cache.replace(next) {
                         crate::par::drop_later(old);
                     }
-                    *same = Some(stamp_now(seq));
+                    *same = Some(stamp(seq));
                     return bulk.encode(s);
                 }
             }
@@ -1691,7 +1695,7 @@ impl Live {
         // (the number goes on counting whether or not a delta can follow, so a page never takes an old scene's number for a new one's)
         let seq = self.scene_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         s["srev"] = json!(seq);
-        *same = followable.then(|| stamp_now(seq));
+        *same = followable.then(|| stamp(seq));
         // the next one can follow this one when its chunks are known
         *cache = match (&bulk.layout, followable) {
             (Some(l), true) => Some(crate::scene::SceneCache { seq, model: self.engine.model.clone(), layout: l.clone() }),
