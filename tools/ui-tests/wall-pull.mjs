@@ -207,7 +207,7 @@ check(await shown(), 'in the view too');
 
 // ---- a typed distance ----------------------------------------------------------------------------------------------
 await tool('wallpull');
-await click([-3.05, 0, 2.7]);
+await grab([-3.05, 0, 2.7]);
 check(/slide the wall/.test(await coach()), `after the first click the hint says how to finish (${(await coach()).replace(/\s+/g, ' ').slice(0, 100)})`);
 await move([-3.5, 0, 2.7]);
 await typed('1.2');
