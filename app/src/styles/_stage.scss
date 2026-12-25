@@ -251,6 +251,20 @@
   }
 }
 
+.views .su-scene {
+  flex: none;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-transform: none;
+}
+
+// Keep the confirmation clear of the highlighted tab in the floating layout.
+.stage:has(.su-scene.saved) .toast:not(.bad) {
+  top: max(14px, var(--below-views, 66px));
+}
+
 /* the scene just saved: its tab wears a ring for a few seconds (a shape, not only a color), and pulses once where motion
    is welcome. The ring is drawn inside the tab, so nothing moves and a bar that scrolls doesn't clip it. */
 .app .views .su-scene.saved {

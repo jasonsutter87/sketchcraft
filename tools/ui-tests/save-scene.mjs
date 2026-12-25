@@ -122,6 +122,8 @@ await story('with more scenes than fit, the saved one is scrolled into sight, wi
     return { seen: t.left >= b.left - 1 && t.right <= b.right + 1 && t.top >= b.top - 1 && t.bottom <= b.bottom + 1, animation: getComputedStyle(el).animationName, ring: getComputedStyle(el).outlineStyle, stage: document.querySelector('.stage').scrollLeft };
   });
   check(r.seen, 'its tab is inside the bar');
+  check(await marked.evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth), 'the whole name fits on one line');
+  if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/saved-tab.png' });
   check(r.stage === 0, 'the model view was not pushed aside');
   check(r.animation === 'none' && r.ring === 'solid', `reduced motion: a still ring (${r.animation}, ${r.ring})`);
 });
