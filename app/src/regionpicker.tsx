@@ -113,7 +113,9 @@ export function RegionPicker({ value, onChange, min = 50, max = 1000, units = "m
   }, []);
 
   const map = useRef({}).current;
-  useEffect(() => () => showing(map, null), [map]);
+  useEffect(() => {
+    return () => showing(map, null);
+  }, [map]);
 
   const n = 2 ** zoom;
   const shown: string[] = [];
@@ -126,7 +128,9 @@ export function RegionPicker({ value, onChange, min = 50, max = 1000, units = "m
       imgs.push({ key: `${zoom}/${tx}/${ty}`, left: tx * TILE - (cx - W / 2), top: ty * TILE - (cy - H / 2), src: mapOn ? want(zoom, x, ty) : null });
     }
 
-  useEffect(() => showing(map, shown));
+  useEffect(() => {
+    showing(map, shown);
+  });
 
   const move = (x: number, y: number) => {
     const [lat, lon] = fromWorld(x, y, zoom);
