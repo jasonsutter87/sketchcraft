@@ -33,6 +33,7 @@ enum Kind {
 #[derive(Clone, Debug)]
 struct Mat {
     kind: Kind,
+    emission: f32,
     color: Vec3,
     rough: f32,
     /// 0 dielectric .. 1 metal (a scalar from the material, or 1 for a metal by name)
@@ -98,7 +99,7 @@ pub(crate) fn looks(m: &crate::model::Model, name: &str) -> (bool, f32) {
         Some(x) if x.glass == Some(true) => (true, 0.0),
         Some(x) if x.emission.is_some_and(|e| e > 0.0) => (false, x.emission.unwrap_or(0.0)),
         Some(x) if see_through(x) => (true, 0.0),
-        Some(x) if x.metalness.is_some() || x.glass == Some(false) => (false, 0.0),
+        Some(x) if x.metalness.is_some() || x.glass == Some(false) || (x.emission == Some(0.0) && kind_of(name) == Kind::Light) => (false, 0.0),
         _ => match kind_of(name) {
             Kind::Glass => (true, 0.0),
             Kind::Light => (false, 5.0),
@@ -529,6 +530,7 @@ struct Scene {
     /// a studio: dark surroundings, no sun; its lights do the work
     studio: bool,
     bvh: Bvh,
+    lamps: Vec<u32>,
     mats: Vec<Mat>,
     textures: Vec<Texture>,
     ground_z: f32,
@@ -578,6 +580,7 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
                 Some(x) if x.metalness.is_some() => {
                     if x.metalness.unwrap_or(0.0) >= 0.5 { Kind::Metal } else { Kind::Paint }
                 }
+                _ if mm.is_some_and(|x| x.emission == Some(0.0)) && kind_of(&name) == Kind::Light => Kind::Paint,
                 _ => kind_of(&name),
             };
             let lin = Vec3::new(srgb_to_linear(color[0]), srgb_to_linear(color[1]), srgb_to_linear(color[2]));
@@ -626,7 +629,9 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
                 _ => 0.6,
             });
             let metal = mm.and_then(|x| x.metalness).unwrap_or(if kind == Kind::Metal { 1.0 } else if maps.is_some_and(|k| k.metal.is_some()) { 1.0 } else { 0.0 });
-            mats.push(Mat { kind, color: lin, rough, metal, tex, maps });
+            // Keep the historical brightness of lamps with emission 1 and lights inferred by name.
+            let emission = mm.and_then(|m| m.emission).filter(|e| *e > 0.0).unwrap_or(1.0);
+            mats.push(Mat { kind, emission, color: lin, rough, metal, tex, maps });
             (mats.len() - 1) as u32
         });
         let vc = crate::vertex_paint::CornerColors::of(&f);
@@ -666,7 +671,7 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
     }
     smooth_normals(&mut tris);
     for cap in caps {
-        mats.push(Mat { kind: Kind::Paint, color: Vec3::from(cap.color.map(srgb_to_linear)), rough: 1.0, metal: 0.0, tex: None, maps: None });
+        mats.push(Mat { kind: Kind::Paint, emission: 0.0, color: Vec3::from(cap.color.map(srgb_to_linear)), rough: 1.0, metal: 0.0, tex: None, maps: None });
         let mat = (mats.len() - 1) as u32;
         for t in cap.tris {
             let (a, b, c) = (t[0].as_vec3(), t[1].as_vec3(), t[2].as_vec3());
@@ -676,9 +681,11 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
             }
         }
     }
+    let bvh = Bvh::build(tris);
     Scene {
+        lamps: lamp_indices(&bvh, &mats),
         studio: m.environment.as_deref() == Some("studio"),
-        bvh: Bvh::build(tris),
+        bvh,
         mats,
         textures,
         ground_z: if zmin.is_finite() { zmin } else { 0.0 },
@@ -811,6 +818,21 @@ fn bump(n: Vec3, tu: Vec3, tv: Vec3, rgb: Vec3, strength: f32) -> Vec3 {
     (t * local.x + b * local.y + n * local.z).normalize_or_zero()
 }
 
+// The BVH reorders triangles. Sample from its final indices, one area sample per bounce.
+fn lamp_indices(bvh: &Bvh, mats: &[Mat]) -> Vec<u32> {
+    if !mats.iter().any(|m| m.kind == Kind::Light) {
+        return Vec::new();
+    }
+    bvh.tris.iter().enumerate().filter(|(_, t)| mats[t.mat as usize].kind == Kind::Light).map(|(i, _)| i as u32).collect()
+}
+
+/// Uniform triangle choice and uniform area on it, converted to density per solid angle.
+/// Lights are two-sided, just as when seen by the camera.
+fn lamp_pdf(t: &Tri, count: usize, wi: Vec3, distance: f32) -> f32 {
+    let projected = t.e1.cross(t.e2).dot(wi).abs() * 0.5 * count as f32;
+    if projected > 0.0 { (distance * distance / projected).min(1e18) } else { 0.0 }
+}
+
 impl Scene {
     /// What the surface is at `p` on triangle `ti`, with `n` the face's normal on the side the ray sees.
     fn material_at(&self, ti: usize, p: Vec3, n: Vec3) -> Surf {
@@ -920,7 +942,10 @@ impl Scene {
             }
             match kind {
                 Kind::Light => {
-                    l += beta * albedo * 6.0;
+                    let ti = hit.unwrap().1;
+                    let light = &self.bvh.tris[ti];
+                    let weight = bounce_pdf.map_or(1.0, |pdf| mis_weight(pdf, lamp_pdf(light, self.lamps.len(), d, t)));
+                    l += beta * albedo * (6.0 * self.mats[light.mat as usize].emission * weight);
                     break;
                 }
                 Kind::Glass => {
@@ -971,6 +996,27 @@ impl Scene {
                         let (f, pb) = bsdf(ns, wo, wi, a, f0, diffuse, p_spec);
                         l += beta * vis * le * self.sky_strength * f * (ci * mis_weight(pe, pb) / pe);
                     }
+                }
+            }
+            // Aim at small emitters directly. A glass hit here blocks this estimator:
+            // paths through glass are sampled by the ordinary bounce (its PDF resets there).
+            if !self.lamps.is_empty() && depth + 1 < bounces {
+                let count = self.lamps.len();
+                let ti = self.lamps[((r.f() * count as f32) as usize).min(count - 1)] as usize;
+                let lamp = &self.bvh.tris[ti];
+                let u = r.f().sqrt();
+                let v = u * r.f();
+                let q = lamp.a + lamp.e1 * (u - v) + lamp.e2 * v;
+                let start = p + n * 1e-3;
+                let ray = q - start;
+                let wi = ray.normalize_or_zero();
+                let ci = ns.dot(wi);
+                let pe = lamp_pdf(lamp, count, wi, ray.length());
+                if pe > 1e-8 && ci > 0.0 && n.dot(wi) > 0.0 && self.bvh.hit(start, wi, 1e30).is_some_and(|(_, i)| i == ti) {
+                    let (f, pb) = bsdf(ns, wo, wi, a, f0, diffuse, p_spec);
+                    let tint = lamp.tint[0] * (1.0 - u) + lamp.tint[1] * (u - v) + lamp.tint[2] * v;
+                    let le = self.material_at(ti, q, lamp.n).albedo * tint * (6.0 * self.mats[lamp.mat as usize].emission);
+                    l += beta * le * f * (ci * mis_weight(pe, pb) / pe);
                 }
             }
             // next direction: diffuse or specular lobe. One coin, reused for the `specular` flag below, so the
@@ -1351,6 +1397,33 @@ mod tests {
 
     fn top_view(w: u32, h: u32, eye: [f64; 3], target: [f64; 3]) -> PtOpts {
         PtOpts { width: w, height: h, samples: 1, bounces: 2, ground: false, camera: CameraSpec { eye, target, fov: 50.0 }, ..Default::default() }
+    }
+
+    #[test]
+    fn a_small_lamp_lights_the_floor_in_proportion_to_its_power_and_respects_occlusion() {
+        use serde_json::json;
+        let mut e = crate::Engine::new();
+        run(&mut e, json!({"cmd":"rect","from":[-2,-2,0],"to":[2,2,0]}));
+        let lamp = run(&mut e, json!({"cmd":"rect","from":[0.95,-0.05,1],"to":[1.05,0.05,1]}))["face"].clone();
+        run(&mut e, json!({"cmd":"material","name":"Lamp","color":[1,1,1],"emission":1}));
+        run(&mut e, json!({"cmd":"paint","ids":[lamp],"material":"Lamp"}));
+        let mut opts = top_view(8, 8, [0.0, 0.0, 2.0], [0.0; 3]);
+        opts.sun_strength = 0.0;
+        opts.sky_strength = 0.0;
+        let sample = |e: &crate::Engine| {
+            let scene = build_scene(&e.model, &opts);
+            let ray = |x| scene.trace(Vec3::new(x, 0.0, 2.0), -Vec3::Z, 2, &mut Rng::new(7)).0.x;
+            (ray(0.0), ray(1.0))
+        };
+        let (floor, bulb) = sample(&e);
+        assert!(floor > 0.0 && (bulb - 6.0).abs() < 1e-4, "{floor} {bulb}");
+        run(&mut e, json!({"cmd":"material","name":"Lamp","color":[1,1,1],"emission":4}));
+        let (bright, source) = sample(&e);
+        assert!((bright / floor - 4.0).abs() < 1e-4 && (source / bulb - 4.0).abs() < 1e-4);
+        run(&mut e, json!({"cmd":"rect","from":[0.2,-0.4,0.5],"to":[1.5,0.4,0.5]}));
+        assert_eq!(sample(&e).0, 0.0);
+        run(&mut e, json!({"cmd":"material","name":"Lamp","color":[1,1,1],"emission":0}));
+        assert_eq!(sample(&e).1, 0.0);
     }
 
     /// A 12-sided cylinder, standing on the floor.

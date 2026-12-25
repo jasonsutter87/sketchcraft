@@ -154,7 +154,14 @@ impl Gpu {
             return None;
         }
         let nodes: Vec<[f32; 4]> = s.bvh.nodes.iter().flat_map(|n| [v4(n.b.lo, bits(n.start)), v4(n.b.hi, bits(n.count))]).collect();
-        let tris: Vec<[f32; 4]> = s.bvh.tris.iter().flat_map(|t| [v4(t.a, bits(t.mat)), v4(t.e1, 0.0), v4(t.e2, 0.0), v4(t.ns[0], 0.0), v4(t.ns[1], 0.0), v4(t.ns[2], 0.0), v4(t.tint[0], 0.0), v4(t.tint[1], 0.0), v4(t.tint[2], 0.0)]).collect();
+        let mut tris: Vec<[f32; 4]> = s.bvh.tris.iter().flat_map(|t| [v4(t.a, bits(t.mat)), v4(t.e1, 0.0), v4(t.e2, 0.0), v4(t.ns[0], 0.0), v4(t.ns[1], 0.0), v4(t.ns[2], 0.0), v4(t.tint[0], 0.0), v4(t.tint[1], 0.0), v4(t.tint[2], 0.0)]).collect();
+        // Reuse the padding on the two triangle edges. At most one index per triangle.
+        for (i, &ti) in s.lamps.iter().enumerate() {
+            tris[9 * i + 1][3] = bits(ti);
+        }
+        if !tris.is_empty() {
+            tris[2][3] = bits(s.lamps.len() as u32);
+        }
         // the textures' places come after the materials (6 entries each) in the same table
         let first = s.mats.len() as u32 * 6;
         let tex = |i: Option<usize>| bits(i.map_or(NONE, |i| first + i as u32));
@@ -173,7 +180,7 @@ impl Gpu {
                 [m.metal, bits(kind), tex(i), maps.map_or(0.0, |k| k.strength)],
                 v4(tu, w),
                 v4(tv, h),
-                v4(origin, 0.0),
+                v4(origin, m.emission),
                 [tex(maps.and_then(|k| k.rough)), tex(maps.and_then(|k| k.metal)), tex(maps.and_then(|k| k.normal)), 0.0],
             ]);
         }
@@ -302,7 +309,7 @@ fn check_scene() -> Scene {
         let n = e1.cross(e2).normalize();
         [Tri::flat(a, e1, e1 + e2, n, mat), Tri::flat(a, e1 + e2, e2, n, mat)]
     };
-    let mat = |kind, color: [f32; 3], rough, metal| Mat { kind, color: color.into(), rough, metal, tex: None, maps: None };
+    let mat = |kind, color: [f32; 3], rough, metal| Mat { kind, emission: 1.0, color: color.into(), rough, metal, tex: None, maps: None };
     // the floor has soft corners and a vertex-colour tint, so the card's blending of both is compared too
     let soft = |mut t: Tri| {
         if t.mat == 0 {
@@ -313,7 +320,8 @@ fn check_scene() -> Scene {
     };
     let mut wall = mat(Kind::Paint, [0.5; 3], 0.6, 0.0);
     wall.tex = Some((0, Vec3::Y, Vec3::Z, Vec3::ZERO, 1.5, 1.0));
-    Scene {
+    let mut scene = Scene {
+        lamps: Vec::new(),
         studio: false,
         bvh: Bvh::build(
             [
@@ -339,7 +347,9 @@ fn check_scene() -> Scene {
         ground_color: Vec3::splat(0.3),
         env: None,
         on_card: OnceLock::new(),
-    }
+    };
+    scene.lamps = super::lamp_indices(&scene.bvh, &scene.mats);
+    scene
 }
 
 #[cfg(test)]
@@ -347,6 +357,13 @@ mod tests {
     use super::*;
     use crate::hdri::{EnvMap, Hdr};
     use crate::render::CameraSpec;
+
+    #[test]
+    fn validate_tracer_even_without_a_card() {
+        use wgpu::naga::{front::wgsl, valid::{Capabilities, ValidationFlags, Validator}};
+        let shader = wgsl::parse_str(include_str!("gpu.wgsl")).unwrap();
+        Validator::new(ValidationFlags::all(), Capabilities::empty()).validate(&shader).unwrap();
+    }
 
     /// Off by how much, on average over blocks of 16 x 16 pixels, as a share of the picture's own brightness.
     fn off(a: &[Vec3], b: &[Vec3], w: usize, h: usize, spp: (u32, u32)) -> f32 {
