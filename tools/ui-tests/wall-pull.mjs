@@ -130,6 +130,11 @@ const tool = async (id) => {
 };
 const coach = () => p.locator('.coach').innerText({ timeout: 800 }).catch(() => '');
 const toast = () => p.locator('.toast').innerText({ timeout: 800 }).catch(() => '');
+/** click a wall and wait for the hint to say it is held: the engine is asked about the wall first, and a distance typed before it answers goes nowhere */
+const grab = async (pt) => {
+  await click(pt);
+  for (let t = 0; t < 8000 && !/slide the wall/i.test(await coach()); t += 100) await wait(100);
+};
 const shape = (s) => JSON.stringify(s.faces.map((f) => [f.id, f.outer]));
 
 /** a new model: a closed 6 x 6 m room drawn with the Wall tool (clicks round the corners, back to the first), plus a window on the south wall */
@@ -215,7 +220,7 @@ check(await shown(), 'and the view shows it');
 
 // ---- Escape --------------------------------------------------------------------------------------------------------
 await tool('wallpull');
-await click([-3.05, 0, 2.7]);
+await grab([-3.05, 0, 2.7]);
 await move([-4.2, 0, 2.7]);
 await key('Escape');
 await wait(300);
@@ -223,7 +228,7 @@ check(shape(await scene()) === before, 'Escape drops a pull in progress: nothing
 
 // ---- pulling it the other way (shrinks the room) -------------------------------------------------------------------
 await tool('wallpull');
-await click([-3.05, 0, 2.7]);
+await grab([-3.05, 0, 2.7]);
 await typed('-1');
 const s4 = await until((s) => lo(xs(s)) > west0 + 0.5);
 check(near(lo(xs(s4)), west0 + 1, 0.001), `a negative distance pushes the wall in and the room shrinks (x ${lo(xs(s4)).toFixed(3)})`);
@@ -233,7 +238,7 @@ check(await shown(), 'Undo brings the room back in the view as well');
 
 // ---- a pull that cannot be done is refused, with a reason ----------------------------------------------------------
 await tool('wallpull');
-await click([-3.05, 0, 2.7]);
+await grab([-3.05, 0, 2.7]);
 await typed('-9');
 await wait(400);
 await p.locator('.toast', { hasText: /can't pull that far/i }).first().waitFor({ timeout: 4000 }).catch(() => {});
