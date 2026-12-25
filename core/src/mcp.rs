@@ -156,7 +156,7 @@ pub struct Limited {
 
 impl Limited {
     pub fn new(limits: Limits, model: &crate::model::Model) -> Self {
-        Limited { original: Original::of(model, &limits.may_delete).into(), limits }
+        Limited { original: Original::of(model, &limits.may_delete, &limits.may_delete_also).into(), limits }
     }
 
     /// Why the call that just ran must be taken back, if it must.
@@ -222,8 +222,14 @@ pub fn run_args(args: &[String]) -> Result<(), String> {
         None if has("--may-delete") => return Err("--may-delete takes ids, like 12,15".into()),
         None => vec![],
     };
+    let may_delete_also = match flag("--may-delete-also") {
+        Some(s) => agentscope::keys(&s).ok_or("--may-delete-also takes the keys a refusal gave")?,
+        None if has("--may-delete-also") => return Err("--may-delete-also takes the keys a refusal gave".into()),
+        None => vec![],
+    };
     // a yes to these is never a yes to the rest
-    let limits = Limits { only, ask_deletes: has("--ask-deletes") || !may_delete.is_empty(), may_delete, record: flag("--record").map(Into::into) };
+    let ask_deletes = has("--ask-deletes") || !may_delete.is_empty() || !may_delete_also.is_empty();
+    let limits = Limits { only, ask_deletes, may_delete, may_delete_also, record: flag("--record").map(Into::into) };
     let limited = !limits.only.is_empty() || limits.ask_deletes || limits.record.is_some();
     if let Some(root) = &workspace.root {
         eprintln!("sketchcraft mcp: files limited to {}", root.display());

@@ -196,6 +196,8 @@ fn place_parts(root: &mut Model, src: &Model) -> (HashMap<Id, Id>, BTreeMap<Id, 
     let mut shapes = Shapes::default();
     let mut in_root = HashMap::new();
     let mut in_src = HashMap::new();
+    // the first part of each shape (its source is part of it): a file can hold any number of parts from one source
+    let mut by_shape: HashMap<Id, Id> = HashMap::new();
 
     for (&id, def) in &root.definitions {
         if let Some(source) = &def.source {
@@ -204,24 +206,21 @@ fn place_parts(root: &mut Model, src: &Model) -> (HashMap<Id, Id>, BTreeMap<Id, 
     }
 
     for (&old, def) in &src.definitions {
-        let found = def.source.as_ref().and_then(|source| by_source.get(source)).and_then(|ids| {
-            let shape = shapes.of(old, &src.definitions, &mut in_src, 0);
-            ids.iter().copied().find(|id| {
-                let candidate = match fresh.get(id) {
-                    Some(&from) => shapes.of(from, &src.definitions, &mut in_src, 0),
-                    None => shapes.of(*id, &root.definitions, &mut in_root, 0),
-                };
-                candidate == shape
-            })
+        crate::deadline::poll();
+        let shape = def.source.as_ref().map(|source| {
+            for id in by_source.remove(source).unwrap_or_default() {
+                by_shape.entry(shapes.of(id, &root.definitions, &mut in_root, 0)).or_insert(id);
+            }
+            shapes.of(old, &src.definitions, &mut in_src, 0)
         });
 
-        let new = match found {
+        let new = match shape.and_then(|shape| by_shape.get(&shape).copied()) {
             Some(id) => id,
             None => {
                 let id = root.new_id();
                 fresh.insert(id, old);
-                if let Some(source) = &def.source {
-                    by_source.entry(source.clone()).or_default().push(id);
+                if let Some(shape) = shape {
+                    by_shape.insert(shape, id);
                 }
                 id
             }

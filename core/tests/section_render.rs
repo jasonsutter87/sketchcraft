@@ -220,3 +220,28 @@ fn an_outline_that_crosses_itself_thousands_of_times_is_quick_to_fill() {
     }
     assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
 }
+
+#[test]
+fn a_filled_scribble_covers_what_lies_inside_an_odd_number_of_turns() {
+    use glam::DVec3;
+    // the same numbers every time
+    let mut seed = 12345u64;
+    let mut rnd = || {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) as f64 / (1u64 << 31) as f64
+    };
+    let inside = |ring: &[DVec3], p: DVec3| (0..ring.len()).filter(|&i| { let (a, b) = (ring[i], ring[(i + 1) % ring.len()]); (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) }).count();
+    for n in [5, 9, 17, 40] {
+        for _ in 0..10 {
+            let outer: Vec<DVec3> = (0..n).map(|_| DVec3::new(rnd(), rnd(), 0.0)).collect();
+            let hole: Vec<DVec3> = (0..5).map(|_| DVec3::new(0.3 + rnd() * 0.4, 0.3 + rnd() * 0.4, 0.0)).collect();
+            let tris = sketchcraft::geom::fill(&outer, &[hole.clone()], DVec3::Z);
+            let wrong = (0..400).filter(|_| {
+                let p = DVec3::new(rnd(), rnd(), 0.0);
+                let odd = (inside(&outer, p) + inside(&hole, p)) % 2 == 1;
+                odd != tris.iter().any(|t| inside(t, p) % 2 == 1)
+            }).count();
+            assert_eq!(wrong, 0, "{n} corners");
+        }
+    }
+}
