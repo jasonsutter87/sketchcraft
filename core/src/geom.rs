@@ -146,6 +146,8 @@ pub fn triangulate(outer: &[DVec3], holes: &[Vec<DVec3>], n: DVec3) -> Vec<[DVec
 
 /// `fill` works out the rings of at most this many edges itself (each pair of them is looked at).
 const MAX_FILL_EDGES: usize = 800;
+/// An outline of more edges than this is looked at for crossings before it is given to the triangulator.
+const LONG_FILL: usize = 150;
 /// ... and at most this many times that they start, end and cross: a scribble that crosses itself more is left to the triangulator.
 const MAX_FILL_HEIGHTS: usize = 20_000;
 
@@ -167,14 +169,42 @@ impl Default for FillBudget {
 /// triangles across the room (#942). When its triangles don't add up to the area the rings enclose, the surface is cut
 /// into level strips instead.
 pub fn fill(outer: &[DVec3], holes: &[Vec<DVec3>], n: DVec3, left: &mut FillBudget) -> Vec<[DVec3; 3]> {
+    let edges = outer.len() + holes.iter().map(Vec::len).sum::<usize>();
+    if edges > LONG_FILL {
+        // the triangulator takes its time over a long outline that crosses itself, and gets it wrong
+        if left.looks == 0 {
+            return vec![];
+        }
+        if edges <= MAX_FILL_EDGES && crosses_itself(outer, holes, n) {
+            return fill_strips(outer, holes, n, left).unwrap_or_default();
+        }
+    }
     let tris = triangulate(outer, holes, n);
     let drawn: f64 = tris.iter().map(|[a, b, c]| (*b - *a).cross(*c - *a).length() / 2.0).sum();
     let ringed = area(outer) - holes.iter().map(|h| area(h)).sum::<f64>();
-    let edges = outer.len() + holes.iter().map(Vec::len).sum::<usize>();
-    if (drawn - ringed).abs() <= 1e-3 * ringed.abs() + 1e-9 || edges > MAX_FILL_EDGES {
+    if (drawn - ringed).abs() <= 1e-3 * ringed.abs() + 1e-9 {
+        return tris;
+    }
+    left.looks = left.looks.saturating_sub(20 * edges * edges);
+    if edges > MAX_FILL_EDGES {
         return tris;
     }
     fill_strips(outer, holes, n, left).unwrap_or(tris)
+}
+
+/// Does an edge of the rings cross another one (touching at a corner is not crossing)?
+fn crosses_itself(outer: &[DVec3], holes: &[Vec<DVec3>], n: DVec3) -> bool {
+    let (u, v) = basis(n);
+    let mut edges: Vec<[DVec2; 2]> = Vec::new();
+    for ring in std::iter::once(outer).chain(holes.iter().map(Vec::as_slice)) {
+        let flat: Vec<DVec2> = ring.iter().map(|p| DVec2::new((*p - outer[0]).dot(u), (*p - outer[0]).dot(v))).collect();
+        edges.extend((0..flat.len()).map(|i| [flat[i], flat[(i + 1) % flat.len()]]));
+    }
+    let side = |a: DVec2, b: DVec2, p: DVec2| (b - a).perp_dot(p - a);
+    edges.iter().enumerate().any(|(i, &[a, b])| {
+        crate::deadline::poll();
+        edges[i + 1..].iter().any(|&[c, d]| side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0)
+    })
 }
 
 /// The even-odd surface of the rings as strips between the heights where an edge starts, ends or meets another.
