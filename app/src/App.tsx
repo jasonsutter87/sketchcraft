@@ -579,13 +579,9 @@ function ModelingApp() {
     window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), undo ? 9000 : bad ? Math.min(30000, Math.max(8000, text.length * 80)) : 3600);
   }, []);
 
-  // when the model on screen was asked for, and what a plugin selected last (and when): the two can cross on the way
+  // when the model on screen was asked for, and when a plugin last changed the model: the two can cross on the way
   const sceneAsked = useRef(0);
-  const pluginPick = useRef<{ sel: Sel; at: number } | null>(null);
-  const pickForPlugin = useCallback((s: Sel) => {
-    pluginPick.current = { sel: s, at: performance.now() };
-    setSel(s);
-  }, []);
+  const pluginAt = useRef(0);
   const refresh = useCallback(async () => {
     const at = performance.now();
     const next = await loadScene();
@@ -733,6 +729,7 @@ function ModelingApp() {
   const runForPlugin = useCallback(
     async (cmd: Record<string, unknown>, plugin?: Plugin): Promise<Reply> => {
       const r = await execPlugin(cmd, plugin?.id);
+      pluginAt.current = performance.now();
       if (!r.ok) {
         const said = cleanLabel(r.error, 300) || trRef.current("app.didntWork");
         say(plugin ? trRef.current("app.pluginSays").replace("{name}", () => String(cleanLabel(plugin.name, 40))).replace("{text}", () => String(said)) : said, true);
@@ -775,7 +772,7 @@ function ModelingApp() {
   const saveAsNow = () => void file.save(true);
   // what a plugin says is shown as the plugin's, never in the app's own voice
   const sayAs = useCallback((plugin: Plugin, t: string, bad?: boolean, undo?: boolean) => say(plugin.builtin ? t : trRef.current("app.pluginSays").replace("{name}", () => String(cleanLabel(plugin.name, 40))).replace("{text}", () => String(t)), bad, undo), [say]);
-  const { plugins, setPlugins, pluginShown, setPluginShown, pluginRuns, toolSession, pluginTool, pluginForm, runningPlugins, reloadPlugins, livePlugins, pluginButtons, runPluginCommand, runScript } = usePlugins({ sel, setSel: pickForPlugin, scene, tool, setTool, say, sayAs, runForPlugin, refresh, appCommand: (pid, cid) => (pid === PLAY_PLUGIN && cid === "play" ? (startPlayRef.current(), true) : false) });
+  const { plugins, setPlugins, pluginShown, setPluginShown, pluginRuns, toolSession, pluginTool, pluginForm, runningPlugins, reloadPlugins, livePlugins, pluginButtons, runPluginCommand, runScript } = usePlugins({ sel, setSel, scene, tool, setTool, say, sayAs, runForPlugin, refresh, appCommand: (pid, cid) => (pid === PLAY_PLUGIN && cid === "play" ? (startPlayRef.current(), true) : false) });
   // Scripts (#786): write one, run it, change its values. Where plugins are put away (the phone app), so are these
   const scripts = useScripts();
   const scriptRunner = useScriptRunner({ scene, sel, runScript, refresh, fit: () => window.requestAnimationFrame(() => api.current?.fit()) });
@@ -1187,28 +1184,29 @@ function ModelingApp() {
     }
   };
 
+  // Stepping in or out of a group or component clears the selection, and what no longer exists drops out of it. A
+  // plugin opens and closes groups as it builds, so a model from halfway its work says nothing about the selection:
+  // neither yours nor the one the plugin makes at the end. The next one does.
   const level = scene ? levelKey(scene) : "";
   const levelSeen = useRef(level);
-  useEffect(() => {
-    // (a plugin opens and closes groups as it builds: what it selected at the end stays)
-    if (levelSeen.current && levelSeen.current !== level && !pluginPick.current) setSel(EMPTY);
-    levelSeen.current = level;
-  }, [level]);
-  const animSel = scene?.editing != null ? EMPTY : sel;
-
-  // drop selections that no longer exist
+  const selectionChecked = useRef(0);
+  const pluginBusy = runningPlugins.length > 0;
   useEffect(() => {
     if (!scene) return;
+    const moved = levelSeen.current !== "" && levelSeen.current !== level;
+    if (sceneAsked.current < pluginAt.current || (moved && pluginBusy)) return;
+    const byPlugin = pluginAt.current > selectionChecked.current;
+    selectionChecked.current = sceneAsked.current;
+    levelSeen.current = level;
+    if (moved && !byPlugin) setSel(EMPTY);
     const shown = selectable(scene);
-    // a model asked for before a plugin selected what it built may not have it yet; the next one does
-    if (pluginPick.current && sceneAsked.current >= pluginPick.current.at) pluginPick.current = null;
-    const pick = pluginPick.current?.sel ?? EMPTY;
-    const f = new Set([...shown.faces.map((x) => x.id), ...pick.faces]);
-    const e = new Set([...shown.edgeList.map((x) => x.id), ...pick.edges]);
-    const g = new Set([...shown.groups.map((x) => x.id), ...pick.groups]);
-    const i = new Set([...shown.instances.map((x) => x.id), ...pick.instances]);
+    const f = new Set(shown.faces.map((x) => x.id));
+    const e = new Set(shown.edgeList.map((x) => x.id));
+    const g = new Set(shown.groups.map((x) => x.id));
+    const i = new Set(shown.instances.map((x) => x.id));
     setSel((s) => ({ faces: s.faces.filter((x) => f.has(x)), edges: s.edges.filter((x) => e.has(x)), groups: s.groups.filter((x) => g.has(x)), instances: s.instances.filter((x) => i.has(x)) }));
-  }, [scene]);
+  }, [scene, level, pluginBusy]);
+  const animSel = scene?.editing != null ? EMPTY : sel;
 
   const chooseTool = useCallback((t: Tool) => {
     setTool(t);
