@@ -6,6 +6,11 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **Blueprint trace reads scans far better.** On our test scans it now finds every staircase (it found about one in three),
+  almost every door it reports is a door, and it sees more of the windows. Outside walls thicker than about 27 cm are found,
+  with thin partitions beside them, and a room's name or a door's leaf is no longer taken for a wall (#530).
+
 ## [0.3.27] - 2026-12-24
 
 The hands-on version: your own AI agent works on what you pick, phones get a screen of their own, and components can be
