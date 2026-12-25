@@ -1,5 +1,5 @@
-//! Blueprint trace (#530): `trace_plan` over the feasibility prototype's plan set (tools/blueprint-trace on the
-//! `proto/blueprint-trace` branch, 25 plans drawn in three styles) and scored the way the prototype's scorer does:
+//! Blueprint trace (#530): `trace_plan` over the feasibility prototype's plan set (25 plans drawn in
+//! three styles) and scored the way the prototype's scorer does:
 //!   walls    a sampled point of one set's centrelines is covered if within 10 cm of the other's (length-weighted, both ways)
 //!   openings matched by centre within 20 cm, same orientation; "door" is door or passage, "window" is window
 //!   stairs   matched by centre within 50 cm
@@ -105,6 +105,35 @@ fn score(e: &mut Engine, label: &str, path: &std::path::Path, bytes: &[u8], trut
     assert!(image.starts_with("data:image/png;base64,"));
     let r = run(e, json!({"cmd": "trace_plan", "data": image, "scale": s, "deskew": false}));
     assert_eq!(r["ok"], true, "{r}");
+    if let Some(d) = std::env::var("PLAN_DRAW").ok().filter(|_| std::env::var("PLAN_ONLY").is_ok_and(|o| o.split(',').any(|o| o == label))) {
+        // what was found, over the picture: walls red, doors blue, passages pink, windows cyan, stairs green
+        let (_, b) = image.split_once(',').unwrap();
+        let mut im = image::load_from_memory(&base64::engine::general_purpose::STANDARD.decode(b).unwrap()).unwrap().to_rgb8();
+        let mut fill = |x0: f64, y0: f64, x1: f64, y1: f64, c: [u8; 3]| {
+            for y in y0.max(0.0) as u32..(y1.max(0.0) as u32).min(im.height()) {
+                for x in x0.max(0.0) as u32..(x1.max(0.0) as u32).min(im.width()) {
+                    let p = im.get_pixel_mut(x, y);
+                    p.0 = [0, 1, 2].map(|i| (p.0[i] / 2).saturating_add(c[i] / 2));
+                }
+            }
+        };
+        for w in r["walls"].as_array().unwrap() {
+            let t = f(w, "thickness") / 2.0;
+            let (h, v) = if w["y0"] == w["y1"] { (0.0, t) } else { (t, 0.0) };
+            fill(f(w, "x0").min(f(w, "x1")) - h, f(w, "y0").min(f(w, "y1")) - v, f(w, "x0").max(f(w, "x1")) + h, f(w, "y0").max(f(w, "y1")) + v, [255, 0, 0]);
+        }
+        for (k, c) in [("doors", [0, 0, 255]), ("passages", [255, 0, 255]), ("windows", [0, 255, 255])] {
+            for o in r[k].as_array().unwrap() {
+                let (a, b) = (f(o, "width") / 2.0, 0.15 * s);
+                let (a, b) = if o["horizontal"] == true { (a, b) } else { (b, a) };
+                fill(f(o, "x") - a, f(o, "y") - b, f(o, "x") + a, f(o, "y") + b, c);
+            }
+        }
+        for t in r["stairs"].as_array().unwrap() {
+            fill(f(t, "x"), f(t, "y"), f(t, "x") + f(t, "width"), f(t, "y") + f(t, "depth"), [0, 255, 0]);
+        }
+        im.save(format!("{d}/{}.png", label.replace(' ', "_"))).unwrap();
+    }
     // pixels (y down) to the truth's metres (y up)
     let to_m = |x: f64, y: f64| -> P { ((x - ox) / s, (oy - y) / s) };
     let found_w: Vec<(P, P)> = r["walls"].as_array().unwrap().iter().map(|w| (to_m(f(w, "x0"), f(w, "y0")), to_m(f(w, "x1"), f(w, "y1")))).collect();
@@ -204,12 +233,6 @@ fn the_prototypes_plans_trace_at_about_the_prototypes_scores() {
     let hollow = report("hollow", &by_style["hollow"]);
     let scan = report("scan", &by_style["scan"]);
     assert_eq!(by_style["solid"].plans, 25);
-    // [wall P, wall R, door P, door R, window P, window R, stairs P, stairs R]
-    let at_least = |name: &str, got: [f64; 8], want: [f64; 8]| {
-        for (i, (g, w)) in got.iter().zip(want).enumerate() {
-            assert!(*g >= w, "{name}: score {i} is {:.3}, wanted at least {w}", g);
-        }
-    };
     at_least("solid", solid, SOLID_MIN);
     at_least("hollow", hollow, HOLLOW_MIN);
     at_least("scan", scan, SCAN_MIN);
@@ -254,6 +277,31 @@ fn scanned(path: &std::path::Path, k: usize) -> Vec<u8> {
 }
 
 #[test]
+fn thick_outside_walls_and_thin_partitions_are_both_walls() {
+    // double lines at 80 px a metre: outside walls 0.35 m thick, one partition 0.1 m
+    let mut im = image::GrayImage::from_pixel(1000, 760, image::Luma([255]));
+    let mut frame = |x0: u32, y0: u32, x1: u32, y1: u32| {
+        for (a, b, c, d) in [(x0, y0, x1, y0 + 2), (x0, y1 - 2, x1, y1), (x0, y0, x0 + 2, y1), (x1 - 2, y0, x1, y1)] {
+            for y in b..d {
+                for x in a..c {
+                    im.put_pixel(x, y, image::Luma([0]));
+                }
+            }
+        }
+    };
+    frame(100, 100, 900, 660);
+    frame(128, 128, 480, 632);
+    frame(488, 128, 872, 632);
+    let mut png = Vec::new();
+    im.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    let r = run(&mut Engine::new(), json!({"cmd": "trace_plan", "data": b64(&png), "scale": 80, "deskew": false}));
+    let walls = r["walls"].as_array().unwrap();
+    assert_eq!(walls.len(), 5, "{r}");
+    let thin: Vec<f64> = walls.iter().map(|w| f(w, "thickness")).filter(|t| *t < 14.0).collect();
+    assert_eq!(thin.len(), 1, "{r}");
+}
+
+#[test]
 fn scans_it_was_not_made_with_trace_well_too() {
     let index: Value = serde_json::from_slice(&std::fs::read(dir().join("plans.json")).unwrap()).unwrap();
     let mut by_style: std::collections::BTreeMap<&str, Tally> = Default::default();
@@ -270,19 +318,31 @@ fn scans_it_was_not_made_with_trace_well_too() {
     println!("trace_plan over scans it was not made with:");
     let solid = report("solid", &by_style["solid"]);
     let hollow = report("hollow", &by_style["hollow"]);
-    let _ = (solid, hollow);
+    at_least("rescanned solid", solid, RESCAN_SOLID_MIN);
+    at_least("rescanned hollow", hollow, RESCAN_HOLLOW_MIN);
 }
 
-// Scored (wall P, wall R, door P, door R, window P, window R, stairs P, stairs R), in percent. The prototype's Python on these
-// same files, then this port:
-//   solid   100 100 100  92  92  98 100 100   |   100 100 100  92  92  98 100 100
-//   hollow   98  98  93  94  95 100 100 100   |    97  98  92  94  94 100 100 100
-//   scan     93 100  71  92  87  99 100  36   |    94  99  74  89  87  99 100  36
-// The floors below sit a few points under the port's own scores, so only a real loss trips them (a scan's stairs are
-// 1 px tread lines that blur away: 36% is the prototype's number too, not something to hide).
-const SOLID_MIN: [f64; 8] = [0.97, 0.97, 0.97, 0.88, 0.88, 0.94, 0.95, 0.95];
-const HOLLOW_MIN: [f64; 8] = [0.93, 0.94, 0.88, 0.90, 0.90, 0.95, 0.95, 0.95];
-const SCAN_MIN: [f64; 8] = [0.90, 0.95, 0.68, 0.84, 0.82, 0.95, 0.95, 0.30];
+// Scored (wall P, wall R, door P, door R, window P, window R, stairs P, stairs R), in percent. The first port (0.3.17, about
+// what the prototype's Python scored on these files), then now:
+//   solid        100 100 100  92  92  98 100 100   |   100 100 100  99 100  98 100 100
+//   hollow        97  98  92  94  94 100 100 100   |    99  99  97  93  97 100 100 100
+//   scan          94  99  74  89  87  99 100  36   |    99 100 100  99  97  99 100 100
+// and on the harder scans made here from the clean plans:
+//   solid                                          |   100 100 100  99 100  99 100 100
+//   hollow                                         |    98  99  95  97  97 100  82  82
+// The floors below sit a few points under the scores, so only a real loss trips them.
+const SOLID_MIN: [f64; 8] = [0.97, 0.97, 0.97, 0.95, 0.96, 0.94, 0.95, 0.95];
+const HOLLOW_MIN: [f64; 8] = [0.95, 0.95, 0.93, 0.90, 0.93, 0.95, 0.95, 0.95];
+const SCAN_MIN: [f64; 8] = [0.95, 0.96, 0.95, 0.95, 0.93, 0.95, 0.95, 0.95];
+const RESCAN_SOLID_MIN: [f64; 8] = [0.96, 0.96, 0.95, 0.94, 0.95, 0.94, 0.90, 0.90];
+const RESCAN_HOLLOW_MIN: [f64; 8] = [0.94, 0.95, 0.90, 0.92, 0.92, 0.95, 0.75, 0.75];
+
+// [wall P, wall R, door P, door R, window P, window R, stairs P, stairs R]
+fn at_least(name: &str, got: [f64; 8], want: [f64; 8]) {
+    for (i, (g, w)) in got.iter().zip(want).enumerate() {
+        assert!(*g >= w, "{name}: score {i} is {g:.3}, wanted at least {w}");
+    }
+}
 
 #[test]
 fn trace_plan_is_open_to_plugins_and_agents_and_keeps_its_limits() {

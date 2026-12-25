@@ -4,10 +4,11 @@
 //! The pipeline: grey -> deskew (the tilt that makes the dark pixels line up in rows and columns) -> Otsu threshold ->
 //! drop letter-sized blobs -> stairs (runs of equally spaced short parallel lines, erased afterwards; the pale ones of a
 //! scan are looked for in the grey picture) -> if the walls are
-//! drawn as double lines, fill them -> a 0.1 m opening (kills arcs, leaves, window lines) -> long horizontal and vertical
+//! drawn as double lines, fill them no wider than the walls' own thickness -> a 0.1 m opening (kills arcs, leaves, window lines) -> long horizontal and vertical
 //! runs are walls (centreline and thickness from the run) -> along each wall, a gap of 0.4 to 3 m up to the next wall
 //! is an opening: a door when a swing's worth of ink sits beside it, a window when there are lines inside it, else a
 //! plain opening (a passage) -> hollow-style windows (ink along the centreline of an otherwise empty wall).
+//! On double-line plans a "wall" that is nearly all gap is dropped: it is a scrap of lettering or a door's leaf.
 //!
 //! It works in pixels. The caller gives `scale`, the pixels per metre, which is all the real world the tracer needs
 //! (the person's two clicks and a typed length give it). No threads, no clocks: it builds for the browser engine too.
@@ -517,6 +518,18 @@ fn kk(v: f64) -> usize {
 /// Blobs the size of a letter or a word, which a wall network never is.
 fn drop_small(b: &mut Mask, s: f64) {
     let (lab, st) = components8(b);
+    // the longest unbroken row of each blob: a piece of wall has one along most of its length, words never do
+    let mut longest = vec![0i32; st.len()];
+    for row in lab.chunks(b.w.max(1)) {
+        let (mut last, mut n) = (0u32, 0i32);
+        for &l in row {
+            n = if l == last { n + 1 } else { 1 };
+            last = l;
+            if l != 0 {
+                longest[l as usize] = longest[l as usize].max(n);
+            }
+        }
+    }
     let small: Vec<bool> = st
         .iter()
         .enumerate()
@@ -525,7 +538,7 @@ fn drop_small(b: &mut Mask, s: f64) {
                 return false;
             }
             let (w, h) = (a.w as f64, a.h as f64);
-            (w < 0.5 * s && h < 0.5 * s) || (h < 0.4 * s && w < 2.5 * s && (a.area as f64) < 0.3 * w * h)
+            (w < 0.5 * s && h < 0.5 * s) || (h < 0.4 * s && w < 2.5 * s && ((a.area as f64) < 0.3 * w * h || (longest[i] as f64) < 0.7 * w))
         })
         .collect();
     for (v, l) in b.d.iter_mut().zip(&lab) {
@@ -755,9 +768,10 @@ const FAINT_DIP: f32 = 9.0;
 type Band = (f64, f64, f64, f64);
 
 /// Wall bands along x: long horizontal runs of `m`. Returns the label picture (only the kept bands) and the bands.
+/// `shortest` is the least run that counts: longer than the walls are thick, or the walls going the other way count too.
 /// Short stubs (0.25 to 0.45 m, e.g. beside a narrow stair opening) count only when as thick as the long walls.
-fn bands(m: &Mask, s: f64) -> (Vec<u32>, HashMap<u32, Band>, Vec<u32>) {
-    let r = open(m, kk(0.27 * s), 1);
+fn bands(m: &Mask, s: f64, shortest: usize) -> (Vec<u32>, HashMap<u32, Band>, Vec<u32>) {
+    let r = open(m, shortest, 1);
     let (lab, st) = components8(&r);
     let w = m.w;
     let mut raw: Vec<(u32, Band)> = Vec::new();
@@ -800,7 +814,7 @@ fn bands(m: &Mask, s: f64) -> (Vec<u32>, HashMap<u32, Band>, Vec<u32>) {
     let mut keep: HashMap<u32, Band> = HashMap::new();
     let mut order: Vec<u32> = Vec::new();
     for (i, v) in raw {
-        if (v.3 - v.2 >= 0.45 * s || (v.1 - tref).abs() <= 0.25 * tref) && (nlongs < 3 || v.1 >= 0.45 * tref) {
+        if (v.3 - v.2 >= 0.45 * s || (v.1 - tref).abs() <= 0.25 * tref) && (nlongs < 3 || v.1 >= 0.33 * tref) {
             keep.insert(i, v);
             order.push(i);
         }
@@ -814,19 +828,38 @@ fn bands(m: &Mask, s: f64) -> (Vec<u32>, HashMap<u32, Band>, Vec<u32>) {
     (kl, keep, order)
 }
 
-/// The thickness most of the walls' length has: of the long runs both ways, half the length is this thick or less.
-fn usual_thickness(m: &Mask, s: f64) -> Option<f64> {
-    let mut runs: Vec<(f64, f64)> = Vec::new();
-    for m in [m, &m.transposed()] {
-        runs.extend(bands(m, s).1.values().filter(|b| b.3 - b.2 >= 0.9 * s).map(|b| (b.1, b.3 - b.2)));
+/// How thick the walls get, in pixels: every pixel is as thick as the shorter of its row and its column, and four fifths of
+/// the walls' length is this thick or less (thin partitions can be most of a plan whose outside walls are three times
+/// as thick).
+fn wall_thickness(m: &Mask) -> f64 {
+    let runs = |m: &Mask| -> Vec<u32> {
+        let mut out = vec![0u32; m.d.len()];
+        for (row, out) in m.d.chunks(m.w.max(1)).zip(out.chunks_mut(m.w.max(1))) {
+            let mut x = 0;
+            while x < row.len() {
+                let n = row[x..].iter().take_while(|v| **v != 0).count();
+                out[x..x + n].fill(n as u32);
+                x += n.max(1);
+            }
+        }
+        out
+    };
+    let across = runs(m);
+    let down = transpose_u32(&runs(&m.transposed()), m.h, m.w);
+    // a wall t thick has t pixels for each pixel of its length
+    let mut length = vec![0f64; m.w.max(m.h) + 1];
+    for (a, d) in across.iter().zip(&down) {
+        let t = *a.min(d) as usize;
+        if t > 0 {
+            length[t] += 1.0 / t as f64;
+        }
     }
-    runs.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let half = runs.iter().map(|r| r.1).sum::<f64>() / 2.0;
+    let most = length.iter().sum::<f64>() * 0.8;
     let mut sum = 0.0;
-    runs.iter().find(|r| {
-        sum += r.1;
-        sum >= half
-    }).map(|r| r.0)
+    length.iter().position(|l| {
+        sum += l;
+        sum >= most
+    }).unwrap_or(0) as f64
 }
 
 struct AxisOut {
@@ -985,6 +1018,30 @@ fn axis_pass(m: &Mask, lb_a: &[u32], lb_b: &[u32], cc_a: &HashMap<u32, Band>, or
     AxisOut { walls: out, spans: sp }
 }
 
+/// Filling double lines also fills scraps that are no wall (a room's name, a door's leaf), and a scrap reaches across the
+/// room to the walls either side. A real wall is mostly wall: one that is nearly all gap goes, with the openings in it,
+/// and sooner when it is thinner than the `usual` wall.
+fn drop_mostly_gap(o: &mut AxisOut, m: &Mask, usual: f64) {
+    let mut gone: Vec<(f64, f64, f64, f64)> = Vec::new();
+    o.walls.retain(|&(a, b, yc, t)| {
+        let (y, x0, x1) = (yc.round() as i64, a.min(b).max(0.0) as usize, (a.max(b).max(0.0) as usize).min(m.w));
+        if y < 0 || y >= m.h as i64 || x1 <= x0 {
+            return true;
+        }
+        let row = &m.d[y as usize * m.w..][..m.w];
+        let filled = row[x0..x1].iter().filter(|v| **v != 0).count() as f64 / (x1 - x0) as f64;
+        let keep = filled >= if t < 0.75 * usual { 0.45 } else { 0.25 };
+        if !keep {
+            gone.push((x0 as f64, x1 as f64, yc, t));
+        }
+        keep
+    });
+    o.spans.retain(|&(a, b, y)| {
+        let mid = (a + b) / 2.0;
+        !gone.iter().any(|g| mid >= g.0 && mid <= g.1 && (y as f64 - g.2).abs() <= g.3 / 2.0 + 1.0)
+    });
+}
+
 fn transpose_u32(l: &[u32], w: usize, h: usize) -> Vec<u32> {
     let mut t = vec![0u32; l.len()];
     for y in 0..h {
@@ -1032,23 +1089,28 @@ pub fn trace(gray: &Gray, s: f64) -> Traced {
         let m = fill(kk(0.40 * s));
         // now that the walls' own thickness shows, fill no wider than that: the pocket between a door's leaf and its arc
         // is no wall
-        match usual_thickness(&m, s) {
-            Some(t) if 1.3 * t + 2.0 < 0.40 * s => fill(kk(1.3 * t + 2.0)),
-            _ => m,
-        }
+        let g = 1.3 * wall_thickness(&m) + 2.0;
+        if g < 0.40 * s { fill(kk(g)) } else { m }
     } else {
         solid
     };
-    let (lb_h, cc_h, ord_h) = bands(&m, s);
+    let shortest = kk((1.25 * wall_thickness(&m)).clamp(0.27 * s, 0.6 * s));
+    let (lb_h, cc_h, ord_h) = bands(&m, s, shortest);
     let mt = m.transposed();
-    let (lb_vt, cc_vt, ord_vt) = bands(&mt, s);
+    let (lb_vt, cc_vt, ord_vt) = bands(&mt, s, shortest);
     let lb_v = transpose_u32(&lb_vt, h, w); // back in the picture's frame
     let lb_ht = transpose_u32(&lb_h, w, h);
     // centre across, for the perpendicular walls
     let across = |cc: &HashMap<u32, Band>| -> HashMap<u32, Band> { cc.iter().map(|(k, v)| (*k, (v.0, 0.0, 0.0, 0.0))).collect() };
     let (acc_h, acc_v) = (across(&cc_h), across(&cc_vt));
-    let ph = axis_pass(&m, &lb_h, &lb_v, &cc_h, &ord_h, &acc_v, s);
-    let pv = axis_pass(&mt, &lb_vt, &lb_ht, &cc_vt, &ord_vt, &acc_h, s);
+    let mut ph = axis_pass(&m, &lb_h, &lb_v, &cc_h, &ord_h, &acc_v, s);
+    let mut pv = axis_pass(&mt, &lb_vt, &lb_ht, &cc_vt, &ord_vt, &acc_h, s);
+    if hollow {
+        let mut ts: Vec<f64> = ph.walls.iter().chain(&pv.walls).filter(|w| w.1 - w.0 >= s).map(|w| w.3).collect();
+        let usual = if ts.is_empty() { 0.0 } else { median(&mut ts) };
+        drop_mostly_gap(&mut ph, &m, usual);
+        drop_mostly_gap(&mut pv, &mt, usual);
+    }
     let mut walls: Vec<Wall> = ph.walls.iter().map(|(a, b, c, t)| Wall { x0: *a, y0: *c, x1: *b, y1: *c, t: *t, horiz: true }).collect();
     walls.extend(pv.walls.iter().map(|(a, b, c, t)| Wall { x0: *c, y0: *a, x1: *c, y1: *b, t: *t, horiz: false }));
     let mut ts: Vec<f64> = walls.iter().map(|w| w.t).collect();
@@ -1063,7 +1125,7 @@ pub fn trace(gray: &Gray, s: f64) -> Traced {
         let tp = (0.2 * s) as i64;
         let (ia, ib) = ((a + 3.0) as i64, (bb - 3.0) as i64);
         // ink inside the gap (window glass lines), away from the jambs
-        let mut win = 0.0f64;
+        let mut lines: Vec<(i64, i64)> = Vec::new();
         let lo_off = (-tp).div_euclid(2) - 2;
         for off in lo_off..(tp / 2 + 3) {
             let (mut n, mut hit) = (0usize, 0usize);
@@ -1074,10 +1136,16 @@ pub fn trace(gray: &Gray, s: f64) -> Traced {
                     hit += v as usize;
                 }
             }
-            if n > 0 {
-                win = win.max(hit as f64 / n as f64);
+            if n > 0 && hit as f64 >= 0.6 * n as f64 {
+                match lines.last_mut() {
+                    Some(l) if l.1 == off - 1 => l.1 = off,
+                    _ => lines.push((off, off)),
+                }
             }
         }
+        // glass is a line down the middle, or more than one; a single line along an edge is something beside the wall (the
+        // outline of a stair behind the gap)
+        let glass = lines.len() > 1 || lines.iter().any(|l| (l.0 + l.1).abs() <= tp / 2);
         // a swing arc: ink beside the gap, outside the wall mask
         let r = (wd * s) as i64 + 4;
         let (mut best, mut side) = (0usize, 0i32);
@@ -1096,7 +1164,7 @@ pub fn trace(gray: &Gray, s: f64) -> Traced {
             }
         }
         let arc = best as f64 >= 1.2 * wd * s;
-        let kind = if win >= 0.6 { "window" } else if arc { "door" } else { "opening" };
+        let kind = if glass { "window" } else if arc { "door" } else { "opening" };
         (kind, wd, if kind == "door" { side } else { 0 })
     };
     let mut ops: Vec<Opening> = Vec::new();
@@ -1109,7 +1177,7 @@ pub fn trace(gray: &Gray, s: f64) -> Traced {
         ops.push(Opening { kind, x: *x as f64, y: (a + bb) / 2.0, width: wd * s, horiz: false, swing });
     }
     // hollow-style windows: ink along the centreline of a wall whose centreline is otherwise empty
-    for wl in &walls {
+    for wl in walls.iter().filter(|_| hollow) {
         let (c, lo, hi) = if wl.horiz {
             let (lo, hi) = (wl.x0.min(wl.x1) as i64, wl.x0.max(wl.x1) as i64);
             (round_even(wl.y0), lo, hi)
@@ -1122,7 +1190,7 @@ pub fn trace(gray: &Gray, s: f64) -> Traced {
             continue;
         }
         let prof: Vec<bool> = (lo2..hi2).map(|i| (c - 1..=c + 1).any(|j| if wl.horiz { ink_raw(&b, i, j) } else { ink_raw(&b, j, i) })).collect();
-        if prof.iter().filter(|v| **v).count() as f64 / prof.len().max(1) as f64 > 0.5 {
+        if prof.iter().filter(|v| **v).count() as f64 / prof.len().max(1) as f64 > 0.9 {
             continue; // a solid wall: its centreline is dark, there are no hollow windows to find
         }
         let mut i = 0;
