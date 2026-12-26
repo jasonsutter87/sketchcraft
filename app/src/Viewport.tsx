@@ -274,7 +274,7 @@ export default function Viewport(props: Props) {
     zoomAt: { clientX: number; clientY: number } | null;
     space: boolean;
     spaceUsed: boolean;
-    /** the meshes of the last plain build, which a delta can change in place (see `patchModel`); `linesOnly`: it has pictures, whose faces are drawn in meshes of their own */
+    /** the meshes of the last plain build, which a delta can change in place (see `patchModel`); `linesOnly`: it has pictures or see-through faces, which are drawn in meshes of their own */
     built: { rev: number; key: string; geo: THREE.BufferGeometry; bgeo: THREE.BufferGeometry; outline: THREE.BufferGeometry | null; edge: THREE.BufferGeometry | null; pick: THREE.Mesh; core: number; linesOnly: boolean } | null;
     /** the `srev` of the scene the meshes were last built or patched from (a scene that says it draws the same needs no build, #559) */
     drawn: number | null;
@@ -1615,10 +1615,10 @@ export default function Viewport(props: Props) {
       T.model.add(ghost);
     }
     // what a delta (`s.patch`) can change in place instead of building it all again (#34): the plain look, one mesh pair.
-    // With pictures the faces are in several meshes, so only a change of lines is (#978)
-    const pictured = s.triTex.some((i) => i >= 0);
-    const simple = !layer && shaping == null && !(live.current.styles.hideRest && (s.activeGroup != null || s.editing != null)) && !physical && !liveOn && glassCount === 0 && (pictured || (ghost.size === 0 && shown === geo)) && !vc && !live.current.styles.byTag && !st.current.section && !st.current.cutaway && !sty.sketchy && !sty.extensions && !s.edgeStyle?.length && !s.seams?.length && !live.current.styles.backEdges && !xray && !live.current.styles.showHidden && !s.vcolors?.length && !(sty.checker && s.triUv?.some((u) => u === 1)) && s.positions.length > 0 && s.srev != null && edgeGeo != null === !!(sty.edges || faceStyle === "wireframe" || faceStyle === "hiddenline");
-    st.current.built = simple ? { rev: s.srev!, key: JSON.stringify(live.current.styles), geo, bgeo, outline: outlineGeo, edge: edgeGeo, pick, core: T.model.children.length, linesOnly: pictured } : null;
+    // With pictures or see-through faces those are in meshes of their own, so only a change of lines is (#978)
+    const linesOnly = s.triTex.some((i) => i >= 0) || !!s.solid?.length;
+    const simple = !layer && shaping == null && !(live.current.styles.hideRest && (s.activeGroup != null || s.editing != null)) && !physical && !liveOn && glassCount === 0 && (linesOnly || (ghost.size === 0 && shown === geo)) && !vc && !live.current.styles.byTag && !st.current.section && !st.current.cutaway && !sty.sketchy && !sty.extensions && !s.edgeStyle?.length && !s.seams?.length && !live.current.styles.backEdges && !xray && !live.current.styles.showHidden && !s.vcolors?.length && !(sty.checker && s.triUv?.some((u) => u === 1)) && s.positions.length > 0 && s.srev != null && edgeGeo != null === !!(sty.edges || faceStyle === "wireframe" || faceStyle === "hiddenline");
+    st.current.built = simple ? { rev: s.srev!, key: JSON.stringify(live.current.styles), geo, bgeo, outline: outlineGeo, edge: edgeGeo, pick, core: T.model.children.length, linesOnly } : null;
     modelTail(T, s, pick, clip);
   }
 
@@ -1656,8 +1656,8 @@ export default function Viewport(props: Props) {
     };
     if (!T || !b || !p || b.rev !== p.baseRev || b.key !== JSON.stringify(live.current.styles) || st.current.section || st.current.cutaway || s.srev == null) return no(!b ? "no plain build to follow" : !p ? "no patch" : b.rev !== p.baseRev ? `rev ${b.rev} vs base ${p?.baseRev}` : "style/section");
     // (a style that needs more than the plain meshes, or something that was not in the first build, builds it all)
-    if (s.edgeStyle?.length || s.seams?.length || s.vcolors?.length || s.solid?.length || (!b.linesOnly && s.triTex.some((i) => i >= 0)) || (s.activeGroup != null || s.editing != null) && live.current.styles.hideRest) return no("extras in scene");
-    if (b.linesOnly && p.tris.length) return no("faces of a model with pictures");
+    if (s.edgeStyle?.length || s.seams?.length || s.vcolors?.length || (!b.linesOnly && (!!s.solid?.length || s.triTex.some((i) => i >= 0))) || (s.activeGroup != null || s.editing != null) && live.current.styles.hideRest) return no("extras in scene");
+    if (b.linesOnly && p.tris.length) return no("faces of a model with pictures or see-through faces");
     if (b.core > T.model.children.length) return no("core");
     modelHead(s);
     // the arrays of each mesh, changed as the scene's were

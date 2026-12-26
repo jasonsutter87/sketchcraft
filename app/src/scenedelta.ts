@@ -1,6 +1,6 @@
 // The page's half of a scene delta (#34): the ops on the lists. No window or DOM here, so tests can use it.
 
-export type Typed = Float32Array | Uint32Array | Int32Array | Uint16Array;
+export type Typed = Float32Array | Uint32Array | Int32Array | Uint16Array | Uint8Array;
 export type Ops = [number, number, number][];
 
 /** The most ops one list takes, and the most entries a list may end up with (the engine sends at most a few hundred ops,

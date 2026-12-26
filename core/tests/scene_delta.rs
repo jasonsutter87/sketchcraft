@@ -71,7 +71,7 @@ const TRI: [(&str, usize); 6] = [("positions", 9), ("colors", 3), ("backColors",
 
 fn whole(r: &Read) -> Held {
     let mut lists = BTreeMap::new();
-    for n in ["positions", "colors", "backColors", "pbr", "triFace", "triTex", "edges", "edgeIds", "softEdges", "uvs", "ghostEdges"] {
+    for n in ["positions", "colors", "backColors", "pbr", "triFace", "triTex", "edges", "edgeIds", "softEdges", "uvs", "triUv", "solid", "ghostEdges"] {
         lists.insert(n.to_string(), r.cols[n].clone());
     }
     Held { seq: r.scene["srev"].as_u64().unwrap(), lists, faces: r.cols["faces:id"].iter().map(|x| *x as u64).collect(), textures: textures(r) }
@@ -83,9 +83,12 @@ fn follow(h: &mut Held, r: &Read) {
     for (n, stride) in TRI {
         splice(h.lists.get_mut(n).unwrap(), stride, d["tris"].as_array().unwrap(), &r.cols[n]);
     }
-    // texture coordinates only follow a scene that has them; the hidden things' lines come whole, when they changed
-    if !h.lists["uvs"].is_empty() {
-        splice(h.lists.get_mut("uvs").unwrap(), 6, d["tris"].as_array().unwrap(), &r.cols["uvs"]);
+    // these only follow a scene that has them; the hidden things' lines come whole, when they changed
+    for (n, stride) in [("uvs", 6), ("triUv", 1), ("solid", 1)] {
+        assert_eq!(r.cols.contains_key(n), !h.lists[n].is_empty(), "{n} comes when the scene has it");
+        if let Some(add) = r.cols.get(n) {
+            splice(h.lists.get_mut(n).unwrap(), stride, d["tris"].as_array().unwrap(), add);
+        }
     }
     if let Some(g) = r.cols.get("ghostEdges") {
         h.lists.insert("ghostEdges".into(), g.clone());
@@ -114,7 +117,11 @@ fn triangles(h: &Held) -> Vec<Vec<i64>> {
             // the picture by its name (the numbers may differ), and where it sits
             let tex = l["triTex"][t] as i64;
             row.push(if tex < 0 { -1 } else { h.textures[tex as usize].bytes().fold(7, |a: i64, b| a.wrapping_mul(31).wrapping_add(b as i64)) });
-            if tex >= 0 {
+            // (a list that is not there says: solid, and no coordinates of its own)
+            row.push(l["solid"].get(t).map_or(100, |x| (x * 100.0).round() as i64));
+            let own = l["triUv"].get(t).map_or(0, |x| *x as i64);
+            row.push(own);
+            if tex >= 0 || own > 0 {
                 row.extend(l["uvs"][t * 6..t * 6 + 6].iter().map(|x| (x * 1e3).round() as i64));
             }
             row
@@ -439,6 +446,7 @@ fn edits_beside_hidden_things_are_deltas_that_end_at_the_whole_scene() {
     go(&mut live, &mut h, json!({"cmd": "undo"}), "undo");
     go(&mut live, &mut h, json!({"cmd": "unhide", "ids": [inst]}), "showing the placement");
     go(&mut live, &mut h, json!({"cmd": "unhide", "ids": [face]}), "showing the face");
+    go(&mut live, &mut h, json!({"cmd": "unhide", "ids": [group]}), "showing the group");
     assert_eq!(ghosts(&h), 0);
 }
 
@@ -468,5 +476,33 @@ fn edits_of_a_model_with_pictures_are_deltas_that_end_at_the_whole_scene() {
     go(json!({"cmd": "hide", "ids": [faces[1]]}), "hiding a face with a picture");
     go(json!({"cmd": "rect", "from": [30, 0, 0], "to": [31, 1, 0]}), "a rectangle");
     go(json!({"cmd": "delete", "ids": [faces[0]]}), "deleting a face with a picture");
+    go(json!({"cmd": "undo"}), "undo");
+}
+
+/// #978: a SketchUp file has faces that keep their own texture placement, and usually some glass
+#[test]
+fn edits_beside_see_through_and_unwrapped_faces_are_deltas_that_end_at_the_whole_scene() {
+    let mut live = model();
+    let faces: Vec<u32> = live.engine.model.faces.keys().copied().collect();
+    let mut h = whole(&read(&live.scene_binary_since(None)));
+    run(&mut live, json!({"cmd": "material", "name": "Glass", "color": [0.7, 0.8, 0.9]}));
+    run(&mut live, json!({"cmd": "paint", "ids": [faces[0]], "material": "Glass"}));
+    assert!(!h.lists["triFace"].is_empty() && !step(&mut h, &live), "the first see-through face is sent whole");
+    assert!(!h.lists["solid"].is_empty(), "glass is see-through");
+    let f = &live.engine.model.faces[&faces[1]];
+    let uv: Vec<[f64; 2]> = f.outer.iter().enumerate().map(|(i, _)| [i as f64 * 0.25, 0.5]).collect();
+    run(&mut live, json!({"cmd": "uv_set", "uv": {faces[1].to_string(): uv}}));
+    assert!(!step(&mut h, &live), "the first unwrapped face is sent whole");
+    assert!(h.lists["triUv"].contains(&1.0));
+    same(&h, &live, "glass and an unwrapped face");
+    let mut go = |cmd: Value, what: &str| {
+        run(&mut live, cmd);
+        assert!(step(&mut h, &live), "{what} is a delta");
+        same(&h, &live, what);
+    };
+    go(json!({"cmd": "line", "points": [[20, 0, 3], [21, 0, 3]]}), "a line");
+    go(json!({"cmd": "rect", "from": [30, 0, 0], "to": [31, 1, 0]}), "a rectangle");
+    go(json!({"cmd": "move", "ids": [faces[0]], "by": [0.0, 0.0, 0.7]}), "moving the glass");
+    go(json!({"cmd": "delete", "ids": [faces[1]]}), "deleting the unwrapped face");
     go(json!({"cmd": "undo"}), "undo");
 }

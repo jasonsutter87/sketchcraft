@@ -274,6 +274,11 @@ pub struct Layout {
     pub edges: Vec<(Key, usize, usize)>,
     /// the pictures the triangles name by number (`triTex`), in that order; empty when nothing wears one (#978)
     pub textures: Vec<String>,
+    /// which lists that most scenes leave out this one has: texture coordinates, which triangles have their own, and how
+    /// solid each one looks. A delta fills them in; what needs one the scene lacks is sent whole
+    pub uvs: bool,
+    pub tri_uv: bool,
+    pub solid: bool,
     /// the lines of what is hidden, as the scene last sent them (see `ghost_edges`, #978)
     pub ghosts: Vec<f32>,
 }
@@ -307,12 +312,7 @@ struct Tris {
 impl Tris {
     /// nothing special at all: no pictures, vertex colours, unwrapped or see-through faces (what instancing draws)
     fn plain(&self) -> bool {
-        self.textures.is_empty() && !self.pictured() && self.followable()
-    }
-
-    /// nothing a delta can't carry: no vertex colours, unwrapped or see-through faces (pictures it can, #978)
-    fn followable(&self) -> bool {
-        !self.any_vcol && !self.any_own_uv && !self.any_clear
+        self.textures.is_empty() && !self.pictured() && !self.any_vcol && !self.any_own_uv && !self.any_clear
     }
 
     fn pictured(&self) -> bool {
@@ -656,10 +656,13 @@ pub fn build_parts_with<'a>(root: &Model, at: impl Into<Editing<'a>>, instancing
     }).collect();
     let ghost = if too_heavy.is_some() { Vec::new() } else { ghost_edges(root) };
     // a scene a delta can follow (see `delta`): nothing that comes from the whole model rather than from its chunks
-    let layout = (groups.is_empty() && too_heavy.is_none() && ctx.is_none() && fig_tris.is_empty() && tris.followable() && segs.style_table.is_empty() && seams.is_empty() && delta_model_ok(root)).then(|| Layout {
+    let layout = (groups.is_empty() && too_heavy.is_none() && ctx.is_none() && fig_tris.is_empty() && !tris.any_vcol && segs.style_table.is_empty() && seams.is_empty() && delta_model_ok(root)).then(|| Layout {
         tris: std::mem::take(&mut tris.runs),
         edges: std::mem::take(&mut segs.runs),
         textures: if textured { tris.textures.iter().filter_map(|t| t.as_str().map(str::to_string)).collect() } else { Vec::new() },
+        uvs: textured,
+        tri_uv: tris.any_own_uv,
+        solid: tris.any_clear,
         ghosts: ghost.clone(),
     });
     let Tris { positions, colors, back_colors, tri_face, uvs, vcolors, any_vcol, tri_tex, tri_uv, any_own_uv, pbr, solid, any_clear, .. } = tris;
@@ -1177,17 +1180,12 @@ fn append(dst: &mut Tris, src: Tris) {
     dst.tri_face.extend(src.tri_face);
     dst.tri_tex.extend(src.tri_tex);
     dst.uvs.extend(src.uvs);
+    dst.tri_uv.extend(src.tri_uv);
+    dst.solid.extend(src.solid);
 }
 
-/// Number a chunk's pictures as the scene the page holds does, adding the ones it has not seen. False when that scene has
-/// no pictures at all: it was sent without texture coordinates, so there is nothing to put these beside.
-fn name_pictures(chunk: &mut Tris, names: &mut Vec<String>) -> bool {
-    if !chunk.pictured() {
-        return true;
-    }
-    if names.is_empty() {
-        return false;
-    }
+/// Number a chunk's pictures as the scene the page holds does, adding the ones it has not seen.
+fn name_pictures(chunk: &mut Tris, names: &mut Vec<String>) {
     let to: Vec<i32> = chunk
         .textures
         .iter()
@@ -1203,7 +1201,6 @@ fn name_pictures(chunk: &mut Tris, names: &mut Vec<String>) -> bool {
     for t in chunk.tri_tex.iter_mut().filter(|t| **t >= 0) {
         *t = to[*t as usize];
     }
-    true
 }
 
 /// `ghost_edges` after a change that only drew new lines (`only_lines`), from the list before it: a line that now shows
@@ -1375,9 +1372,11 @@ pub fn delta(cache: &SceneCache, now: &Model) -> Option<(Value, Bulk, Layout)> {
         };
         let mut acc = Tris::default();
         add_faces(now, now.world_faces_of(only), &figs, &mut fig_tris, &mut acc);
-        if !acc.followable() || !name_pictures(&mut acc, &mut lay.textures) {
+        // (painted corners are not followed; the rest only into lists the scene has)
+        if acc.any_vcol || (acc.any_own_uv && !lay.tri_uv) || (acc.any_clear && !lay.solid) || (acc.pictured() && !lay.uvs) {
             return None;
         }
+        name_pictures(&mut acc, &mut lay.textures);
         place(&mut lay.tris, key, acc.tri_face.len(), &mut tri_ops);
         append(&mut tris, acc);
     }
@@ -1421,9 +1420,18 @@ pub fn delta(cache: &SceneCache, now: &Model) -> Option<(Value, Bulk, Layout)> {
         ("edgeIds", Arr::U32(segs.edge_ids)),
         ("softEdges", Arr::F32(segs.soft_edges, 0.0)),
     ];
-    // (a scene with no pictures has no texture coordinates to follow)
-    if !lay.textures.is_empty() {
+    // the materials are the ones the page has (checked above), and their pictures can be megabytes
+    if let Some(s) = scene.as_object_mut() {
+        s.remove("materials");
+    }
+    if lay.uvs {
         arrays.push(("uvs", Arr::F32(tris.uvs, 1e-4)));
+    }
+    if lay.tri_uv {
+        arrays.push(("triUv", Arr::U8(tris.tri_uv)));
+    }
+    if lay.solid {
+        arrays.push(("solid", Arr::F32(tris.solid, 1e-2)));
     }
     if ghosts_changed {
         arrays.push(("ghostEdges", Arr::F32(lay.ghosts.clone(), 1e-5)));
