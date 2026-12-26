@@ -1162,11 +1162,12 @@ impl Importer<'_> {
             return Ok(());
         }
         for piece in pieces {
-            self.check()?;
             let Some(face) = self.model.faces.get(piece) else { continue };
             let loops: Vec<Vec<DVec3>> = face.loops().map(|l| self.model.pts(l)).collect();
             for l in &loops {
                 for (a, b) in l.iter().zip(l.iter().cycle().skip(1)) {
+                    // (each edge is tried against the whole outline: one big shape is a lot of work)
+                    self.check()?;
                     if !drawn.is_empty() && on_outline((*a + *b) / 2.0) {
                         continue;
                     }
