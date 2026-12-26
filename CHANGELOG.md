@@ -20,6 +20,7 @@ What changed in each SketchCraft release, newest first. The format follows
   same goes for making videos, Blender renders, DWG and IFC files, and plugin downloads. Moving the map now drops the pieces it
   no longer shows, and closing it stops the rest. (Refs #971)
 - **Small lamps in renders.** Emission strength controls how brightly a material lights its surroundings. The renderer now samples light from glowing faces directly on both CPU and GPU.
+  Surfaces with the Glow finish, which has a strength of 3, now render three times as bright as before.
 - **LayOut pages look like they did in LayOut.** A `.layout` page now shows its coloured shapes and pictures on the sheet,
   not only its lines, with pictures the right way up. The page keeps its own border and title block, without one of ours
   drawn over it. (Refs #784, Refs #851)
