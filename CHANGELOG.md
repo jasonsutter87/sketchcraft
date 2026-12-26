@@ -32,6 +32,8 @@ What changed in each SketchCraft release, newest first. The format follows
 ### Fixed
 - **A building no longer floats above its landscape when there is a rock beside it.** The landscape is laid out round the
   building, and the plants and rocks don't move or stretch it. (Refs #991)
+- **Colours in GLB, glTF and USDZ files are right in other programs.** Plain colours and glowing materials came out too pale
+  in Blender, RenderCraft, Quick Look and others. Export again to get them right; pictures were fine. (Refs #988)
 - **Files are checked more closely on opening:** at most 2,000 section planes, and only real sun dates and times, inside
   components too. (Refs #927)
 - **SketchUp files show the right parts.** A group or component placed under a name that another one in the file also has

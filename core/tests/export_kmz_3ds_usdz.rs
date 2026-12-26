@@ -161,3 +161,19 @@ fn usdz_is_a_stored_aligned_zip_of_a_usda() {
     assert!(s.contains("faceVertexCounts = [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]"));
     std::fs::remove_dir_all(d).ok();
 }
+
+#[test]
+fn usdz_colours_are_linear() {
+    let mut e = Engine::new();
+    let f = run(&mut e, json!({"cmd": "rect", "from": [0, 0, 0], "to": [1, 1, 0]}))["face"].as_u64().unwrap();
+    run(&mut e, json!({"cmd": "paint", "ids": [f], "color": [0.5, 0.5, 0.5]}));
+    let d = scratch("usdz-linear");
+    let p = d.join("m.usdz");
+    run(&mut e, json!({"cmd": "export_usdz", "path": p.to_string_lossy()}));
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(std::fs::read(&p).unwrap())).unwrap();
+    let mut s = String::new();
+    z.by_name("model.usda").unwrap().read_to_string(&mut s).unwrap();
+    // half grey in sRGB is about 0.214 in linear light
+    assert!(s.contains("inputs:diffuseColor = (0.214"), "{s}");
+    std::fs::remove_dir_all(d).ok();
+}

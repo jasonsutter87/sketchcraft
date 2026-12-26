@@ -552,6 +552,8 @@ pub fn write_gltf_only(m: &Model, path: &str, only: &[crate::model::Id], embedde
         }
         let mut attrs = json!({"POSITION": accessors.len() - 2, "NORMAL": accessors.len() - 1});
         let alpha = pr.alpha;
+        // colours are sRGB in the model, and linear in glTF's factors (a vertex colour is a plain multiplier in both: see `pt`)
+        let c = c.map(crate::pt::srgb_to_linear);
         let mut mat = json!({"pbrMetallicRoughness": {"baseColorFactor": [c[0], c[1], c[2], alpha], "metallicFactor": pr.pbr.1, "roughnessFactor": pr.pbr.0}, "doubleSided": false});
         if alpha < 1.0 {
             mat["alphaMode"] = json!("BLEND");
@@ -714,13 +716,7 @@ pub fn write_gltf_only(m: &Model, path: &str, only: &[crate::model::Id], embedde
                     if let Some(d) = m.definitions.get(&i.def) {
                         if let Some(motion) = &d.model.gltf_motion {
                             imported.push(motion.place(&d.model, i, &mut nodes_json, &mut scene_nodes, &mut meshes_json,
-                                |fs| {
-                                    // Imported colors are sRGB in the editor, linear in glTF.
-                                    for f in fs.iter_mut() {
-                                        f.color = f.color.map(|c| c.map(crate::pt::srgb_to_linear));
-                                    }
-                                    add_mesh(fs, glam::DVec3::ZERO)
-                                })?);
+                                |fs| add_mesh(fs, glam::DVec3::ZERO))?);
                             continue;
                         }
                     }
