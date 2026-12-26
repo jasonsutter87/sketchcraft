@@ -122,6 +122,63 @@ sketchcraft.command("plants-recipe", async (ctx) => {
   return plantForm(ctx, options, selected);
 });
 
+// On-demand detail for a set of copies. The model's own definitions are
+// the cache, so a saved level survives reopening and Purge can reclaim it.
+sketchcraft.command("plants-detail", async (ctx) => {
+  const selection = ctx.selection;
+  const ids = [...new Set(selection.instances || [])];
+  if (!ids.length || selection.groups?.length || selection.faces?.length || selection.edges?.length)
+    return ctx.toast("Select one plant or several copies of it.");
+  const notes = await notebook(ctx);
+  if (!notes) return ctx.toast("Couldn't read this model's plant recipes.");
+  const info = await ctx.run({ cmd: "entities", kinds: ["instances"] });
+  if (!info.ok) return ctx.toast(info.error);
+  if (info.truncated?.length) return ctx.toast("Too many placements to list. Open a smaller group first.");
+  const byId = new Map(info.instances.map((i) => [i.id, i.component]));
+  const source = byId.get(ids[0]);
+  if (!notes[source] || ids.some((id) => byId.get(id) !== source))
+    return ctx.toast("Pick copies of one plant with a saved recipe.");
+
+  const o = parseRecipe(notes[source]);
+  const cached = new Map(Object.entries(notes).map(([id, value]) => [recipe(parseRecipe(value)), Number(id)]));
+  const choices = DETAILS.filter((d) => d !== o.detail).map((detail) => {
+    const target = { ...o, detail };
+    const key = recipe(target);
+    const existing = cached.get(key);
+    const label = detail + (existing ? " (reuse component #" + existing + ")" : " (grow once)");
+    return { target, key, existing, label };
+  });
+  const answer = await askForm(ctx, {
+    title: "Plant detail",
+    text: ids.length + " × " + plantName(o, o.seed) + " · " + o.detail +
+      ". Only the selection changes. Branches can change shape. Reuse shares edits. Manual changes won't transfer. In large models, use Undo to restore a finer level.",
+    ok: "Change detail",
+    fields: [{ id: "level", type: "choice", label: "Detail", options: choices.map((c) => c.label), value: choices[0].label }],
+  });
+  if (!answer) return;
+  const { target, key, existing } = choices.find((c) => c.label === answer.level);
+  let component = existing;
+  if (!component) {
+    if (JSON.stringify(notes).length + 240 > 65536) return ctx.toast("No room for another recipe. Purge unused components first.");
+    const plant = growPlant(target);
+    if (plant.error || plant.triangles > MAX_TRIANGLES) return ctx.toast(plant.error || "Too many triangles for this level.");
+    const c = await buildPlant(ctx, plant, plantName(o, o.seed) + " · " + target.detail, [0, 0, 0]);
+    if (!c) return ctx.toast("Couldn't grow this level. Try a smaller model or reuse an existing level.");
+    // Drop just the temporary placement. Keep its definition for this
+    // replacement and later switches, even if the final swap hits a limit.
+    const cleanup = await ctx.run({ cmd: "delete", ids: [c.instance] });
+    if (!cleanup.ok) return ctx.toast(cleanup.error);
+    component = c.component;
+    notes[component] = key;
+    const saved = await ctx.run({ ...NOTE, value: JSON.stringify(notes) });
+    if (!saved.ok) return ctx.toast(saved.error);
+  }
+  const swapped = await ctx.run({ cmd: "replace_component", ids, component, align: "bottom" });
+  if (!swapped.ok) return ctx.toast(swapped.error);
+  ctx.select({ instances: ids });
+  ctx.toast(ids.length + " × " + target.detail + (existing ? " · reused existing component." : " · grew one shared component."));
+});
+
 async function plantForm(ctx, options, selected) {
 
   const sel = ctx.selection || {};

@@ -214,6 +214,60 @@ describe.skipIf(!bin)("Trees and plants in the engine", () => {
   };
   const instances = async () => (await engine.run({ cmd: "info" })).instances as { id: number; name: string; component: number }[];
 
+  it("grows one level for two copies, reuses both levels and undoes a change", async () => {
+    await engine.run({ cmd: "new" });
+    await plant({ kind: "Azalea", detail: "Low poly", flowers: "Red", seed: 101 });
+    const [source] = await instances();
+    const copies: number[] = [];
+    for (const x of [3, 7]) {
+      const placed = await engine.run({ cmd: "place", component: source.component, at: [x, 0, 0] });
+      copies.push(placed.instance);
+    }
+    const change = async (level: string) => {
+      const p = loadPlugin("plants", engine);
+      const ctx = p.ctx([(f: any) => ({ level: f.fields[0].options.find((v: string) => v.startsWith(level)) })], { instances: copies });
+      const calls: string[] = [];
+      const batch = await engine.run({ cmd: "begin_batch" });
+      await p.commands["plants-detail"]({ ...ctx, run: (c: any) => { calls.push(c.cmd); return engine.run(c); } });
+      await engine.run({ cmd: "end_batch", id: batch.batch });
+      expect(p.out.selected, p.toasts.join(" ")).toEqual({ instances: copies });
+      return calls;
+    };
+    expect(await change("Medium")).toContain("polygons");
+    const after = await instances();
+    expect(after).toHaveLength(3);
+    expect(after[0]).toEqual(source);
+    expect(after[1].component).not.toBe(source.component);
+    expect(after[2].component).toBe(after[1].component);
+    const recipes = JSON.parse((await engine.run({ cmd: "plugin_data", plugin: "trees-and-plants" })).value);
+    expect(recipes[after[1].component]).toBe(recipes[source.component].replace("Low poly", "Medium"));
+    const definitions = async () => (await engine.run({ cmd: "components" })).components;
+    expect(await definitions()).toHaveLength(2);
+    for (const level of ["Low poly", "Medium"]) {
+      const calls = await change(level);
+      expect(calls.filter((c) => !["entities", "components", "plugin_data"].includes(c))).toEqual(["replace_component"]);
+      expect(await definitions()).toHaveLength(2);
+    }
+    expect(await instances()).toEqual(after);
+    await engine.run({ cmd: "undo" });
+    expect((await instances()).map((i) => i.component)).toEqual(Array(3).fill(source.component));
+  });
+
+  it("leaves mixed selections, invalid levels and cancelled detail changes alone", async () => {
+    await engine.run({ cmd: "new" });
+    await plant({ kind: "Azalea", detail: "Low poly", count: 2 });
+    const before = await instances();
+    const p = loadPlugin("plants", engine);
+    const ids = before.map((i) => i.id);
+    await p.commands["plants-detail"](p.ctx([defaults], { instances: ids }));
+    expect(p.toasts.at(-1)).toMatch(/one plant/);
+    await p.commands["plants-detail"](p.ctx([{ level: "__proto__" }], { instances: [ids[0]] }));
+    expect(p.toasts.at(-1)).toMatch(/choices/);
+    await p.commands["plants-detail"](p.ctx([null], { instances: [ids[0]] }));
+    expect(await instances()).toEqual(before);
+    expect((await engine.run({ cmd: "components" })).components).toHaveLength(2);
+  });
+
   it("copies a compact recipe across documents and regrows only the selected copy in place", async () => {
     await engine.run({ cmd: "new" });
     await plant({ kind: "Birch", seed: 32, detail: "Low poly", count: 2, season: "Autumn" });
