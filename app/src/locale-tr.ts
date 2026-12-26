@@ -2159,6 +2159,8 @@ export default {
   "render.saved": "{file} kaydedildi",
   "render.savePng": "PNG görseli",
   "render.title": "Render",
+  "render.rc.best": "Önerilen",
+  "render.rc.or": "Ya da bu ayarlarla burada render alın",
   "render.note": "Fotogerçekçi: güneş ışığı, gökyüzü, yumuşak gölgeler, yansımalar.",
   "render.alt": "Render",
   "render.starting": "Başlıyor…",

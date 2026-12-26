@@ -18,6 +18,8 @@ What changed in each SketchCraft release, newest first. The format follows
   native render. Start with 800 lm at 2700 K, or restore the original finish. Faces with the same material share the light output.
 
 ### Changed
+- **RenderCraft comes first for realistic pictures.** The Render window recommends it at the top, and it leads the render
+  choices in the File menu. The renderer built in and Blender are still there, right under it. (Refs #993)
 - **Quicker edits in big imported models.** In a model with something hidden or with pictures on its faces, as most SketchUp
   files have, every edit sent the whole model to the view again. Now only what changed is sent, and a new line is drawn
   without building the rest again. (Refs #978)

@@ -628,6 +628,8 @@ export function RenderDialog({ initial, remember, saveScene, section, camera, lo
     onClose();
   };
   useEscapeToClose(dismiss);
+  // (a keyed animation is filmed here or by Blender: RenderCraft makes its own films)
+  const craftFirst = !!onRenderCraft && !animating;
   const waiting = starting || stopping;
   const stage = stopping ? t("render.stopping") : animating ? t("render.starting") : t("render.preparing");
   const timer = busy ? <RenderClock since={since} /> : secs != null ? <time>{elapsed(secs)}</time> : null;
@@ -677,6 +679,21 @@ export function RenderDialog({ initial, remember, saveScene, section, camera, lo
               </button>
             ))}
           </div>
+        )}
+        {/* RenderCraft first, where it can be opened; the renderer built in and Blender are under it */}
+        {craftFirst && (
+          <>
+            <section className="render-craft" aria-label="RenderCraft">
+              <div>
+                <b>RenderCraft</b> <span className="render-craft-tag">{t("render.rc.best")}</span>
+                <p className="muted small">{t("palette.d.renderCraft")}</p>
+              </div>
+              <button className="btn primary" data-testid="render-rendercraft" onClick={onRenderCraft} disabled={busy}>
+                {t("menu.renderCraft")}
+              </button>
+            </section>
+            <div className="render-craft-or muted small">{t("render.rc.or")}</div>
+          </>
         )}
         <div className="render-controls">
           <div className="render-settings">
@@ -798,11 +815,6 @@ export function RenderDialog({ initial, remember, saveScene, section, camera, lo
                   </>
                 ) : (
                   <>
-                {onRenderCraft && (
-                  <button className="btn ghost" data-testid="render-rendercraft" onClick={onRenderCraft} title={t("palette.d.renderCraft")}>
-                    {t("menu.renderCraft")}
-                  </button>
-                )}
                 {blenderHere && (
                   <button className="btn ghost" onClick={() => void goBlender()} disabled={blender == null} title={blender?.found ? t("render.blender.tip").replace("{version}", () => String(blender.version ?? "Blender")) : blenderProblem(blender ?? { found: false }, t("render.blender.missing"))}>
                     {t("render.blender")}
@@ -816,7 +828,7 @@ export function RenderDialog({ initial, remember, saveScene, section, camera, lo
                   </button>
                 )}
                 {!animating && (
-                <button className="btn primary" onClick={() => go(false)}>
+                <button className={craftFirst ? "btn ghost" : "btn primary"} data-testid="render-go" onClick={() => go(false)}>
                   {img ? t("render.again") : t("render.go")}
                 </button>
                 )}

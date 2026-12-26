@@ -2159,6 +2159,8 @@ export default {
   "render.saved": "{file} を保存しました",
   "render.savePng": "PNG 画像",
   "render.title": "レンダリング",
+  "render.rc.best": "おすすめ",
+  "render.rc.or": "または、この設定でここでレンダリング",
   "render.note": "フォトリアル：日光、空、やわらかな影、反射。",
   "render.alt": "レンダリング",
   "render.starting": "開始中…",

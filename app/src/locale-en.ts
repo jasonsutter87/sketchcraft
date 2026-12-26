@@ -2158,6 +2158,8 @@ export default {
   "render.saved": "Saved {file}",
   "render.savePng": "PNG image",
   "render.title": "Render",
+  "render.rc.best": "Recommended",
+  "render.rc.or": "Or render here, with these settings",
   "render.note": "Photoreal: sunlight, sky, soft shadows, reflections.",
   "render.alt": "Render",
   "render.starting": "Starting…",

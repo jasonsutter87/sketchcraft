@@ -2159,6 +2159,8 @@ export default {
   "render.saved": "Zapisano {file}",
   "render.savePng": "Obraz PNG",
   "render.title": "Renderuj",
+  "render.rc.best": "Polecane",
+  "render.rc.or": "Albo renderuj tutaj, z tymi ustawieniami",
   "render.note": "Fotorealizm: światło słoneczne, niebo, miękkie cienie, odbicia.",
   "render.alt": "Render",
   "render.starting": "Uruchamianie…",

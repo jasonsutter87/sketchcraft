@@ -2159,6 +2159,8 @@ export default {
   "render.saved": "บันทึก {file} แล้ว",
   "render.savePng": "ภาพ PNG",
   "render.title": "เรนเดอร์",
+  "render.rc.best": "แนะนำ",
+  "render.rc.or": "หรือเรนเดอร์ที่นี่ ด้วยการตั้งค่าเหล่านี้",
   "render.note": "สมจริงเหมือนภาพถ่าย: แสงแดด ท้องฟ้า เงานุ่ม การสะท้อน",
   "render.alt": "เรนเดอร์",
   "render.starting": "กำลังเริ่ม…",

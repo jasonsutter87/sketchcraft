@@ -121,6 +121,10 @@ model on a suburban lot, a city block, a park, a desert or a waterfront.
 
 ## Photoreal renders
 
+There are three ways to make a realistic picture. **RenderCraft** is the one we recommend: see
+[Open in RenderCraft](#open-in-rendercraft). The renderer built in, described next, needs nothing else, and
+[Blender](#render-with-blender) is there if you use it.
+
 ![Studio renders](../demos/studio-render.gif)
 
 **Render** (top right) makes a photoreal picture that sharpens while you
@@ -196,7 +200,7 @@ a scene. **Match photo…**, **Model from photos…** and **Reference image…**
 
 **RenderCraft** is this project's own free app for realistic pictures and films: it has its own lights, a timeline for
 camera moves and a day going by, and it works offline without an account. **File › Open in RenderCraft**, or the button
-in the Render window, shows your model there from the view you are in, unsaved changes included.
+at the top of the Render window, shows your model there from the view you are in, unsaved changes included.
 
 - **Not installed yet?** SketchCraft asks once, then downloads the latest version from
   [its releases page](https://github.com/jasonsutter87/rendercraft/releases), checks that it is the file that was

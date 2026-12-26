@@ -2159,6 +2159,8 @@ export default {
   "render.saved": "{file}을(를) 저장했습니다",
   "render.savePng": "PNG 이미지",
   "render.title": "렌더",
+  "render.rc.best": "추천",
+  "render.rc.or": "또는 이 설정으로 여기에서 렌더링",
   "render.note": "사실적 렌더: 햇빛, 하늘, 부드러운 그림자, 반사.",
   "render.alt": "렌더",
   "render.starting": "시작하는 중…",
