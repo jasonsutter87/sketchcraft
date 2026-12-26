@@ -2159,6 +2159,8 @@ export default {
   "render.saved": "{file} salvo",
   "render.savePng": "Imagem PNG",
   "render.title": "Renderização",
+  "render.rc.best": "Recomendado",
+  "render.rc.or": "Ou renderize aqui, com estes ajustes",
   "render.note": "Fotorrealista: luz solar, céu, sombras suaves, reflexos.",
   "render.alt": "Renderização",
   "render.starting": "Iniciando…",

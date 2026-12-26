@@ -2159,6 +2159,8 @@ export default {
   "render.saved": "{file} disimpan",
   "render.savePng": "Gambar PNG",
   "render.title": "Render",
+  "render.rc.best": "Disarankan",
+  "render.rc.or": "Atau render di sini, dengan pengaturan ini",
   "render.note": "Fotorealistis: sinar matahari, langit, bayangan lembut, pantulan.",
   "render.alt": "Render",
   "render.starting": "Memulai…",

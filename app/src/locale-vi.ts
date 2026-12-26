@@ -2159,6 +2159,8 @@ export default {
   "render.saved": "Đã lưu {file}",
   "render.savePng": "Ảnh PNG",
   "render.title": "Kết xuất",
+  "render.rc.best": "Khuyên dùng",
+  "render.rc.or": "Hoặc kết xuất tại đây, với các cài đặt này",
   "render.note": "Chân thực: ánh nắng, bầu trời, bóng mềm, phản chiếu.",
   "render.alt": "Kết xuất",
   "render.starting": "Đang bắt đầu…",
