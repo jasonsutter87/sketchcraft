@@ -274,9 +274,12 @@ fn spacemouse_enable(app: tauri::AppHandle, on: bool) {
     let _ = (app, on);
 }
 
-/// 3D mouse: is one connected now, and through what.
+/// 3D mouse: is one connected now, and through what. Asking also looks for one that was just plugged in (its settings ask
+/// while they are open).
 #[tauri::command]
 fn spacemouse_status() -> Value {
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    spacemouse::look();
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     return serde_json::to_value(spacemouse::status()).unwrap_or_default();
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
@@ -714,6 +717,10 @@ pub fn run() {
                 }
             }
             let _ = app;
+            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+            if matches!(event, tauri::RunEvent::WindowEvent { event: tauri::WindowEvent::Focused(true), .. }) {
+                spacemouse::look();
+            }
             // a change of a big model still waiting for its write is written before the app goes: once per quit, on
             // the first of the events a quit sends
             if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit | tauri::RunEvent::WindowEvent { event: tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed, .. })

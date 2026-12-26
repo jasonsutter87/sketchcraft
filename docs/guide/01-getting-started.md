@@ -99,7 +99,8 @@ pans, the wheel zooms. **⇧Z** fits everything in view.
 **A 3D mouse (3Dconnexion SpaceMouse)** orbits, pans and zooms too, in the desktop app on macOS, Windows and Linux.
 Push or lift the cap to pan, push it away or pull it back to zoom, tilt it forward and back to orbit up and down, and
 twist it to turn the model around. The left button fits everything in view; the right button goes to the iso view.
-Plug it in and it works; nothing else needs setting up. **Window › 3D mouse…** has the settings: speed, how far the cap
+Plug it in and it works; nothing else needs setting up. (If SketchCraft was already open, switch to another window and
+back, or open its settings.) **Window › 3D mouse…** has the settings: speed, how far the cap
 must move first (the dead zone), "strongest movement only" so a straight push stays straight, a lock for rotation or
 for pan, and a flip for each direction if the camera moves the wrong way for you. Without a 3D mouse nothing changes.
 

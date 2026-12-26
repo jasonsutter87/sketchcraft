@@ -59,6 +59,14 @@ export async function tauriTransport(): Promise<SpaceMouseTransport | null> {
   };
 }
 
+/** Look for a 3D mouse that was just plugged in. The shell doesn't look on a timer: on Windows that could make the ordinary
+ * mouse stop for a moment, each time (#928). */
+export async function lookForSpaceMouse() {
+  if (!inTauri) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("spacemouse_status").catch(() => {});
+}
+
 /** Connects a 3D mouse (when the desktop shell has one) to the view. Nothing happens in a browser, or with no device. */
 export function useSpaceMouseNav(api: RefObject<ViewportApi | null>) {
   const driver = useRef<SpaceMouseDriver | null>(null);

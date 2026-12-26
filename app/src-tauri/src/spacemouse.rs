@@ -188,6 +188,23 @@ pub struct Status {
 static STATUS: Mutex<Option<Status>> = Mutex::new(None);
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static STARTED: AtomicBool = AtomicBool::new(false);
+/// Somebody asked for a look (`look`).
+static LOOK: AtomicBool = AtomicBool::new(false);
+
+/// The 3D mice with Logitech's id. Asked for one by one: that id is on ordinary mice too, and those are left alone.
+const LOGITECH_3D: [u16; 11] = [0xc603, 0xc605, 0xc606, 0xc621, 0xc623, 0xc625, 0xc626, 0xc627, 0xc628, 0xc629, 0xc62b];
+
+/// What to ask the system for, as (vendor, product), 0 for any product. Never everything: on Windows, listing a device
+/// asks it for its name, maker and serial number, and doing that to the mouse in use can make the pointer stop (#928).
+fn wanted() -> impl Iterator<Item = (u16, u16)> {
+    std::iter::once((VENDOR_3DCONNEXION, 0)).chain(LOGITECH_3D.into_iter().map(|p| (VENDOR_LOGITECH, p)))
+}
+
+/// Look for a 3D mouse now: when the person comes back to the window, or has its settings open. There is no timer that
+/// looks while they work, because even a short list opens every input device there is for a moment (#928).
+pub fn look() {
+    LOOK.store(true, Ordering::SeqCst);
+}
 
 pub fn status() -> Status {
     STATUS.lock().unwrap_or_else(|p| p.into_inner()).clone().unwrap_or_default()
@@ -203,6 +220,7 @@ fn set_status(app: &tauri::AppHandle, s: Status) {
 /// go of the device.
 pub fn enable(app: &tauri::AppHandle, on: bool) {
     ENABLED.store(on, Ordering::SeqCst);
+    look();
     if on && !STARTED.swap(true, Ordering::SeqCst) {
         let app = app.clone();
         std::thread::spawn(move || watch(app));
@@ -211,7 +229,11 @@ pub fn enable(app: &tauri::AppHandle, on: bool) {
 
 fn watch(app: tauri::AppHandle) {
     use tauri::Emitter;
+    // (or making one lists every device)
+    hidapi::HidApi::disable_device_discovery();
     let mut api = hidapi::HidApi::new().ok();
+    // there is a 3D mouse, and it was unplugged or another program has it: keep looking for that one
+    let mut had = false;
     loop {
         if !ENABLED.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(500));
@@ -230,10 +252,14 @@ fn watch(app: tauri::AppHandle) {
             pump(&mut s, &keep, &mut emit);
         }
 
-        if !ran {
+        if !ran && (LOOK.swap(false, Ordering::SeqCst) || had) {
             if let Some(h) = api.as_mut() {
-                let _ = h.refresh_devices();
+                let _ = h.reset_devices();
+                for (vendor, product) in wanted() {
+                    let _ = h.add_devices(vendor, product);
+                }
                 let found = h.device_list().find(|d| is_spacemouse(d.vendor_id(), d.product_id(), d.usage_page(), d.usage())).map(|d| (d.path().to_owned(), d.product_string().unwrap_or("3D mouse").to_string()));
+                had |= found.is_some();
                 if let Some((path, name)) = found {
                     if let Ok(dev) = h.open_path(&path) {
                         ran = true;
@@ -243,6 +269,7 @@ fn watch(app: tauri::AppHandle) {
                 }
             } else {
                 api = hidapi::HidApi::new().ok();
+                look();
             }
         }
         if ran {
@@ -336,6 +363,15 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::collections::VecDeque;
+
+    #[test]
+    fn an_ordinary_mouse_is_never_asked_about() {
+        for (vendor, product) in wanted() {
+            assert!(vendor != 0, "that would be every device");
+            assert!(vendor == VENDOR_3DCONNEXION || product != 0, "that would be every Logitech mouse");
+            assert!(is_spacemouse(vendor, product, 1, 8), "{vendor:x}:{product:x}");
+        }
+    }
 
     /// A report as the device sends it: id, then little-endian i16 values.
     fn rep(id: u8, vals: &[i16]) -> Vec<u8> {
