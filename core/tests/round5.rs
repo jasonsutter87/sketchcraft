@@ -197,6 +197,8 @@ fn carrying_the_history_across_a_save_costs_nothing_and_keeps_every_step() {
     let dir = scratch("lazy");
     let doc = dir.join("live.sketchcraft");
     let mut a = Live::open(doc.clone());
+    // room for every step: what is dropped to stay within the memory limit has its own tests
+    a.engine.undo_budget = 2 << 30;
     ok(&mut a, json!({"cmd": "terrain_grid", "at": [0, 0, 0], "width": 120, "depth": 120, "spacing": 1}));
     for i in 0..30 {
         ok(&mut a, json!({"cmd": "rect", "from": [300.0 + i as f64 * 7.0, 0, 0], "to": [304.0 + i as f64 * 7.0, 4, 0]}));
