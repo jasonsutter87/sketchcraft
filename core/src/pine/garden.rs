@@ -17,8 +17,8 @@ impl Kind {
     // Upper bounds, including the coarse silhouettes. Keep in sync with the budget test.
     pub(super) fn cost(self, level: usize) -> usize {
         match self {
-            Self::Shrub => [64, 1600, 4800, 14400][level],
-            Self::Maple => [70, 1260, 3600, 10000][level],
+            Self::Shrub => [64, 1472, 4416, 13248][level],
+            Self::Maple => [70, 686, 2478, 7182][level],
             // n*(n-2) faces. Near rock can split each into three.
             // Only the upper half sprouts up to eight blades per face.
             Self::Rock => [64, 1280, 4352, 43680][level],
@@ -100,13 +100,13 @@ fn maple(rng: &mut Random, level: usize, draw: &mut Draw<'_>) {
         let tip = radial(a) * (0.52 + 0.43 * rng.unit()) + V::Z * (rng.unit() * 0.55 - 0.17);
         twig(V::ZERO, tip, 0.015, draw);
         let mut detail = Random(rng.0.rotate_left(9));
-        for j in 0..if level == 0 { 2 } else { 8 } {
+        for j in 0..8 {
             let p = tip * (0.37 + 0.2 * (j / 2) as f64);
             let b = a + if j % 2 == 0 { 1.12 } else { -1.12 } + detail.unit() * 0.43;
             let root = p + radial(b) * 0.084 - V::Z * 0.018;
             let axis = radial(b) + V::Z * (detail.unit() * 1.3 - 0.85);
             let cross = radial(b + TAU / 4.) + V::Z * (detail.unit() - 0.5);
-            let len = (0.12 + detail.unit() * 0.065) * [2.4, 1.18, 1., 1.][level];
+            let len = (0.12 + detail.unit() * 0.065) * [1.16, 1.06, 1., 1.][level];
             let color = [
                 [121, 30, 16],
                 [159, 39, 14],
@@ -115,10 +115,10 @@ fn maple(rng: &mut Random, level: usize, draw: &mut Draw<'_>) {
                 [211, 86, 21],
             ][(detail.unit() * 5.) as usize];
             if level == 0 {
-                let mid = root + axis * len * 0.5;
-                for s in [-1., 1.] {
-                    draw(root, mid + cross * len * s * 0.6, root + axis * len, color);
-                }
+                // Keep all four pairs along each twig even in silhouette.
+                // One triangle per leaf replaces two oversized diamonds.
+                let edge = cross * len * 0.42;
+                draw(p - edge, p + edge, root + axis * len, color);
                 continue;
             }
             twig(p, root, 0.004, draw);

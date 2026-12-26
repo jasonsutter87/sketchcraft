@@ -49,6 +49,11 @@ fn radial(angle: f64) -> DVec3 {
 }
 
 impl Pad {
+    fn cost(&self, level: usize) -> usize {
+        self.kind
+            .map_or([0, 1288, 4228, 15008][level], |kind| kind.cost(level))
+    }
+
     fn grow(&self, level: usize, emit: &mut Emit<'_>) {
         let mut triangle = |a, b, c, color| {
             emit(
@@ -228,7 +233,16 @@ pub(crate) fn draw(m: &Model, camera: Option<&crate::pt::PtOpts>, emit: &mut Emi
         }
     }
     pads.sort_by(|a, b| b.pixels.total_cmp(&a.pixels));
-    let mut left = DETAIL_BUDGET;
+    // In a crowded view a few foreground plants can otherwise spend the
+    // entire budget before the adjacent trees get even their first LOD.
+    let mut reserved = 0;
+    for p in &pads {
+        if p.pixels <= 24. || reserved + p.cost(1) > DETAIL_BUDGET / 4 {
+            break;
+        }
+        reserved += p.cost(1);
+    }
+    let mut left = DETAIL_BUDGET - reserved;
     for p in pads {
         crate::deadline::poll();
         let mut level = if p.pixels > 260. {
@@ -240,15 +254,16 @@ pub(crate) fn draw(m: &Model, camera: Option<&crate::pt::PtOpts>, emit: &mut Emi
         } else {
             0
         };
-        let cost = |l| {
-            p.kind
-                .map_or([0, 1288, 4228, 15008][l], |kind| kind.cost(l))
-        };
-        while level > 0 && cost(level) > left {
+        // Release this pad's share before choosing its highest affordable level.
+        if reserved > 0 {
+            reserved -= p.cost(1);
+            left += p.cost(1);
+        }
+        while level > 0 && p.cost(level) > left {
             level -= 1;
         }
         if level > 0 {
-            left -= cost(level);
+            left -= p.cost(level);
         }
         p.grow(level, emit);
     }

@@ -38,6 +38,6 @@ Each sample has a small editable anchor. The transient surface is selectable wit
 
 ## Limits
 
-Each garden placement consumes one pad slot. The first 2,048 visible pads in placement order qualify. Among these, larger projections take priority for 520,000 detailed triangles per render. Remaining pads fall back to a cheaper level. The extra cost is bounded by that budget plus 70 triangles per eligible pad. Malformed, oversized (over 2,048 bytes) and nonpositive-radius recipes are ignored. Use the example generator or engine commands for now. There is no new editor panel.
+Each garden placement consumes one pad slot. The first 2,048 visible pads in placement order qualify. Among these, larger projections take priority for 520,000 detailed triangles per render. Up to a quarter of that budget is reserved for the first detailed level in descending screen size before allocating higher levels. Remaining pads fall back to a cheaper level. The extra cost is bounded by that budget plus 70 triangles per eligible pad. Malformed, oversized (over 2,048 bytes) and nonpositive-radius recipes are ignored. Use the example generator or engine commands for now. There is no new editor panel.
 
 This proof of concept targets ordinary top-level component placements. Nested and face-me placements, older builds, geometry exporters and Blender only see the modeled branches or anchors. Keep an original copy when converting an existing project.
