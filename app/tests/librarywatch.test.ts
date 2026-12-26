@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { oneAtATime, watchLibrary } from "../src/librarywatch";
+import { newestLast, watchLibrary } from "../src/librarywatch";
 
 describe("the Library panel's own files", () => {
   beforeEach(() => void vi.useFakeTimers());
@@ -35,11 +35,11 @@ describe("the Library panel's own files", () => {
   });
 });
 
-describe("oneAtATime", () => {
+describe("newestLast", () => {
   it("never runs twice at once, and runs again for what was asked meanwhile", async () => {
     const ends: (() => void)[] = [];
     const job = vi.fn(() => new Promise<void>((r) => void ends.push(r)));
-    const go = oneAtATime(job);
+    const go = newestLast(job);
     const all = [go(), go(), go()];
     expect(job).toHaveBeenCalledTimes(1);
     ends[0]();
@@ -54,7 +54,7 @@ describe("oneAtATime", () => {
   });
   it("goes on after a failure", async () => {
     const job = vi.fn().mockRejectedValueOnce(new Error("no")).mockResolvedValue(undefined);
-    const go = oneAtATime(job);
+    const go = newestLast(job);
     await expect(go()).rejects.toThrow("no");
     await go();
     expect(job).toHaveBeenCalledTimes(2);

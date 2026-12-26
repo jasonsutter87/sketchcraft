@@ -11,7 +11,7 @@ import { TEXTURING_SET, setSizeText } from "./texturing-set";
 import { BuiltinMaterials } from "./builtinmaterials";
 import { useLocale } from "./locale";
 import { pickOpen } from "./files";
-import { oneAtATime, watchLibrary } from "./librarywatch";
+import { newestLast, watchLibrary } from "./librarywatch";
 import { matches } from "./textmatch";
 import { Icons } from "./icons";
 import { type Run } from "./panelkit";
@@ -84,7 +84,7 @@ export function Library({
   const [menu, setMenu] = useState<{ x: number; y: number; tile: string } | null>(null);
   const [lib, setLib] = useState<{ dir: string; entries: LibEntry[] } | null>(null);
   const [reload] = useState(() =>
-    oneAtATime(async () => {
+    newestLast(async () => {
       const r = await exec({ cmd: "library" });
       if (r.ok) setLib({ dir: r.dir as string, entries: r.entries as LibEntry[] });
     })

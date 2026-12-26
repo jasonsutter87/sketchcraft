@@ -21,7 +21,7 @@ export function watchLibrary(win: EventTarget, doc: EventTarget & { hidden: bool
 }
 
 /** `job`, run one at a time: asked for while it runs, it runs once more afterwards, so the last answer is the newest. */
-export function oneAtATime(job: () => Promise<void>): () => Promise<void> {
+export function newestLast(job: () => Promise<void>): () => Promise<void> {
   let running: Promise<void> | null = null;
   let again = false;
   return () => {
