@@ -8,6 +8,7 @@ use std::f64::consts::TAU;
 
 mod garden;
 const ATTR: &str = "pine_crowns_v1";
+const GARDEN: &str = "garden_v1";
 const MAX_PADS: usize = 2048;
 const DETAIL_BUDGET: usize = 520_000;
 
@@ -164,48 +165,54 @@ fn projected(t: DMat4, o: &crate::pt::PtOpts) -> f64 {
     radius * o.height as f64 / (tan * z.max(0.001))
 }
 
-pub(crate) fn draw(m: &Model, camera: Option<&crate::pt::PtOpts>, emit: &mut Emit<'_>) {
+/// Read a placement's recipe. None: it has none. Err: it has one that isn't drawn, and why.
+fn recipe(inst: &crate::model::Instance) -> Option<Result<(Recipe, Option<garden::Kind>), &'static str>> {
+    let pine = inst.attrs.get(ATTR);
+    let raw = pine.or_else(|| inst.attrs.get(GARDEN))?;
+    const UNREADABLE: &str = "its recipe can't be read";
+    if raw.len() > 2048 {
+        return Some(Err("its recipe is too long"));
+    }
+    let (r, kind) = if pine.is_some() {
+        match serde_json::from_str::<Recipe>(raw) {
+            Ok(r) => (r, None),
+            Err(_) => return Some(Err(UNREADABLE)),
+        }
+    } else {
+        match serde_json::from_str::<GardenRecipe>(raw) {
+            Ok(g) => (Recipe { seed: g.seed, pads: vec![[0., 0., 0., 1.]] }, Some(g.kind)),
+            Err(_) => return Some(Err(UNREADABLE)),
+        }
+    };
+    if r.pads.is_empty() || r.pads.len() > 12 || r.pads.iter().any(|p| p[3] <= 0. || p.iter().any(|x| x.abs() > 1000.)) {
+        return Some(Err("its recipe is out of range"));
+    }
+    Some(Ok((r, kind)))
+}
+
+/// Is this top-level placement one that a plant grows on? (Its own geometry is the trunk or the anchor.)
+pub(crate) fn owners(m: &Model) -> std::collections::BTreeSet<Id> {
+    m.instances.iter().filter(|(_, i)| matches!(recipe(i), Some(Ok(_)))).map(|(&id, _)| id).collect()
+}
+
+/// The placements with a recipe that isn't drawn, and why.
+pub(crate) fn unread(m: &Model) -> Vec<(Id, &'static str)> {
+    m.instances.iter().filter_map(|(&id, i)| recipe(i)?.err().map(|why| (id, why))).collect()
+}
+
+fn pads(m: &Model, camera: Option<&crate::pt::PtOpts>) -> Vec<Pad> {
     let mut pads = Vec::new();
     'trees: for (&owner, inst) in &m.instances {
-        let Some(raw) = inst.attrs.get(ATTR).or_else(|| inst.attrs.get("garden_v1")) else {
+        let Some(Ok((r, kind))) = recipe(inst) else {
             continue;
         };
-        if raw.len() > 2048
-            || inst.hidden
-            || !m.tag_visible(&inst.tag)
-            || !m.group_visible(inst.parent)
-        {
+        if inst.hidden || !m.tag_visible(&inst.tag) || !m.group_visible(inst.parent) {
             continue;
         }
         let Some(def) = m.definitions.get(&inst.def) else {
             continue;
         };
         if def.face_me {
-            continue;
-        }
-        let (r, kind) = if inst.attrs.contains_key(ATTR) {
-            let Ok(r) = serde_json::from_str::<Recipe>(raw) else {
-                continue;
-            };
-            (r, None)
-        } else {
-            let Ok(g) = serde_json::from_str::<GardenRecipe>(raw) else {
-                continue;
-            };
-            (
-                Recipe {
-                    seed: g.seed,
-                    pads: vec![[0., 0., 0., 1.]],
-                },
-                Some(g.kind),
-            )
-        };
-        if r.pads.is_empty()
-            || r.pads.len() > 12
-            || r.pads
-                .iter()
-                .any(|p| p[3] <= 0. || p.iter().any(|x| x.abs() > 1000.))
-        {
             continue;
         }
         for world in Model::placement_transforms(m, inst, def) {
@@ -232,6 +239,26 @@ pub(crate) fn draw(m: &Model, camera: Option<&crate::pt::PtOpts>, emit: &mut Emi
             }
         }
     }
+    pads
+}
+
+/// The plants of a model for other programs (`scenery::plants`), in the order the renderer reads them.
+pub(crate) fn plants(m: &Model) -> Vec<crate::scenery::Plant> {
+    pads(m, None).into_iter().map(|p| crate::scenery::Plant { owner: p.owner, kind: p.kind.map_or("pine", garden::Kind::name), seed: p.seed, place: p.transform }).collect()
+}
+
+/// Grow one of them, at a detail of 0 (a silhouette) to 3.
+pub(crate) fn grow(plant: &crate::scenery::Plant, detail: usize, emit: &mut dyn FnMut([DVec3; 3], Color)) {
+    let kind = garden::Kind::named(plant.kind);
+    if kind.is_none() && plant.kind != "pine" {
+        return;
+    }
+    let pad = Pad { owner: plant.owner, seed: plant.seed, kind, transform: plant.place, pixels: 0. };
+    pad.grow(detail.min(3), &mut |_, points, color| emit(points, color));
+}
+
+pub(crate) fn draw(m: &Model, camera: Option<&crate::pt::PtOpts>, emit: &mut Emit<'_>) {
+    let mut pads = pads(m, camera);
     pads.sort_by(|a, b| b.pixels.total_cmp(&a.pixels));
     // In a crowded view a few foreground plants can otherwise spend the
     // entire budget before the adjacent trees get even their first LOD.

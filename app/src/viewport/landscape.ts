@@ -14,6 +14,18 @@ export function landscapeMesh(data: Float32Array) {
   return mesh;
 }
 
+/** What a landscape is laid out round: the building, not its plants. A rock that reaches below the ground would lower the
+ * land and leave the building in the air (the engine does the same: scenery.rs). Null: nothing but plants. */
+export function buildingBox(positions: ArrayLike<number>, owners: ArrayLike<number>, planted: number[]) {
+  const skip = new Set(planted);
+  const box = new THREE.Box3();
+  const p = new THREE.Vector3();
+  for (let i = 0; i + 2 < positions.length; i += 3) {
+    if (!skip.has(owners[Math.floor(i / 9)])) box.expandByPoint(p.set(positions[i], positions[i + 1], positions[i + 2]));
+  }
+  return box.isEmpty() ? null : box;
+}
+
 export function placeLandscape(mesh: THREE.Mesh, box: THREE.Box3) {
   const size = box.getSize(new THREE.Vector3());
   const span = box.isEmpty() ? 10 : Math.max(1, size.x, size.y);

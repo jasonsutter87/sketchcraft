@@ -63,7 +63,7 @@ import { LiveRig, LiveSky } from "./viewport/liverig";
 import { PANES, PANE_DIRS, isFlatView, paneAt, paneBox, paneLabel, type PaneName } from "./viewport/quad";
 import { FACE_OFFSET, FACE_OFFSET_UNDER_PICTURES, PICTURE_OFFSET } from "./viewport/depth";
 import { FIT_RADIUS_FLOOR, MAX_PERSPECTIVE_NEAR, MIN_ZOOM_DISTANCE, fitDistance, fitRadius, perspectiveNear } from "./viewport/fit";
-import { landscapeMesh, placeLandscape, releaseLandscape } from "./viewport/landscape";
+import { buildingBox, landscapeMesh, placeLandscape, releaseLandscape } from "./viewport/landscape";
 import { makeLights, shadowCatcher, aimShadowCamera, groundGrid, studioEnvironment } from "./viewport/lightrig";
 import { makeFigure, turnToCamera } from "./viewport/figures";
 import { backEdgeLines, styledEdges, averagedNormals, smoothNormals, cornerColors } from "./viewport/edges";
@@ -1213,7 +1213,16 @@ export default function Viewport(props: Props) {
     }
     T.groundZ = Number.isFinite(minZ) ? Math.min(minZ, 0) : 0;
     T.ground.position.z = T.groundZ - 0.01;
-    if (T.landscape) placeLandscape(T.landscape, bb);
+    if (T.landscape) {
+      let around = bb;
+      if (s.planted?.length) {
+        const own = buildingBox(lists.positions, lists.triFace, s.planted) ?? new THREE.Box3();
+        // (a component placed many times is part of the building; one with a plant on it is never drawn that way)
+        if (ib) own.expandByPoint(new THREE.Vector3(ib[0], ib[1], ib[2])).expandByPoint(new THREE.Vector3(ib[3], ib[4], ib[5]));
+        if (!own.isEmpty()) around = own;
+      }
+      placeLandscape(T.landscape, around);
+    }
     if (!bb.isEmpty()) {
       const c = bb.getCenter(new THREE.Vector3());
       const r = bb.getSize(new THREE.Vector3()).length() / 2 + 5;
