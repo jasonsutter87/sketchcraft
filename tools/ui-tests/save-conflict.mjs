@@ -11,7 +11,7 @@ import { feel } from './feel-lib.mjs';
 
 if (IN_PAGE_ENGINE) {
   console.log('skipped: the browser engine has no files on disk to change behind its back');
-  process.exit(0);
+  process.exit(77);
 }
 const { p, X, until, key, fresh, story, check, wait, done } = await feel();
 const dir = path.dirname(process.env.SKETCHCRAFT_DOC);

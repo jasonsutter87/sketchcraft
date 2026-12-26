@@ -30,6 +30,7 @@ What changed in each SketchCraft release, newest first. The format follows
 - **SketchUp files show the right parts.** A group or component placed under a name that another one in the file also has
   (often "Group") could open with the other one's parts, at the wrong size. Open or import the `.skp` again to get them
   right. (Refs #977)
+- **The Library is read once when you come back to the window**, not twice, and always shows the newest answer. (Refs #927)
 - **Map region no longer opens terminal windows on Windows.** Each piece of the map flashed one up and took the keyboard. The
   same goes for making videos, Blender renders, DWG and IFC files, and plugin downloads. Moving the map now drops the pieces it
   no longer shows, and closing it stops the rest. (Refs #971)

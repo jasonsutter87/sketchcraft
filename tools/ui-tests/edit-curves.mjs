@@ -17,7 +17,7 @@ const SHOTS = process.env.CURVES_SHOTS;
 const { check, failures } = checker();
 if (!fs.existsSync(ENGINE_FILE)) {
   console.log(`skip: needs ${path.relative(ROOT, ENGINE_FILE)}`);
-  process.exit(0);
+  process.exit(77);
 }
 const vite = spawn('npx', ['vite', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { cwd: path.join(ROOT, 'app'), stdio: 'ignore', detached: true, env: { ...process.env, VITE_ENGINE: 'wasm' } });
 const stop = () => {

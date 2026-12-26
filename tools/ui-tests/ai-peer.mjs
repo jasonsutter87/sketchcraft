@@ -4,7 +4,7 @@
 // sees its name tag, it draws a box through the host (so the host's model gets it), the host chats back and the peer's
 // /state shows it, and every command in tools/group/README.md goes through the room and works (or is refused as the host's rules say).
 //   node tools/ui-tests/run.mjs ai-peer        (or: node tools/ui-tests/ai-peer.mjs)
-// Needs what group-build.mjs needs (partyparrot checkout, bun, the browser engine's wasm); without them it says so and passes.
+// Needs what group-build.mjs needs (partyparrot checkout, bun, the browser engine's wasm); without them it says so and is skipped.
 //   AIPEER_SHOTS=dir  also saves screenshots there.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -22,7 +22,7 @@ const { check, failures } = checker();
 const skip = skipReason();
 if (skip) {
   console.log(`skip: ${skip}`);
-  process.exit(0);
+  process.exit(77);
 }
 const servers = await startServers({ parrotPort: PARROT_PORT, pagePort: PAGE_PORT, docPrefix: 'ai-peer-' });
 const browser = await launch();
