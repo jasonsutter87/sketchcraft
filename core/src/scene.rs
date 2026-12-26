@@ -615,6 +615,27 @@ pub fn build_parts_with<'a>(root: &Model, at: impl Into<Editing<'a>>, instancing
         add_edges(root, if too_heavy.is_some() { Vec::new() } else { root.world_edges() }, &figs, &mut fig_tris, &mut segs);
     }
 
+    // Pine pads belong to their trunk for picking. They have no editable
+    // edges, and placements with attributes already fall back to full refresh.
+    if too_heavy.is_none() {
+        crate::pine::draw(root, None, &mut |owner, points, color| {
+            let rgb = color.map(|v| v as f32 / 255.0);
+            tris.colors.extend(rgb);
+            tris.back_colors.extend(rgb);
+            tris.pbr.extend([0.85, 0.0]);
+            tris.solid.push(1.0);
+            for p in points {
+                tris.positions.extend(p.as_vec3().to_array());
+                tris.uvs.extend([0.0, 0.0]);
+                tris.vcolors.extend([1.0, 1.0, 1.0]);
+            }
+            tris.tri_face.push(owner);
+            tris.tri_tex.push(-1);
+            tris.tri_uv.push(0);
+            tris.runs.push((Key::Inst(owner), 1));
+        });
+    }
+
     // editable faces: top level, or the definition being edited (in world space)
     let (m, t) = match ctx.and_then(|d| root.definitions.get(&d)) {
         Some(def) => (&*def.model, opened.transform),

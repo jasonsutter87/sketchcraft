@@ -94,6 +94,7 @@ pub mod photoproject;
 pub mod projection;
 pub mod texpaint;
 pub mod vertex_paint;
+mod pine;
 pub mod pt;
 pub mod render;
 pub mod rectpoly;
