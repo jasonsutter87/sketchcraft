@@ -10,7 +10,7 @@ import { feel } from './feel-lib.mjs';
 
 if (!IN_PAGE_ENGINE) {
   console.log('skipped: run with SKETCHCRAFT_ENGINE=wasm (the model to import comes from a download of the page)');
-  process.exit(0);
+  process.exit(77);
 }
 const { p, X, scene, until, fresh, story, check, wait, done } = await feel();
 

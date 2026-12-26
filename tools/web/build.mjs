@@ -23,7 +23,9 @@ try {
   const opt = path.join(target, 'sketchcraft_web.opt.wasm');
   run('wasm-opt', ['-O2', '--enable-bulk-memory', '--enable-nontrapping-float-to-int', '--enable-sign-ext', '--enable-mutable-globals', wasm, '-o', opt]);
   wasm = opt;
-} catch {
+} catch (e) {
+  // not installed is fine; one that is there and fails is not: what it was given, or what it made, is broken
+  if (e.code !== 'ENOENT') throw new Error('wasm-opt could not shrink the engine (its message is above)', { cause: e });
   console.log('(no wasm-opt on the PATH: the engine is not shrunk; that only costs download size)');
 }
 

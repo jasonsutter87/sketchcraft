@@ -283,6 +283,8 @@ if (!((await up(BR)) && (await up(PG)))) {
 }
 
 const results = [];
+/** a suite that can't run here (it says why) ends with this */
+const SKIPPED = 77;
 // the Plugins folder sits beside the model (tools/demos/lib.mjs installDownload): every suite starts with it empty, so what
 // a suite sees (and what the visual references show) never depends on the plugins an earlier suite in the shard installed
 const pluginsDir = path.join(path.dirname(env.SKETCHCRAFT_DOC), 'Plugins');
@@ -304,5 +306,5 @@ for (const [name, file, secs] of chosen) {
   // a suite that fails to start the page leaves nothing stale: each one makes a new model
 }
 showPeaks();
-console.log('\n' + results.map(([n, c, s]) => `${c === 0 ? 'ok  ' : 'FAIL'} ${n} (${s}s)`).join('\n'));
-await done(tripped || results.some(([, c]) => c !== 0) ? 1 : 0);
+console.log('\n' + results.map(([n, c, s]) => `${c === 0 ? 'ok  ' : c === SKIPPED ? 'skip' : 'FAIL'} ${n} (${s}s)`).join('\n'));
+await done(tripped || results.some(([, c]) => c !== 0 && c !== SKIPPED) ? 1 : 0);
