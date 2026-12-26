@@ -769,6 +769,7 @@ export default function Viewport(props: Props) {
       for (const k of ["pointerdown", "pointermove", "wheel"] as const) el.removeEventListener(k, paneUnder, { capture: true });
       unwatchGlide();
       controls.dispose();
+      t.current?.inst?.dispose();
       // the AO chain draws with this renderer: it goes with it (kept, the next view drew AO into a dead canvas)
       ao.current?.composer.dispose();
       ao.current = null;

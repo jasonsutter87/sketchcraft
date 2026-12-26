@@ -98,7 +98,7 @@ try {
   check(s.layer && s.stats.total === 1000, `and the viewport draws it as instances (${JSON.stringify(s.stats)})`);
   check(s.tris === want, `the view counts every triangle: ${s.tris} of ${want}`);
   check(s.expansions === 0, `nothing read a flat list while loading and fitting (${s.expansions} expansions) ${s.expansions ? s.why : ''}`);
-  check(s.stats.boxes > 0 && s.stats.full + s.stats.faces + s.stats.boxes + s.stats.culled === 1000, `far copies are boxes (${s.stats.boxes}), near ones are not`);
+  check(s.stats.boxes > 0 && s.stats.full + s.stats.reduced + s.stats.faces + s.stats.boxes + s.stats.culled === 1000, `far copies are boxes (${s.stats.boxes}), near ones are not`);
 
   console.log('\n## picking, selecting and highlighting an instance');
   const at = await lookAtTree(37);

@@ -2,6 +2,7 @@
 // profile outline), a plain box for copies too far to show their shape, and a pick copy of every placement that is never
 // drawn. Which copies show how is decided from the camera (`update`): the level of detail.
 import * as THREE from "three";
+import { LodQueue } from "./lodqueue";
 import { averagedNormals, smoothNormals } from "./edges";
 import { profileMaterial } from "./materials";
 import { localBox, type InstancedGroup } from "../instanced";
@@ -9,8 +10,11 @@ import { localBox, type InstancedGroup } from "../instanced";
 /**
  * Level of detail, in the fraction of the screen's half height that a copy's bounding sphere covers: past `EDGE` (close)
  * the copy draws its lines and profile, past `MESH` its faces, and under that a box of its size. A copy outside the view
- * is not drawn at all. (On a 1,000 px tall view a copy is a box from about 10 px across, and has no lines under about 40.)
+ * is not drawn at all. (On a 1,000 px tall view a copy is a box from about 20 px across, and has no lines under about 40.)
  */
+// Enter at 9% of view height, return to full at 10% to avoid flicker during small camera movements.
+const REDUCE_AT = 0.09;
+const RESTORE_AT = 0.10;
 export const LOD_EDGE = 0.04;
 export const LOD_MESH = 0.02;
 
@@ -37,12 +41,14 @@ interface Part {
   /** each copy's bounding sphere in world space */
   c: Float32Array;
   r: Float32Array;
-  /** what each copy draws now: 0 everything, 1 faces, 2 a box, 3 nothing */
+  /** what each copy draws now: 0 everything, 1 faces, 2 a box, 3 nothing, 4 reduced with lines, 5 reduced faces */
   band: Uint8Array;
-  /** what the three kinds of mesh draw: faces (bands 0 and 1), lines and profile (0), boxes (2) */
+  /** what the meshes draw: original faces (0, 1), lines and profile (0, 4), boxes (2), reduced faces (4, 5) */
   faces: THREE.InstancedBufferAttribute;
   lines: THREE.InstancedBufferAttribute;
   boxes: THREE.InstancedBufferAttribute;
+  requestReduction?: () => void;
+  reduced?: { matrices: THREE.InstancedBufferAttribute; tris: number };
   meshes: THREE.InstancedMesh[];
   tris: number;
 }
@@ -72,9 +78,10 @@ export class InstancedLayer {
   /** triangles of every copy as faces (what the page counts) */
   readonly triangles: number;
   /** how many copies draw how, after the last `update` */
-  stats = { total: 0, full: 0, faces: 0, boxes: 0, culled: 0, trianglesDrawn: 0 };
+  stats = { total: 0, full: 0, reduced: 0, faces: 0, boxes: 0, culled: 0, trianglesDrawn: 0 };
   private parts: Part[] = [];
-  private seen = new Float32Array(32);
+  private seen = new Float64Array(32);
+  private queue = new LodQueue();
   private frustum = new THREE.Frustum();
   private pv = new THREE.Matrix4();
   private owned: { dispose(): void }[] = [];
@@ -174,7 +181,27 @@ export class InstancedLayer {
         r[k] = half * Math.sqrt(Math.max(e[0] ** 2 + e[1] ** 2 + e[2] ** 2, e[4] ** 2 + e[5] ** 2 + e[6] ** 2, e[8] ** 2 + e[9] ** 2 + e[10] ** 2));
         box.expandByPoint(a.clone().addScalar(r[k])).expandByPoint(a.clone().addScalar(-r[k]));
       }
-      this.parts.push({ g, n, c, r, band: new Uint8Array(n).fill(255), faces, lines, boxes, meshes, tris: nt });
+      const part: Part = { g, n, c, r, band: new Uint8Array(n).fill(255), faces, lines, boxes, meshes, tris: nt };
+      this.parts.push(part);
+      // Bound worker memory and leave shadow casters unchanged. One index buffer per definition,
+      // shared by both sides and every placement. The pick mesh always has the original geometry.
+      if (o.lod && !o.shadows && nt >= 192 && nt <= 100_000) {
+        part.requestReduction = () => {
+          part.requestReduction = undefined;
+          this.queue.request(g.positions, (indices) => {
+            const matrices = new THREE.InstancedBufferAttribute(new Float32Array(n * 16), 16).setUsage(THREE.DynamicDrawUsage);
+            const index = new THREE.BufferAttribute(indices, 1);
+            for (const source of [front, back]) {
+              const reduced = new THREE.BufferGeometry().setIndex(index);
+              for (const key of ["position", "normal", "color"]) reduced.setAttribute(key, source.geometry.getAttribute(key));
+              this.owned.push(reduced);
+              add(new THREE.InstancedMesh(reduced, source.material, 1), matrices).raycast = () => {};
+            }
+            part.reduced = { matrices, tris: indices.length / 3 };
+            this.seen.fill(NaN); // reclassify even if the camera is now stationary
+          });
+        };
+      }
     }
     this.box = box.isEmpty() ? null : box;
     this.triangles = triangles;
@@ -209,9 +236,8 @@ export class InstancedLayer {
     this.frustum.setFromProjectionMatrix(this.pv);
     const planes = this.frustum.planes;
     const persp = (cam as THREE.PerspectiveCamera).isPerspectiveCamera === true;
-    const tanHalf = persp ? Math.tan(THREE.MathUtils.degToRad((cam as THREE.PerspectiveCamera).fov) / 2) : 1;
-    const ortho = cam as THREE.OrthographicCamera;
-    const halfH = persp ? 1 : (ortho.top - ortho.bottom) / 2 / Math.max(ortho.zoom, 1e-9);
+    // The vertical projection scale includes zoom for both camera types.
+    const scale = Math.abs(p[5]);
     const ex = w[12];
     const ey = w[13];
     const ez = w[14];
@@ -238,8 +264,13 @@ export class InstancedLayer {
           continue;
         }
         if (!this.o.lod) continue; // 0: everything
-        const ndc = persp ? r / (Math.max(Math.hypot(cx - ex, cy - ey, cz - ez), 1e-6) * tanHalf) : r / halfH;
+        const ndc = (r * scale) / (persp ? Math.max(Math.hypot(cx - ex, cy - ey, cz - ez), 1e-6) : 1);
         next[k] = ndc > LOD_EDGE ? 0 : ndc > LOD_MESH ? 1 : 2;
+        const wasReduced = part.band[k] === 4 || part.band[k] === 5;
+        if (next[k] !== 2 && ndc <= (wasReduced ? RESTORE_AT : REDUCE_AT)) {
+          part.requestReduction?.();
+          if (part.reduced) next[k] += 4;
+        }
       }
       let same = true;
       for (let k = 0; k < part.n && same; k++) same = next[k] === part.band[k];
@@ -257,13 +288,15 @@ export class InstancedLayer {
     part.band = band;
     const mats = part.g.mats;
     const out = [part.faces, part.lines, part.boxes];
-    const at = [0, 0, 0];
+    if (part.reduced) out.push(part.reduced.matrices);
+    const at = [0, 0, 0, 0];
     for (let k = 0; k < part.n; k++) {
       const b = band[k];
       if (b === 3) continue;
       const m = mats.subarray(k * 16, k * 16 + 16);
       if (b <= 1) (out[0].array as Float32Array).set(m, at[0]++ * 16);
-      if (b === 0) (out[1].array as Float32Array).set(m, at[1]++ * 16);
+      if (b >= 4) (out[3].array as Float32Array).set(m, at[3]++ * 16);
+      if (b === 0 || b === 4) (out[1].array as Float32Array).set(m, at[1]++ * 16);
       if (b === 2) (out[2].array as Float32Array).set(m, at[2]++ * 16);
     }
     out.forEach((attr, i) => {
@@ -273,14 +306,14 @@ export class InstancedLayer {
     });
     for (const m of part.meshes) {
       if (m.userData.instIds) continue; // the pick copy
-      const n = m.instanceMatrix === part.faces ? at[0] : m.instanceMatrix === part.lines ? at[1] : at[2];
+      const n = at[out.indexOf(m.instanceMatrix)];
       m.count = n;
       m.visible = n > 0;
     }
   }
 
   private count() {
-    const s = { total: 0, full: 0, faces: 0, boxes: 0, culled: 0, trianglesDrawn: 0 };
+    const s = { total: 0, full: 0, reduced: 0, faces: 0, boxes: 0, culled: 0, trianglesDrawn: 0 };
     for (const p of this.parts) {
       for (let k = 0; k < p.n; k++) {
         s.total++;
@@ -288,14 +321,18 @@ export class InstancedLayer {
         if (b === 0) s.full++;
         else if (b === 1) s.faces++;
         else if (b === 2) s.boxes++;
-        else s.culled++;
-        s.trianglesDrawn += b <= 1 ? p.tris : b === 2 ? 12 : 0;
+        else if (b === 3) s.culled++;
+        else s.reduced++;
+        if (b <= 1) s.trianglesDrawn += p.tris;
+        else if (b === 2) s.trianglesDrawn += 12;
+        else if (b >= 4) s.trianglesDrawn += p.reduced!.tris;
       }
     }
     this.stats = s;
   }
 
   dispose() {
+    this.queue.dispose();
     for (const p of this.parts) for (const m of p.meshes) m.dispose();
     for (const o of this.owned) o.dispose();
     this.group.clear();
