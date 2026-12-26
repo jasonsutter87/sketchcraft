@@ -28,7 +28,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { drainOpenRequests } from "./openrequest";
 import { oneAtATime } from "./callqueue";
-import { blenderHere, browserSnapshot, exec, execPlugin, inTauri, inWasm, loadScene, modelRevision, onMobileApp, sync, type Reply, type Scene, type Vec3 } from "./engine";
+import { blenderHere, browserSnapshot, exec, execPlugin, inTauri, inWasm, loadScene, modelChange, modelRevision, onMobileApp, sync, type Reply, type Scene, type Vec3 } from "./engine";
 import { browserCopyHistory, forgetBrowserCopy, loadAutosaveMinutes, readBrowserCopy, saveAutosaveMinutes, worthKeeping, writeBrowserCopy, type BrowserCopy } from "./autosave";
 import { isModelPath } from "./files";
 import { fileWatch, type FileChange } from "./filewatch";
@@ -362,7 +362,7 @@ function ModelingApp() {
           const r = await exec({ cmd: `export_${cfg.format}`, path: cfg.path });
           return r.ok ? null : String(r.error ?? "export failed");
         },
-        revision: modelRevision,
+        revision: modelChange,
         now: () => Date.now(),
         setTimer: (fn, ms) => setTimeout(fn, ms),
         clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),

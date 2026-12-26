@@ -34,6 +34,8 @@ What changed in each SketchCraft release, newest first. The format follows
   with thin partitions beside them, and a room's name or a door's leaf is no longer taken for a wall (#530).
 
 ### Fixed
+- **Live link sends changes made by an assistant or another program too.** It only noticed the ones made in the window.
+  (Refs #992)
 - **SketchCraft no longer checks every input device every two seconds.** It was looking for a 3D mouse, and on Windows that
   can make the ordinary mouse stop for a moment. It now looks when you come back to the window or open the 3D mouse settings,
   and only at 3D mice. (Refs #928)
