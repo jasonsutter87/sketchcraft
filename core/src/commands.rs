@@ -414,6 +414,10 @@ const UNDO_LIMIT: usize = 200;
 /// memory freed as old steps are dropped isn't all handed back at once: about 1.5 times the budget in all on macOS, so
 /// the budget is set to keep that under about 800 MB.
 pub const UNDO_BYTES: usize = 512 << 20;
+/// A big model keeps at least this many steps, as long as they stay within `UNDO_MOST` times the budget. (Steps were once
+/// counted at a third of what a big model's geometry takes, so that is what a history could hold then too.)
+const UNDO_STEPS: usize = 10;
+const UNDO_MOST: usize = 3;
 
 fn uses_lent_definitions(cmd: &Command) -> bool {
     !matches!(
@@ -1407,15 +1411,17 @@ impl Engine {
         }
     }
 
-    /// Keep undo history within `UNDO_LIMIT` steps and `UNDO_BYTES` of memory
+    /// Keep undo history within `UNDO_LIMIT` steps and `UNDO_BYTES` of memory, with a little more for the last `UNDO_STEPS`
     /// (the newest step is always kept).
     fn trim_undo(&mut self) {
+        let budget = if self.undo_budget == 0 { UNDO_BYTES } else { self.undo_budget };
+        let too_much = |steps: usize, bytes: usize| steps > 1 && bytes > if steps <= UNDO_STEPS { budget.saturating_mul(UNDO_MOST) } else { budget };
         let mut memo = std::mem::take(&mut self.step_sizes);
         let mut alone = std::mem::take(&mut self.step_alone);
         let held = alone_bytes(&mut alone, &self.undo, &self.model);
         let mut gone = 0;
         let mut total: usize = self.undo.iter().map(|s| step_bytes(&mut memo, s)).sum::<usize>() + held.iter().sum::<usize>();
-        while self.undo.len() > UNDO_LIMIT || (self.undo.len() > 1 && total > if self.undo_budget == 0 { UNDO_BYTES } else { self.undo_budget }) {
+        while self.undo.len() > UNDO_LIMIT || too_much(self.undo.len(), total) {
             total = total.saturating_sub(step_bytes(&mut memo, &self.undo[0]) + held[gone]);
             gone += 1;
             self.undo.remove(0);
@@ -1424,11 +1430,10 @@ impl Engine {
             }
         }
         // what Redo holds counts against the same memory (patches are small; copies are not)
-        let limit = if self.undo_budget == 0 { UNDO_BYTES } else { self.undo_budget };
         let held = alone_bytes(&mut alone, &self.redo, &self.model);
         let mut gone = 0;
         let mut redo_total: usize = self.redo.iter().map(|s| step_bytes(&mut memo, s)).sum::<usize>() + held.iter().sum::<usize>();
-        while self.redo.len() > 1 && redo_total > limit {
+        while too_much(self.redo.len(), redo_total) {
             redo_total = redo_total.saturating_sub(step_bytes(&mut memo, &self.redo[0]) + held[gone]);
             gone += 1;
             self.redo.remove(0);

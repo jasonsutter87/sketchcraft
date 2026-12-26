@@ -4717,7 +4717,7 @@ impl Model {
         use std::sync::Arc;
         let parts = self.definitions.iter().filter(|(id, d)| next.definitions.get(id).is_none_or(|n| !Arc::ptr_eq(&n.model, &d.model)));
         let sky = self.hdri.as_ref().filter(|h| next.hdri.as_ref().is_none_or(|n| !Arc::ptr_eq(&n.data, &h.data)));
-        parts.map(|(_, d)| d.model.approx_bytes().max(d.model.geometry_bytes())).sum::<usize>() + sky.map_or(0, |h| h.data.len())
+        parts.map(|(_, d)| d.model.approx_bytes()).sum::<usize>() + sky.map_or(0, |h| h.data.len())
     }
 
     /// The memory the points, edges and faces take. The maps they are in fill a little over half of the room they have when
@@ -4735,11 +4735,10 @@ impl Model {
     pub fn approx_bytes(&self) -> usize {
         // a picture counts for the room its text really takes (a string read from a file or a command has spare room at the end)
         let tex: usize = self.materials.values().map(|m| 64 + m.texture.as_ref().map_or(0, |t| t.data.capacity())).sum();
-        let faces: usize = self.faces.values().map(|f| 96 + 4 * (f.outer.len() + f.holes.iter().map(Vec::len).sum::<usize>()) + f.data_bytes()).sum();
         // scenes: the photo, and the lists of what each hides or shows (copied into every undo step)
         let photos: usize = self.views.iter().map(|v| 160 + v.photo.as_ref().map_or(0, String::len) + 8 * (v.hidden.as_ref().map_or(0, Vec::len) + v.only.as_ref().map_or(0, Vec::len))).sum();
         let clouds: usize = self.clouds.values().map(|c| 64 + 4 * c.points.len() + c.colors.len()).sum();
-        self.text_bytes() + clouds + self.vertices.len() * 64 + self.edges.len() * 72 + faces + self.groups.len() * 96 + self.instances.len() * 200 + self.definitions.len() * 128 + tex + photos + self.annotations.len() * 120 + self.guides.len() * 80 + self.sheets.len() * 160 + self.sheet_items.len() * 160
+        self.text_bytes() + clouds + self.geometry_bytes() + self.groups.len() * 96 + self.instances.len() * 200 + self.definitions.len() * 128 + tex + photos + self.annotations.len() * 120 + self.guides.len() * 80 + self.sheets.len() * 160 + self.sheet_items.len() * 160
     }
 }
 

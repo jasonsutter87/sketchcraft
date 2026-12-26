@@ -34,7 +34,8 @@ What changed in each SketchCraft release, newest first. The format follows
   with thin partitions beside them, and a room's name or a door's leaf is no longer taken for a wall (#530).
 
 ### Fixed
-- **Undo holds less memory after many new models.** What was inside a model's components didn't count toward its limit.
+- **Undo keeps to its memory limit.** Big models could take three times as much, and what was inside components didn't count
+  at all. A big model now keeps fewer steps: the last 10, unless even those would take too much memory.
 - **An OBJ import says when material files were too big to read,** and which ones, instead of leaving their colors out quietly.
 - **Two maps open at once** no longer leave blank squares in each other. (Refs #927)
 - **Live link sends changes made by an assistant or another program too.** It only noticed the ones made in the window.

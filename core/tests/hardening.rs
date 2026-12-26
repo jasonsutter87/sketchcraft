@@ -366,8 +366,12 @@ fn undo_history_is_bounded_by_size() {
     for i in 0..30 {
         run(&mut e, json!({"cmd": "rect", "from": [i, 0, 0], "to": [i + 1, 1, 0]}));
     }
-    assert!(e.undo_depth() <= 5, "{} undo steps kept", e.undo_depth());
-    assert!(e.undo_depth() >= 1);
+    // the last ten may take up to three times the budget...
+    assert_eq!(e.undo_depth(), 10);
+    // ... and no more than that, however few steps it leaves
+    e.undo_budget = one;
+    run(&mut e, json!({"cmd": "rect", "from": [0, 5, 0], "to": [1, 6, 0]}));
+    assert!((1..=3).contains(&e.undo_depth()), "{} undo steps kept", e.undo_depth());
     run(&mut e, json!({"cmd": "undo"}));
 }
 
