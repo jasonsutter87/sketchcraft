@@ -42,6 +42,40 @@ describe("readIconZip", () => {
   });
 });
 
+/** `zip` with every size it states for its entries changed to 10 */
+function lying(zip: Uint8Array): Uint8Array {
+  const out = zip.slice();
+  const dv = new DataView(out.buffer);
+  for (let i = 0; i + 30 < out.length; i++) {
+    const sig = dv.getUint32(i, true);
+    if (sig === 0x04034b50) dv.setUint32(i + 22, 10, true);
+    if (sig === 0x02014b50) dv.setUint32(i + 24, 10, true);
+  }
+  return out;
+}
+
+describe("a zip that lies about its sizes", () => {
+  it("is stopped by what comes out, soon", async () => {
+    const zip = lying(zipSync({ "line.svg": new Uint8Array(150_000_000) }));
+    expect(zip.length).toBeLessThan(256 * 1024);
+    const t = performance.now();
+    await expect(readIconZip(zip, "a.zip", TOOLS)).rejects.toMatchObject({ why: "zip" });
+    expect(performance.now() - t).toBeLessThan(2_000);
+  });
+  it("can't pass an image off as smaller than it is", async () => {
+    const zip = lying(zipSync({ "line.svg": new Uint8Array(5_000_000), "push.svg": svg("ok") }));
+    expect(Object.keys((await readIconZip(zip, "a.zip", TOOLS)).light!)).toEqual(["push"]);
+  });
+  it("is refused when many add up", async () => {
+    const zip = zipSync(Object.fromEntries([...Array(40).keys()].map((i) => [`${i}/line.svg`, new Uint8Array(1_000_000)])));
+    await expect(readIconZip(zip, "a.zip", TOOLS)).rejects.toMatchObject({ why: "zip" });
+  });
+  it("still reads images that are stored as they are", async () => {
+    const p = await readIconZip(zipSync({ "line.svg": svg("as is") }, { level: 0 }), "a.zip", TOOLS);
+    expect(text(p.light!.line)).toContain("as is");
+  });
+});
+
 describe("the icon choice", () => {
   const pack: IconPack = { id: "p", name: "P", light: { line: "data:image/svg+xml;base64,AAAA" }, dark: { line: "data:image/svg+xml;base64,BBBB" } };
   it("goes with any theme", () => {

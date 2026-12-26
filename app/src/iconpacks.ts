@@ -19,12 +19,16 @@ export type IconChoice = "theme" | "line" | "classic" | `pack:${string}`;
 const CHOICE = "sketchcraft.icons";
 const PACKS = "sketchcraft.iconPacks";
 
-// what a zip may hold (it came from anywhere): refused by the sizes it states, before anything is unpacked
+// what a zip may hold (it came from anywhere). The sizes it states can be lies, so what comes out is counted as it is
+// unpacked, a little at a time, and it stops at the limit: a few KB can unpack to hundreds of MB
 const MAX_ZIP = 4 * 1024 * 1024;
 const MAX_ENTRIES = 1000;
 const MAX_ICON = 256 * 1024;
-/** all the packs together, as they are stored: the settings store holds about 5 million characters for everything */
-const MAX_STORED = 1_500_000;
+const MAX_UNPACKED = 16 * 1024 * 1024;
+/** how much of the zip is read at a time: at most about 1,000 times this comes out before it is counted */
+const STEP = 1024;
+/** all the packs together, as they are stored: the settings store holds 5 MB for everything, which is 2.5 million characters where one takes two bytes */
+const MAX_STORED = 600_000;
 const TYPES: Record<string, string> = { svg: "svg+xml", png: "png", jpg: "jpeg", jpeg: "jpeg", webp: "webp" };
 
 /** The icons to wear: undefined is SketchCraft's own. */
@@ -62,21 +66,40 @@ function place(path: string, tools: readonly string[]): { tool: string; type: st
 /** Read a pack from a zip. Throws a `PackError` when it can't be read, or has no icon for any tool. */
 export async function readIconZip(bytes: Uint8Array, fileName: string, tools: readonly string[]): Promise<IconPack> {
   if (bytes.length > MAX_ZIP) throw new PackError("zip");
-  const { unzipSync } = await import("three/examples/jsm/libs/fflate.module.js");
-  let files: Record<string, Uint8Array>;
+  // (a zip starts with a file's header; anything else is not one)
+  if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new PackError("zip");
+  const { Unzip, UnzipInflate } = await import("three/examples/jsm/libs/fflate.module.js");
+  const files = new Map<string, Uint8Array>();
   let seen = 0;
+  let total = 0;
   try {
-    files = unzipSync(bytes, {
-      filter: (f) => {
-        if (++seen > MAX_ENTRIES) throw new PackError("zip");
-        return f.originalSize <= MAX_ICON && f.size <= MAX_ICON && !!place(f.name, tools);
-      },
+    const zip = new Unzip((f) => {
+      if (++seen > MAX_ENTRIES) throw new PackError("zip");
+      if (!place(f.name, tools)) return; // never started, so never unpacked
+      const parts: Uint8Array[] = [];
+      let size = 0;
+      f.ondata = (err, data, last) => {
+        if (err) throw err;
+        size += data.length;
+        total += data.length;
+        if (total > MAX_UNPACKED) throw new PackError("zip");
+        if (size > MAX_ICON) return void (parts.length = 0);
+        parts.push(data.slice());
+        if (!last) return;
+        const all = new Uint8Array(size);
+        let at = 0;
+        for (const p of parts) (all.set(p, at), (at += p.length));
+        files.set(f.name, all);
+      };
+      f.start();
     });
+    zip.register(UnzipInflate);
+    for (let at = 0; at < bytes.length; at += STEP) zip.push(bytes.subarray(at, at + STEP), at + STEP >= bytes.length);
   } catch {
     throw new PackError("zip");
   }
   const sets: Record<"dark" | "light" | "any", Icons> = { dark: {}, light: {}, any: {} };
-  for (const [path, data] of Object.entries(files)) {
+  for (const [path, data] of files) {
     const p = place(path, tools)!;
     const url = `data:image/${p.type};base64,${base64(data)}`;
     if (iconOk(url)) sets[p.side][p.tool] = url;
