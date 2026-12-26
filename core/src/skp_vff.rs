@@ -15,7 +15,8 @@
 //! ```text
 //! 0x1f7 .. 0x32c8          material: 0x5dc/0x5de id, 0x32cc name
 //! 0x1f9/0x1770/0x1771/0x157c   component definition
-//!     0x157e               its GUID (text)
+//!     0x157d               its GUID (16 bytes)
+//!     0x157e               its name
 //!     0x1388               its entities:
 //!         0x1389/0x9c4     vertex: 0x5dc/0x5de id, 0x9c5 x,y,z (f64 inches)
 //!         0x138a/0xbb8     edge: 0x7d0 header (0x5dc/0x5de id, 0x7d3 flags),
@@ -24,12 +25,12 @@
 //!                          0xdad plane, 0xdae/0x1194 loops (first is outer),
 //!                          each 0x1195/0xfa0 edge use: 0xfa1 edge id,
 //!                          0xfa2 reversed
-//!         0x138d/0x1d4c/0x1964  instance: 0x1965 definition GUID,
+//!         0x138d/0x1d4c/0x1964  instance: 0x1965 its own name (may be empty),
 //!                          0x1966 13 f64 (3 row-major basis rows, origin, scale)
 //!         0x1390/0x1f40/0x1964  a picture, placed like an instance
-//!         0x138c/0x1964    instance (SketchUp 27): 0x1965 is empty and
-//!                          0x1967 names the definition by the id of its
-//!                          0x1388 entities record; 0x1968 is its own GUID
+//!         0x138c/0x1964    instance, another list of them. In both, 0x1967
+//!                          names the definition by the id of its 0x1388
+//!                          entities record; 0x1968 is its own GUID
 //! 0x1f6/0x1388             the model's own entities (same layout; 0x1391/0x4269
 //!                          and 0x1397 hold guide points and curves, not drawn)
 //! ```
@@ -308,7 +309,7 @@ pub fn parse(d: &[u8], version: String) -> Result<SkpFile> {
         if let Some(g) = def.get(0x157e) {
             let g = g.text();
             if !g.is_empty() {
-                keys.guid.insert(g, i as u32 + 1);
+                keys.name.insert(g, i as u32 + 1);
             }
         }
         if let Some(id) = def.at(&[0x1388, 0x7d0]).and_then(|h| id_of(&h)) {
@@ -452,18 +453,19 @@ fn shrink(bytes: &[u8], name: &str) -> Option<(String, f64)> {
     Some((format!("data:image/{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(out.into_inner())), aspect))
 }
 
-/// How placements name their definition: by GUID text (up to SketchUp 26)
-/// or by the id of the definition's entities record (SketchUp 27).
+/// How placements name their definition: by the id of its entities record (0x1967, in every file seen from SketchUp 2023
+/// to 27). The text at 0x1965 is only the placement's own name, and 0x157e the definition's: a placement named "Group"
+/// must not get what is in some other definition named "Group" (#977). The text is used when there is no id that fits.
 #[derive(Default)]
 struct Keys {
-    guid: HashMap<String, u32>,
+    name: HashMap<String, u32>,
     id: HashMap<u64, u32>,
 }
 
 impl Keys {
     fn of(&self, i: &Node) -> Option<u32> {
-        let by_guid = i.get(0x1965).map(|g| g.text()).filter(|g| !g.is_empty()).and_then(|g| self.guid.get(&g).copied());
-        by_guid.or_else(|| i.get(0x1967).filter(|n| !n.d.is_empty()).and_then(|n| self.id.get(&n.num()).copied()))
+        let by_id = i.get(0x1967).filter(|n| !n.d.is_empty()).and_then(|n| self.id.get(&n.num()).copied());
+        by_id.or_else(|| i.get(0x1965).map(|g| g.text()).filter(|g| !g.is_empty()).and_then(|g| self.name.get(&g).copied()))
     }
 }
 
@@ -616,6 +618,19 @@ mod tests {
         let mut bad = rec(7, b"x");
         bad.extend([1, 0, 9]);
         assert!(Node { d: &bad, tag: 0 }.get(7).is_none());
+    }
+
+    #[test]
+    fn a_placement_goes_by_its_definitions_id_not_by_a_name_another_definition_has() {
+        // #977: a group named "Group" showed the parts of another definition named "Group", 25 times too big
+        let keys = Keys { name: HashMap::from([("Group".to_string(), 1)]), id: HashMap::from([(41, 1), (300, 2)]) };
+        let of = |recs: &[Vec<u8>]| keys.of(&Node { d: &recs.concat(), tag: 0 });
+        assert_eq!(of(&[rec(0x1965, b"Group"), rec(0x1967, &300u16.to_le_bytes())]), Some(2));
+        assert_eq!(of(&[rec(0x1965, b""), rec(0x1967, &[41])]), Some(1));
+        // no id, or one that fits nothing: the name
+        assert_eq!(of(&[rec(0x1965, b"Group")]), Some(1));
+        assert_eq!(of(&[rec(0x1965, b"Group"), rec(0x1967, &[7])]), Some(1));
+        assert_eq!(of(&[rec(0x1965, b"Other")]), None);
     }
 
     #[test]
