@@ -20,7 +20,7 @@ const { check, failures } = checker();
 const skip = skipReason();
 if (skip) {
   console.log(`skip: ${skip}`);
-  process.exit(0);
+  process.exit(77); // run.mjs lists it as skipped, not as passed
 }
 const { page: PAGE, server: SERVER, stop } = await startServers({ parrotPort: PARROT_PORT, pagePort: PAGE_PORT, docPrefix: 'group-build-' });
 

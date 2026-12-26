@@ -1691,12 +1691,16 @@ fn sun_at(model: &Model, date: Option<&str>, time: Option<&str>, utc_offset: Opt
     let parts: Vec<&str> = date.unwrap_or("2026-06-21").split('-').collect();
     let num = |i: usize| parts.get(i).and_then(|s| s.trim().parse::<i64>().ok());
     let (Some(y), Some(mo), Some(da)) = (num(0), num(1), num(2)) else { bail!("date is year-month-day, like 2026-06-21") };
-    if !(1..=12).contains(&mo) || !(1..=31).contains(&da) {
+    if !(1..=9999).contains(&y) || !(1..=12).contains(&mo) || !(1..=31).contains(&da) {
         bail!("date is year-month-day, like 2026-06-21");
     }
     let hm: Vec<&str> = time.unwrap_or("15:00").split(':').collect();
     let Some(h) = hm.first().and_then(|s| s.trim().parse::<f64>().ok()) else { bail!("time is hours:minutes, like 15:30") };
     let m = hm.get(1).and_then(|s| s.trim().parse::<f64>().ok()).unwrap_or(0.0);
+    // ("inf" and "nan" are numbers to the reader; no range holds them)
+    if !(0.0..=24.0).contains(&h) || !(0.0..60.0).contains(&m) {
+        bail!("time is hours:minutes, like 15:30");
+    }
     let utc_offset = utc_offset.unwrap_or((lon / 15.0).round());
     let (azimuth, altitude) = crate::pt::solar_position(lat, lon, y as i32, mo as u32, da as u32, h + m / 60.0, utc_offset);
     // the sun's place in the model turns with true north, so +Y need not point north

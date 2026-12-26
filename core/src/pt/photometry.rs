@@ -7,10 +7,21 @@ const NITS_PER_UNIT: f64 = 32.0;
 
 pub(super) fn strength(lumens: f32, area: f64) -> f32 {
     // The tracer multiplies the material strength by 6 on both CPU and GPU.
-    if area <= 0.0 {
+    // (a sliver of a face, from a damaged file, would shine without limit and spoil the whole picture)
+    if !(area > 1e-12) {
         return 0.0;
     }
-    (lumens as f64 / (std::f64::consts::PI * area * NITS_PER_UNIT * 6.0)) as f32
+    (lumens as f64 / (std::f64::consts::PI * area * NITS_PER_UNIT * 6.0)).min(1e9) as f32
+}
+
+#[cfg(test)]
+#[test]
+fn a_lamp_is_never_infinitely_bright() {
+    for area in [0.0, -1.0, 1e-300, 1e-13, f64::NAN] {
+        assert_eq!(strength(1e6, area), 0.0, "{area}");
+    }
+    assert!(strength(1e6, 2e-12).is_finite());
+    assert!((strength(800.0, 0.01) - 132.6).abs() < 0.1);
 }
 
 /// Planckian locus fit (Kang et al., 2002), xyY to linear sRGB with unit luminance.

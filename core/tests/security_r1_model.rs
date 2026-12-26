@@ -152,6 +152,53 @@ fn opened_active_sections_are_deduped_checked_and_capped() {
     assert_eq!(e.model.active_sections.len(), cap);
 }
 
+/// #927: a file can say anything: more section planes than anyone makes, or a sun time that is no time
+#[test]
+fn opened_scene_state_is_vetted_in_components_inside_components_too() {
+    let empty = serde_json::to_value(&Engine::new().model).unwrap();
+    let definition = |model: Value| json!({"name": "C", "model": model});
+    let mut inner = empty.clone();
+    inner["sun_when"] = json!({"date": "2026-06-21", "time": "inf"});
+    let mut middle = empty.clone();
+    middle["definitions"] = json!({"7": definition(inner)});
+    let mut doc = empty.clone();
+    doc["definitions"] = json!({"5": definition(middle)});
+    let most = sketchcraft::model::MAX_SAVED_SECTIONS;
+    doc["sections"] = (1..=most + 3).map(|i| json!({"id": i, "name": format!("S{i}"), "origin": [0.0, 0.0, 1.0], "normal": [0.0, 0.0, 1.0]})).collect();
+    doc["active_section"] = json!([most + 1, 2]);
+    let mut m: sketchcraft::model::Model = serde_json::from_value(doc).unwrap();
+    assert!(m.definitions[&5].model.definitions[&7].model.sun_when.is_some());
+    sketchcraft::safety::take_skipped();
+    m.vet_scene_state();
+    assert!(m.definitions[&5].model.definitions[&7].model.sun_when.is_none(), "two components down");
+    assert_eq!(m.sections.len(), most);
+    assert_eq!(m.active_sections, vec![2], "a plane that was left out doesn't cut");
+    assert!(sketchcraft::safety::take_skipped()[0].starts_with("3 section planes: "));
+}
+
+#[test]
+fn the_sun_takes_only_real_dates_and_times() {
+    let mut e = Engine::new();
+    for (date, time) in [("2026-06-21", "25:00"), ("2026-06-21", "-1:00"), ("2026-06-21", "12:60"), ("2026-06-21", "nan"), ("2026-06-21", "inf:00"), ("99999999999-06-21", "12:00"), ("0-06-21", "12:00"), ("2026-13-01", "12:00")] {
+        let r = go(&mut e, json!({"cmd":"sun","date":date,"time":time}));
+        assert_eq!(r["ok"], false, "{date} {time}: {r}");
+    }
+    for time in ["0:00", "15:30", "23:59", "24:00"] {
+        let r = go(&mut e, json!({"cmd":"sun","date":"2026-06-21","time":time}));
+        assert_eq!(r["ok"], true, "{time}: {r}");
+    }
+}
+
+#[test]
+fn a_skipped_thing_with_a_very_long_name_is_cut() {
+    sketchcraft::safety::take_skipped();
+    sketchcraft::safety::note_skipped(&"é".repeat(5_000), "too big");
+    sketchcraft::safety::note_skipped("Brick", "too big");
+    let said = sketchcraft::safety::take_skipped();
+    assert_eq!(said[0], format!("{}…: too big", "é".repeat(80)));
+    assert_eq!(said[1], "Brick: too big");
+}
+
 #[test]
 fn scene_axes_are_checked_when_saved_and_when_shown() {
     let mut e = Engine::new();

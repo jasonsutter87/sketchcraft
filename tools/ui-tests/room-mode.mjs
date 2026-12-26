@@ -107,6 +107,16 @@ const tool = async (id) => {
   } else await btn.first().click();
   await wait(150);
 };
+/** The live label once it shows `re`: it follows the last move a frame or two later (up to 2 s). */
+const liveLabel = async (re) => {
+  let t = '';
+  for (let i = 0; i < 20; i++) {
+    t = (await p.locator('.label.live span').allInnerTexts()).join(' | ');
+    if (re.test(t)) break;
+    await wait(100);
+  }
+  return t;
+};
 const coach = () => p.locator('.coach').innerText({ timeout: 800 }).catch(() => '');
 const toast = () => p.locator('.toast').innerText({ timeout: 800 }).catch(() => '');
 const labels = async () => (await p.locator('.label span').allInnerTexts()).filter((t) => /·/.test(t));
@@ -151,8 +161,9 @@ check((await p.locator('.build-options').count()) > 0 || (await p.locator('.tile
 
 // ---- drag a room: the live size, then four walls and a floor ------------------------------------------------------
 await drag([[0, 0, 0], [2, 1.5, 0], [4, 3, 0]], { release: false });
-const live = (await p.locator('.label.live span').allInnerTexts()).join(' | ');
-check(/3\.80 m × 2\.80 m · 10\.6 m²/.test(live), `while dragging it shows the inside size and area: ${live}`);
+const sizeLabel = /3\.80 m × 2\.80 m · 10\.6 m²/;
+const live = await liveLabel(sizeLabel);
+check(sizeLabel.test(live), `while dragging it shows the inside size and area: ${live}`);
 await p.mouse.up();
 await wait(400);
 let s = await until((st) => rooms(st).length === 1 && st.faces.length > 0);
@@ -232,16 +243,6 @@ const wallFaces = (st) => st.faces.filter((f) => f.normal && Math.abs(f.normal[2
 const before2 = await roomArea('Room 2');
 const wallsBefore = wallFaces(await scene());
 await drag([[7, 1, 0], [8.5, 1.5, 0], [10, 2, 0]], { release: false });
-/** The live label once it shows `re`: it follows the last move a frame or two later (up to 2 s). */
-const liveLabel = async (re) => {
-  let t = '';
-  for (let i = 0; i < 20; i++) {
-    t = (await p.locator('.label.live span').allInnerTexts()).join(' | ');
-    if (re.test(t)) break;
-    await wait(100);
-  }
-  return t;
-};
 // the exact area drifts a little with where the live drag lands (sub-pixel), so check the label says what will
 // happen and shows an area, not the precise number — the area itself is covered by the engine's room tests
 const combineLabel = /Combine with Room 2 · \d+(\.\d)? m²/;

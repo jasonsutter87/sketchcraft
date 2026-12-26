@@ -82,16 +82,15 @@ jobs:
           [ -s "assets/SketchCraft_${version}_universal.dmg" ] || { echo "::error::the DMG is missing from $TAG"; exit 1; }
           [ -s assets/sketchcraft-cli-macos-arm64.zip ] || { echo "::error::the macOS CLI zip is missing from $TAG"; exit 1; }
           # what the release itself published (release.yml's SHA256SUMS.txt) must agree with what was downloaded
-          if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir assets -p SHA256SUMS.txt 2>/dev/null; then
-            for f in "SketchCraft_${version}_universal.dmg" sketchcraft-cli-macos-arm64.zip; do
-              want=$(awk -v n="$f" '$2 == n || $2 == "*" n {print $1}' assets/SHA256SUMS.txt)
-              have=$(sha256sum "assets/$f" | cut -d' ' -f1)
-              [ -n "$want" ] || { echo "::error::SHA256SUMS.txt of $TAG doesn't list $f"; exit 1; }
-              [ "$want" = "$have" ] || { echo "::error::$f doesn't match SHA256SUMS.txt of $TAG"; exit 1; }
-            done
-          else
-            echo "::warning::$TAG has no SHA256SUMS.txt, so the downloads weren't cross-checked."
-          fi
+          # (no list, no publish: every release since v0.3.24 has one)
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir assets -p SHA256SUMS.txt \
+            || { echo "::error::$TAG has no SHA256SUMS.txt, so its downloads can't be checked"; exit 1; }
+          for f in "SketchCraft_${version}_universal.dmg" sketchcraft-cli-macos-arm64.zip; do
+            want=$(awk -v n="$f" '$2 == n || $2 == "*" n {print $1}' assets/SHA256SUMS.txt)
+            have=$(sha256sum "assets/$f" | cut -d' ' -f1)
+            [ -n "$want" ] || { echo "::error::SHA256SUMS.txt of $TAG doesn't list $f"; exit 1; }
+            [ "$want" = "$have" ] || { echo "::error::$f doesn't match SHA256SUMS.txt of $TAG"; exit 1; }
+          done
           echo "DMG_SHA=$(sha256sum "assets/SketchCraft_${version}_universal.dmg" | cut -d' ' -f1)" >> "$GITHUB_ENV"
           echo "CLI_SHA=$(sha256sum assets/sketchcraft-cli-macos-arm64.zip | cut -d' ' -f1)" >> "$GITHUB_ENV"
       - name: Render the cask and formula

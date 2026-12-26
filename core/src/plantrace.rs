@@ -697,13 +697,22 @@ fn faint_stairs(g: &Gray, s: f64) -> Vec<StairPx> {
         let mut pieces: Vec<[i32; 3]> = st.iter().skip(1).filter(|a| a.h <= 8 && (0.5 * s..=1.6 * s).contains(&(a.w as f64))).map(|a| [a.x, a.y + a.h / 2, a.w]).collect();
         pieces.sort_by_key(|q| q[1]);
         let near = (0.15 * s) as i32;
+        // the pieces by where they start, `near` wide: a picture can hold a hundred thousand of them, too many to try each
+        // against every other
+        let lane = |x: i32| x.div_euclid(near.max(1));
+        let mut lanes: std::collections::HashMap<i32, Vec<usize>> = Default::default();
+        for (i, q) in pieces.iter().enumerate() {
+            lanes.entry(lane(q[0])).or_default().push(i);
+        }
         let mut used = vec![false; pieces.len()];
         for i in 0..pieces.len() {
+            crate::deadline::poll();
             if used[i] {
                 continue;
             }
             let q = pieces[i];
-            let grp: Vec<usize> = (i..pieces.len()).filter(|&j| !used[j] && (pieces[j][0] - q[0]).abs() <= near && (pieces[j][0] + pieces[j][2] - q[0] - q[2]).abs() <= near).collect();
+            let mut grp: Vec<usize> = (-1..=1).filter_map(|d| lanes.get(&(lane(q[0]) + d))).flat_map(|l| &l[l.partition_point(|&j| j < i)..]).copied().filter(|&j| !used[j] && (pieces[j][0] - q[0]).abs() <= near && (pieces[j][0] + pieces[j][2] - q[0] - q[2]).abs() <= near).collect();
+            grp.sort_unstable();
             // the longest row of lines at one spacing from this one on, stepping over at most one missing tread at a time
             let mut best: Vec<usize> = Vec::new();
             for &j in &grp[1..] {

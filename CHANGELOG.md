@@ -7,6 +7,10 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Icon sets that go with any theme.** In Appearance, choose the theme's own icons, SketchCraft's or the Classic Color ones.
+  Your choice stays when you change the theme. (Refs #972)
+- **Icon packs.** Load a `.zip` of images named after the tools, see five of them first, and switch between the packs you
+  keep. A pack can have separate icons for light and dark themes. (Refs #973)
 - **Save as scene… in the right-click menu**, under Camera, on empty space in the view.
 - **Saved scene confirmation.** The Views panel, Previz, Render and the right-click menu ask before replacing a scene.
   After saving, the scene tab scrolls into sight and stays highlighted alongside a brief confirmation.
@@ -14,15 +18,21 @@ What changed in each SketchCraft release, newest first. The format follows
   native render. Start with 800 lm at 2700 K, or restore the original finish. Faces with the same material share the light output.
 
 ### Changed
+- **Quicker edits in big imported models.** In a model with something hidden or with pictures on its faces, as most SketchUp
+  files have, every edit sent the whole model to the view again. Now only what changed is sent, and a new line is drawn
+  without building the rest again. (Refs #978)
 - **Faster scene changes.** Saving a camera or recalling a view with unchanged model settings now keeps the drawing in memory. Recalling a scene applies its section cut once.
 - **Blueprint trace reads scans far better.** On our test scans it now finds every staircase (it found about one in three),
   almost every door it reports is a door, and it sees more of the windows. Outside walls thicker than about 27 cm are found,
   with thin partitions beside them, and a room's name or a door's leaf is no longer taken for a wall (#530).
 
 ### Fixed
+- **Files are checked more closely on opening:** at most 2,000 section planes, and only real sun dates and times, inside
+  components too. (Refs #927)
 - **SketchUp files show the right parts.** A group or component placed under a name that another one in the file also has
   (often "Group") could open with the other one's parts, at the wrong size. Open or import the `.skp` again to get them
   right. (Refs #977)
+- **The Library is read once when you come back to the window**, not twice, and always shows the newest answer. (Refs #927)
 - **Map region no longer opens terminal windows on Windows.** Each piece of the map flashed one up and took the keyboard. The
   same goes for making videos, Blender renders, DWG and IFC files, and plugin downloads. Moving the map now drops the pieces it
   no longer shows, and closing it stops the rest. (Refs #971)

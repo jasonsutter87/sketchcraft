@@ -451,6 +451,9 @@ pub const MAX_TAG_NAME: usize = 200;
 /// on every material in the viewport.
 pub const MAX_ACTIVE_SECTIONS: usize = 12;
 
+/// The most section planes a model opened from a file keeps. A SketchUp import makes at most 400.
+pub const MAX_SAVED_SECTIONS: usize = 2_000;
+
 fn yes() -> bool {
     true
 }
@@ -2972,6 +2975,10 @@ impl Model {
     /// keeps each plane that exists once, up to `MAX_ACTIVE_SECTIONS`; axes that are not a frame, a sun that can't be
     /// read and an over-long tag name are dropped (a scene without them leaves the model's own as they are).
     pub fn vet_scene_state(&mut self) {
+        if self.sections.len() > MAX_SAVED_SECTIONS {
+            crate::safety::note_skipped(&format!("{} section planes", self.sections.len() - MAX_SAVED_SECTIONS), "past the most a model keeps, so they were left out");
+            self.sections.truncate(MAX_SAVED_SECTIONS);
+        }
         if !self.active_sections.is_empty() {
             let planes: std::collections::HashSet<Id> = self.sections.iter().map(|s| s.id).collect();
             let mut seen = std::collections::HashSet::new();
@@ -2999,10 +3006,22 @@ impl Model {
             }
         }
         for d in self.definitions.values_mut() {
-            if d.model.active_sections.len() > 0 || !d.model.views.is_empty() {
+            // (only the ones that need it: a component's model is shared until it is changed)
+            if d.model.has_scene_state() {
                 std::sync::Arc::make_mut(&mut d.model).vet_scene_state();
             }
         }
+    }
+
+    /// Is there anything here `vet_scene_state` looks at: in this model, or in a component inside it?
+    fn has_scene_state(&self) -> bool {
+        !self.active_sections.is_empty()
+            || !self.views.is_empty()
+            || self.sections.len() > MAX_SAVED_SECTIONS
+            || self.axes.is_some()
+            || self.sun_when.is_some()
+            || self.active_tag.is_some()
+            || self.definitions.values().any(|d| d.model.has_scene_state())
     }
 
     /// Merge faces `a` and `b` into one when they lie flat together: the same plane, the same side out, the same group
