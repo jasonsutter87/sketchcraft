@@ -77,7 +77,7 @@ export function decodeScene(buf: ArrayBuffer, prev?: Scene, { pickLists = true }
 /** the scene's maps keyed by names the model chose (tags), which must not reach Object.prototype's members */
 const NAMED_MAPS = ["tags", "tagColors", "tagStyles"];
 
-type Typed = Float32Array | Uint32Array | Int32Array | Uint16Array;
+type Typed = Float32Array | Uint32Array | Int32Array | Uint16Array | Uint8Array;
 /** the faces or edges of `prev` less the ones with ids in `remove`, with `rows` (sorted by id) put in where they belong */
 function mergeRows<T extends { id: number }>(prev: T[], remove: Set<number>, rows: T[]): T[] {
   if (!remove.size && !rows.length) return prev;
@@ -118,7 +118,7 @@ function applyDelta(prev: Scene | undefined, d: Record<string, unknown>): Scene 
   const delta = d.delta as { base: number; tris: Ops; edges: Ops; soft: Ops; removeFaces: number[]; removeEdges: number[] };
   if (!prev || prev.instanced || prev.srev !== delta.base) throw new Error("the scene this follows is not the one held");
   const added = { positions: d.positions, colors: d.colors, backColors: d.backColors, pbr: d.pbr, triFace: d.triFace, triTex: d.triTex, edges: d.edges, edgeIds: d.edgeIds, softEdges: d.softEdges } as unknown as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-  const own = new Set(["positions", "colors", "backColors", "pbr", "triFace", "triTex", "edges", "edgeIds", "softEdges", "delta", "faces", "edgeList"]);
+  const own = new Set(["positions", "colors", "backColors", "pbr", "triFace", "triTex", "edges", "edgeIds", "softEdges", "uvs", "triUv", "solid", "delta", "faces", "edgeList"]);
   const out: Record<string, unknown> = { ...(prev as unknown as Record<string, unknown>) };
   for (const [k, v] of Object.entries(d)) if (!own.has(k)) out[k] = v;
   const tri = (name: keyof Scene, stride: number, a: Typed) => spliceList(prev[name] as Typed, stride, delta.tris, a);
@@ -128,6 +128,10 @@ function applyDelta(prev: Scene | undefined, d: Record<string, unknown>): Scene 
   out.pbr = tri("pbr", 2, added.pbr);
   out.triFace = tri("triFace", 1, added.triFace);
   out.triTex = tri("triTex", 1, added.triTex);
+  // these come only for a scene that has them. What does not come at all has not changed: the materials, the lines of what is hidden (`ghostEdges`)
+  if (d.uvs) out.uvs = tri("uvs", 6, d.uvs as Float32Array);
+  if (d.triUv) out.triUv = tri("triUv", 1, d.triUv as Typed);
+  if (d.solid) out.solid = tri("solid", 1, d.solid as Typed);
   out.edges = spliceList(prev.edges, 6, delta.edges, added.edges as Float32Array);
   out.edgeIds = spliceList(prev.edgeIds, 1, delta.edges, added.edgeIds as Uint32Array);
   out.softEdges = spliceList(prev.softEdges, 6, delta.soft, added.softEdges as Float32Array);

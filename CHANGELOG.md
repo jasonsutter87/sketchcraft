@@ -14,6 +14,9 @@ What changed in each SketchCraft release, newest first. The format follows
   native render. Start with 800 lm at 2700 K, or restore the original finish. Faces with the same material share the light output.
 
 ### Changed
+- **Quicker edits in big imported models.** In a model with something hidden or with pictures on its faces, as most SketchUp
+  files have, every edit sent the whole model to the view again. Now only what changed is sent, and a new line is drawn
+  without building the rest again. (Refs #978)
 - **Faster scene changes.** Saving a camera or recalling a view with unchanged model settings now keeps the drawing in memory. Recalling a scene applies its section cut once.
 - **Blueprint trace reads scans far better.** On our test scans it now finds every staircase (it found about one in three),
   almost every door it reports is a door, and it sees more of the windows. Outside walls thicker than about 27 cm are found,
