@@ -207,6 +207,8 @@ const SLOWEST_SHAPE_LIMIT: std::time::Duration = std::time::Duration::from_secs(
 #[test]
 fn a_storm_of_crossing_shapes_stays_quick_and_leaves_no_overlap() {
     let (mut e, mut dice) = (Engine::new(), Dice(1));
+    // room for every step: all of them come to a little over what the history keeps by itself (that has its own tests)
+    e.undo_budget = 1 << 30;
     let (mut outlines, mut slowest) = (Vec::new(), std::time::Duration::ZERO);
     let all = std::time::Instant::now();
     for _ in 0..STORM_SHAPES {

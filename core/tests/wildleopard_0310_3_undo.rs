@@ -121,4 +121,20 @@ fn the_undo_budget_keeps_real_memory_near_the_budget() {
         assert_eq!(r["ok"], true, "{r}");
     }
     assert_eq!(e.undo_depth(), 61);
+    drop(e);
+
+    // a model's own geometry counts at what it really takes: it was counted at about a third
+    let mut e = Engine::new();
+    e.undo_budget = 24 << 20;
+    let r = e.exec_json(&json!({"cmd": "terrain_grid", "width": 30, "depth": 30, "spacing": 1.0}).to_string());
+    assert_eq!(r["ok"], true, "{r}");
+    let base = live();
+    for i in 0..60 {
+        let r = e.exec_json(&json!({"cmd": "rect", "from": [100 + i * 2, 0, 0], "to": [101 + i * 2, 1, 0]}).to_string());
+        assert_eq!(r["ok"], true, "{r}");
+    }
+    let held = live().saturating_sub(base);
+    eprintln!("own geometry: depth {} held {} MB", e.undo_depth(), held >> 20);
+    assert!(e.undo_depth() > 10 && e.undo_depth() < 60, "{}", e.undo_depth());
+    assert!(held < e.undo_budget * 5 / 4 && held > e.undo_budget / 2, "{} MB held for a budget of {} MB", held >> 20, e.undo_budget >> 20);
 }
