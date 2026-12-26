@@ -699,6 +699,30 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
             }
         }
     }
+    // Grow only transient render geometry, shared by the CPU and GPU BVH.
+    let mut pine_colors = HashMap::new();
+    crate::pine::draw(m, Some(o), &mut |_, points, color| {
+        let mat = *pine_colors.entry(color).or_insert_with(|| {
+            mats.push(Mat { kind: Kind::Paint, emission: 0.0, front_only: false,
+                color: linear(color.map(|v| v as f32 / 255.0)), rough: 0.85, metal: 0.0, tex: None, maps: None });
+            (mats.len() - 1) as u32
+        });
+        let mut add = |a: Vec3, b: Vec3, c: Vec3| {
+            let n = (b - a).cross(c - a).normalize_or_zero();
+            if n != Vec3::ZERO {
+                tris.push(Tri::flat(a, b - a, c - a, n, mat));
+            }
+        };
+        if let Some((origin, dir)) = cut {
+            let part = crate::render::clip_plane(&points, origin, dir);
+            for k in 1..part.len().saturating_sub(1) {
+                add(part[0].as_vec3(), part[k].as_vec3(), part[k + 1].as_vec3());
+            }
+        } else {
+            let [a, b, c] = points.map(|p| p.as_vec3());
+            add(a, b, c);
+        }
+    });
     let bvh = Bvh::build(tris);
     Scene {
         lamps: lamp_indices(&bvh, &mats),
