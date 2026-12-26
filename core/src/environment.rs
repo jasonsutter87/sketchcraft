@@ -4,6 +4,8 @@
 //! already in the model, and kept in one locked group tagged "Environment".
 //! Front is -Y: the street side, the way doors and windows face.
 
+pub(crate) mod landscape;
+
 use glam::DVec3;
 use serde_json::{json, Value};
 

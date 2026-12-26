@@ -63,6 +63,7 @@ import { LiveRig, LiveSky } from "./viewport/liverig";
 import { PANES, PANE_DIRS, isFlatView, paneAt, paneBox, paneLabel, type PaneName } from "./viewport/quad";
 import { FACE_OFFSET, FACE_OFFSET_UNDER_PICTURES, PICTURE_OFFSET } from "./viewport/depth";
 import { FIT_RADIUS_FLOOR, MAX_PERSPECTIVE_NEAR, MIN_ZOOM_DISTANCE, fitDistance, fitRadius, perspectiveNear } from "./viewport/fit";
+import { landscapeMesh, placeLandscape, releaseLandscape } from "./viewport/landscape";
 import { makeLights, shadowCatcher, aimShadowCamera, groundGrid, studioEnvironment } from "./viewport/lightrig";
 import { makeFigure, turnToCamera } from "./viewport/figures";
 import { backEdgeLines, styledEdges, averagedNormals, smoothNormals, cornerColors } from "./viewport/edges";
@@ -193,6 +194,7 @@ export default function Viewport(props: Props) {
     /** SubD mode's cage and live surface */
     cage: THREE.Group;
     ground: THREE.Group;
+    landscape?: ReturnType<typeof landscapeMesh>;
     /** the Classic look's sky over ground: a dome that follows the camera */
     sky: THREE.Mesh;
     catcher: THREE.Mesh;
@@ -685,7 +687,7 @@ export default function Viewport(props: Props) {
       if (liveOn && sky.visible) sky.visible = false; // Live draws its own sky
       // an HDRI is its own sky and ground: the drawn sky (never aimed at a sun then) and the flat ground stay out of it
       const ownSky = liveOn && !!world.background;
-      L.sky.ground.visible = liveOn && !ownSky;
+      L.sky.ground.visible = liveOn && !ownSky && !t.current!.landscape;
       if (liveOn && !ownSky) {
         L.sky.ground.position.set(rig.current.c.x, rig.current.c.y, t.current!.groundZ - 0.03);
         L.sky.group.visible = true;
@@ -770,6 +772,7 @@ export default function Viewport(props: Props) {
       unwatchGlide();
       controls.dispose();
       t.current?.inst?.dispose();
+      releaseLandscape(t.current?.landscape);
       // the AO chain draws with this renderer: it goes with it (kept, the next view drew AO into a dead canvas)
       ao.current?.composer.dispose();
       ao.current = null;
@@ -1210,6 +1213,7 @@ export default function Viewport(props: Props) {
     }
     T.groundZ = Number.isFinite(minZ) ? Math.min(minZ, 0) : 0;
     T.ground.position.z = T.groundZ - 0.01;
+    if (T.landscape) placeLandscape(T.landscape, bb);
     if (!bb.isEmpty()) {
       const c = bb.getCenter(new THREE.Vector3());
       const r = bb.getSize(new THREE.Vector3()).length() / 2 + 5;
@@ -1258,6 +1262,12 @@ export default function Viewport(props: Props) {
     const instanced = instancingFor(whole, live.current.styles, cageEd.current?.o.group ?? null);
     const s = instanced ? restView(whole) : whole;
     modelHead(s);
+    releaseLandscape(T.landscape);
+    T.landscape = s.landscape?.length ? landscapeMesh(s.landscape) : undefined;
+    if (T.landscape) {
+      T.landscape.visible = !backdropOn.current;
+      T.world.add(T.landscape);
+    }
     T.inst?.dispose();
     T.inst = null;
     T.model.children.forEach((c) => (c as THREE.Mesh).geometry?.dispose());
@@ -1578,7 +1588,7 @@ export default function Viewport(props: Props) {
     // background and ground for the style (a matched photo overrides)
     if (!backdropOn.current) {
       T.renderer.setClearColor(bg.clear, 1);
-      T.ground.visible = bg.grid;
+      T.ground.visible = bg.grid && !T.landscape;
       T.sky.visible = hasSky(sty.background) && !sty.live;
       if (hasSky(sty.background)) tintSky(T.sky, sty.background);
     }
@@ -2745,7 +2755,8 @@ export default function Viewport(props: Props) {
     setBackdrop(photo);
     backdropOn.current = !!photo;
     T.renderer.setClearColor(0xf3f4f8, photo ? 0 : 1);
-    T.ground.visible = !photo;
+    T.ground.visible = !photo && !T.landscape;
+    if (T.landscape) T.landscape.visible = !photo;
     T.sky.visible = !photo && hasSky(live.current.styles.background) && !live.current.styles.live;
   }
 
