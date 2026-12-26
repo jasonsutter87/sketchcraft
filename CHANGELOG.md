@@ -7,6 +7,10 @@ What changed in each SketchCraft release, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Icon sets that go with any theme.** In Appearance, choose the theme's own icons, SketchCraft's or the Classic Color ones.
+  Your choice stays when you change the theme. (Refs #972)
+- **Icon packs.** Load a `.zip` of images named after the tools, see five of them first, and switch between the packs you
+  keep. A pack can have separate icons for light and dark themes. (Refs #973)
 - **Save as scene… in the right-click menu**, under Camera, on empty space in the view.
 - **Saved scene confirmation.** The Views panel, Previz, Render and the right-click menu ask before replacing a scene.
   After saving, the scene tab scrolls into sight and stays highlighted alongside a brief confirmation.

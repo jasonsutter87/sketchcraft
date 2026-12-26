@@ -84,3 +84,97 @@
   padding-top: 0;
   border-top: 0;
 }
+
+/* icon sets: five tools as each one draws them */
+.icon-pick {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.icon-card-wrap {
+  position: relative;
+}
+
+.icon-card {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+
+  b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &:hover {
+    border-color: var(--accent);
+  }
+
+  &.on {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+}
+
+.icon-card-x {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  font-size: 15px;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+}
+
+.icon-sample {
+  display: flex;
+  gap: 8px;
+
+  img,
+  i,
+  svg {
+    display: block;
+    width: 20px;
+    height: 20px;
+  }
+}
+
+.icon-found {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+
+  > span:nth-child(2) {
+    flex: 1;
+  }
+}
+
+.icon-load {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 14px;
+}
