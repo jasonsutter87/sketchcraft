@@ -6,6 +6,11 @@ What changed in each SketchCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Save as scene… in the right-click menu**, under Camera, on empty space in the view.
+- **Saved scene confirmation.** The Views panel, Previz, Render and the right-click menu ask before replacing a scene.
+  After saving, the scene tab scrolls into sight and stays highlighted alongside a brief confirmation.
+
 ### Changed
 - **Faster scene changes.** Saving a camera or recalling a view with unchanged model settings now keeps the drawing in memory. Recalling a scene applies its section cut once.
 - **Blueprint trace reads scans far better.** On our test scans it now finds every staircase (it found about one in three),

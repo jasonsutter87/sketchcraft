@@ -109,7 +109,9 @@ import { PagesPanel } from "./paper/PagesPanel";
 import { LayoutStage } from "./paper/LayoutStage";
 import { LayoutInspector } from "./paper/Inspector";
 import { AppearanceDialog, WorkspaceDialog } from "./appearance";
-import { WorkspaceStrip } from "./wsstrip";
+import { WorkspaceStrip, wheelSideways } from "./wsstrip";
+import { SAVED_SCENE_MS, saveScene, showSceneTab } from "./scenesave";
+import { SAVE_SCENE } from "./emptymenu";
 import { setExtraButtons, Toolbar } from "./toolbar";
 import { ArrangeLayer, FloatingSets, Grip, PanelHandle, panelStyle, ToolDocks, useArrangement, useDesktop, useSetName, type SetLook } from "./arranger";
 import { isMoved, MAIN, PLUGIN_SET, split, tracks, type Edge } from "./arrange";
@@ -669,6 +671,43 @@ function ModelingApp() {
     },
     [withBusy, runInner, say]
   );
+
+  /** the scene saved a moment ago: its tab is marked, and scrolled into sight, for a few seconds */
+  const [savedScene, setSavedScene] = useState<{ name: string } | null>(null);
+  const savedTab = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!savedScene) return;
+    showSceneTab(savedTab.current, window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const timer = window.setTimeout(() => setSavedScene(null), SAVED_SCENE_MS);
+    return () => window.clearTimeout(timer);
+  }, [savedScene]);
+  /** Save the view as a scene (scenesave.ts): the Views panel, the Previz strip, the render window and the right-click menu */
+  const savingScene = useRef(false);
+  const saveSceneAs = async (typed = "", only?: number[]): Promise<string | null> => {
+    // one at a time: Enter pressed again in the Views box while a question is open doesn't line up a second one
+    if (savingScene.current) return null;
+    savingScene.current = true;
+    try {
+      return await saveScene(
+        {
+          names: () => sceneRef.current?.views.map((v) => v.name) ?? [],
+          shot: () => (api.current ? { ...api.current.camera(), ...sceneProps() } : null),
+          ask,
+          confirm: askYesNo,
+          run,
+          tr,
+          saved: (name) => {
+            setSavedScene({ name });
+            say(tr("render.sceneSaved").replace("{name}", () => name));
+          },
+        },
+        typed,
+        only,
+      );
+    } finally {
+      savingScene.current = false;
+    }
+  };
 
   // dev builds: the UI tests drive the engine this page runs, then show its answer (the browser engine has no bridge
   // for them to call; tools/demos/lib.mjs, SKETCHCRAFT_ENGINE=wasm)
@@ -2058,7 +2097,7 @@ function ModelingApp() {
     />
   );
   const outlinerEl = scene && <Outliner scene={selectable(scene)} sel={sel} setSel={setSel} run={run} byTag={!!styles.byTag} setByTag={setByTag} />;
-  const viewsEl = scene && <Views scene={scene} run={run} camera={() => ({ ...api.current!.camera(), ...sceneProps() })} goTo={(c) => showView(c as Parameters<typeof showView>[0])} onMatchPhoto={startMatch} onPhotoModel={() => setShowPhotoModel(true)} onPhotoScan={() => setShowScan(true)} onRefImage={() => setShowRef(true)} selected={selIds(sel)} />;
+  const viewsEl = scene && <Views scene={scene} run={run} saveScene={saveSceneAs} goTo={(c) => showView(c as Parameters<typeof showView>[0])} onMatchPhoto={startMatch} onPhotoModel={() => setShowPhotoModel(true)} onPhotoScan={() => setShowScan(true)} onRefImage={() => setShowRef(true)} selected={selIds(sel)} />;
   // the Classic tray: the same panels, stacked and collapsible (tray.ts has the order)
   const trayOn = trayShown(layout, tray);
   // Previz hosts Live render's controls in its own panel: while that panel is on screen there is no floating one
@@ -2482,7 +2521,7 @@ function ModelingApp() {
       section={section}
       setSection={setSectionOn}
       floorsInPanel={showSide && curTab === "floors"}
-      actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => requestRender("photo"), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), sceneProps, roundCorner: askRoundCorner }}
+      actions={{ blueprint: file.blueprint, sheets: () => setShowSheets(true), layout: openLayout, location: () => setShowLocation(true), render: () => requestRender("photo"), animation: () => setShowTimeline((v) => !v), showView: (v) => showView(v), saveScene: () => saveSceneAs(), roundCorner: askRoundCorner }}
     />
   );
 
@@ -2736,12 +2775,12 @@ function ModelingApp() {
         </Toolbar>
         )}
 
-        <div className={`views${viewsMore ? " more" : ""}${viewsOpen ? " open" : ""}`}>
+        <div className={`views${viewsMore ? " more" : ""}${viewsOpen ? " open" : ""}`} onWheel={wheelSideways}>
           {/* scene tabs, one click away (SketchUp): always in the Desktop layout, in the others once there are scenes */}
           {(layout === "desktop" || (scene?.views.length ?? 0) > 0) && (
             <>
               {scene?.views.map((v) => (
-                <button key={v.name} className="su-scene" onClick={() => void showView(v)} title={tr("app.gotoView").replace("{name}", () => String(v.name))}>
+                <button key={v.name} ref={v.name === savedScene?.name ? savedTab : undefined} className={`su-scene${v.name === savedScene?.name ? " saved" : ""}`} onClick={() => void showView(v)} title={tr("app.gotoView").replace("{name}", () => String(v.name))}>
                   {v.name}
                 </button>
               ))}
@@ -3041,14 +3080,7 @@ function ModelingApp() {
           <RenderDialog
             initial={renderSettings.current}
             remember={rememberRender}
-            saveScene={async () => {
-              const name = (await ask(tr("wsstrip.nameScene"), tr("wsstrip.sceneDefault").replace("{n}", () => String((scene?.views.length ?? 0) + 1))))?.trim();
-              if (name && api.current) {
-                if (scene?.views.some((v) => v.name === name) && !(await askYesNo(name, tr("save.overwrite"), tr("menu.save")))) return;
-                const r = await run({ cmd: "save_view", name, ...api.current.camera(), ...sceneProps() });
-                if (r.ok) say(tr("render.sceneSaved").replace("{name}", () => name));
-              }
-            }}
+            saveScene={() => void saveSceneAs()}
             camera={() => (styles.parallel ? farCamera(api.current!.camera()) : api.current!.camera())}
             section={() => {
               const sp = api.current?.sectionPlane();
@@ -3175,7 +3207,7 @@ function ModelingApp() {
           />
         )}
         {scene && animateWs && <TimeSlider scene={scene} sel={animSel} run={run} onToast={say} />}
-        {menu && scene && <ContextMenu x={menu.x} y={menu.y} close={() => setMenu(null)} items={contextItems(selectable(scene), sel, run, setSel, () => api.current?.fit(), api.current?.sectionPlane(), (id) => api.current?.editCage(id), say, { subdivide: askSubdivide, subdBox: addSubdBox, projectTexture: askProjection, positionTexture: askPosition, simplify: askSimplify, editCurve: (edge) => void api.current?.editCurve(edge) }, menuActions, tr)} />}
+        {menu && scene && <ContextMenu x={menu.x} y={menu.y} close={() => setMenu(null)} items={contextItems(selectable(scene), sel, run, setSel, () => api.current?.fit(), api.current?.sectionPlane(), (id) => api.current?.editCage(id), say, { subdivide: askSubdivide, subdBox: addSubdBox, projectTexture: askProjection, positionTexture: askPosition, simplify: askSimplify, editCurve: (edge) => void api.current?.editCurve(edge) }, { ...menuActions, [SAVE_SCENE]: { run: () => void saveSceneAs(), enabled: !inLayout } }, tr)} />}
       </main>
 
       {phoneUi && !inLayout && <PhoneDock ws={wsId} tools={sorted.bar.flat()} extra={sorted.plugins.length ? allExtra : []} tool={tool} choose={(id) => chooseTool(id as Tool)} onCustomize={() => setShowWs(true)} />}
