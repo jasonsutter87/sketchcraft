@@ -1,15 +1,23 @@
 // 3D mouse settings: use it or not, how fast, how far the cap must move first, which axes are flipped, and whether
 // orbit or pan is locked. Changes save and apply at once (the live store is spacemousestore.ts).
 
+import { useEffect } from "react";
 import { useLocale } from "./locale";
 import { Sheet, SheetFoot, SheetHead } from "./sheet";
 import { AXES, DEADZONE_RANGE, DEFAULT_SPACEMOUSE, SPEED_RANGE, type SpaceMouseSettings } from "./spacemouse";
 import { inTauri } from "./engine";
-import { spaceMouse, useSpaceMouse } from "./spacemousestore";
+import { lookForSpaceMouse, spaceMouse, useSpaceMouse } from "./spacemousestore";
 
 export function SpaceMouseDialog({ onClose }: { onClose: () => void }) {
   const { t } = useLocale();
   const { settings: s, status } = useSpaceMouse();
+  // while this is open and there is none yet: one that is plugged in now connects by itself
+  const searching = s.enabled && !status.connected;
+  useEffect(() => {
+    if (!searching) return;
+    const id = window.setInterval(() => void lookForSpaceMouse(), 2000);
+    return () => window.clearInterval(id);
+  }, [searching]);
   const set = (patch: Partial<SpaceMouseSettings>) => spaceMouse.set({ ...s, ...patch });
   const state = !inTauri ? t("sm.status.browser") : !s.enabled ? t("sm.status.off") : status.connected ? t("sm.status.on").replace("{name}", () => String(status.name)) : t("sm.status.none");
   const locks: SpaceMouseSettings["lock"][] = ["none", "rotation", "pan"];
