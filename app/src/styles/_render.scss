@@ -274,3 +274,14 @@
     display: none;
   }
 }
+
+.render-sky {
+  min-width: 0;
+  padding: 6px 0;
+  summary { cursor: pointer; font-weight: 600; }
+  fieldset { display: grid; gap: 4px; margin: 0; padding: 8px 0; border: none; min-width: 0; }
+  canvas { display: block; width: 100%; border-radius: 8px; }
+  .sky-presets { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+  p { font-size: $font-m; color: var(--muted); margin: 4px 0; }
+  input[type="color"] { width: 64px; height: 28px; padding: 0; cursor: pointer; }
+}
