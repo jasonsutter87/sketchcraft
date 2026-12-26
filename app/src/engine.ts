@@ -232,6 +232,8 @@ export interface Scene {
   location?: { lat: number; lon: number; elevation: number; north?: number } | null;
   /** Display-only landscape, interleaved xyz and linear rgb per corner. */
   landscape?: Float32Array;
+  /** the placements that plants grow on: a landscape is laid out without them */
+  planted?: number[];
   /** the ready-made setting around the model */
   environment?: string | null;
   /** the HDRI the renders are lit by: `id` changes when the picture does (its data is asked for with `hdri_info`) */

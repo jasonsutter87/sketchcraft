@@ -563,6 +563,8 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
     let mut tris = Vec::new();
     let mut zmin = f32::MAX;
     let faces = m.world_faces();
+    let planted = crate::pine::owners(m);
+    let mut building = crate::scenery::Extent::default();
     let cut = crate::cutaway::plane(o.clip);
     let caps = cut.map(|c| crate::cutaway::caps(m, &faces, c)).unwrap_or_default();
     for f in faces {
@@ -647,6 +649,7 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
             (mats.len() - 1) as u32
         });
         let vc = crate::vertex_paint::CornerColors::of(&f);
+        let from = tris.len();
         for t in crate::geom::triangulate(&f.outer, &f.holes, f.normal) {
             let (a, b, c) = (t[0].as_vec3(), t[1].as_vec3(), t[2].as_vec3());
             zmin = zmin.min(a.z).min(b.z).min(c.z);
@@ -680,6 +683,13 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
                             tris.push(Tri { tint: [tint(a), tint(b), tint(c)], ..Tri::flat(a, b - a, c - a, n, mat) });
                         }
                     }
+                }
+            }
+        }
+        if !planted.contains(&f.owner) {
+            for t in &tris[from..] {
+                for p in [t.a, t.a + t.e1, t.a + t.e2] {
+                    building.add(p.as_dvec3());
                 }
             }
         }
@@ -723,22 +733,17 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
             add(a, b, c);
         }
     });
-    // Use only the building for the footprint. Add the backdrop after clipping and smoothing it.
+    // Laid out round the building alone, as the render cuts it: the plants don't count (see `scenery::landscape`).
     let landscape = crate::environment::landscape::build(m.environment.as_deref());
     if !landscape.is_empty() {
-        let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+        let mut all = crate::scenery::Extent::default();
         for t in &tris {
             for p in [t.a, t.a + t.e1, t.a + t.e2] {
-                lo = lo.min(p);
-                hi = hi.max(p);
+                all.add(p.as_dvec3());
             }
         }
-        if tris.is_empty() {
-            lo = Vec3::new(-5.0,-5.0,0.0);
-            hi = -lo;
-        }
-        let span = (hi.x - lo.x).max(hi.y - lo.y).max(1.0);
-        let origin = Vec3::new((lo.x+hi.x)*0.5, (lo.y+hi.y)*0.5, lo.z - span * 0.0001);
+        let (origin, span) = building.or(all).place();
+        let (origin, span) = (origin.as_vec3(), span as f32);
         let mut palette = HashMap::new();
         for tile in landscape {
             let mat = *palette.entry(tile.color).or_insert_with(|| {

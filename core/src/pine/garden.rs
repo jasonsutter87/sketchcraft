@@ -14,6 +14,21 @@ pub(super) enum Kind {
 type Draw<'a> = dyn FnMut(V, V, V, Color) + 'a;
 
 impl Kind {
+    const ALL: [(&'static str, Kind); 4] = [("shrub", Kind::Shrub), ("maple", Kind::Maple), ("rock", Kind::Rock), ("moss", Kind::Moss)];
+
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Shrub => "shrub",
+            Self::Maple => "maple",
+            Self::Rock => "rock",
+            Self::Moss => "moss",
+        }
+    }
+
+    pub(super) fn named(name: &str) -> Option<Kind> {
+        Self::ALL.iter().find(|(n, _)| *n == name).map(|(_, k)| *k)
+    }
+
     // Upper bounds, including the coarse silhouettes. Keep in sync with the budget test.
     pub(super) fn cost(self, level: usize) -> usize {
         match self {

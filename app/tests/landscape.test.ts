@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import * as THREE from "three";
-import { landscapeMesh, placeLandscape, releaseLandscape } from "../src/viewport/landscape";
+import { buildingBox, landscapeMesh, placeLandscape, releaseLandscape } from "../src/viewport/landscape";
 
 it("places scenery below the footprint without affecting picking or keeping buffers after a swap", () => {
   const mesh = landscapeMesh(new Float32Array([-1, -1, 0, 1, 0, 0, 1, -1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0]));
@@ -20,4 +20,12 @@ it("places scenery below the footprint without affecting picking or keeping buff
   releaseLandscape(mesh);
   expect(disposed).toHaveBeenCalled();
   expect(world.children).toHaveLength(0);
+});
+
+it("lays the land out round the building, without the plants", () => {
+  // a triangle of the house (owner 1), and one of a sunken rock (owner 7)
+  const positions = [0, 0, 0, 8, 0, 0, 8, 6, 3, 40, 0, -2, 41, 0, -2, 41, 1, -1];
+  const box = buildingBox(positions, [1, 7], [7])!;
+  expect([...box.min.toArray(), ...box.max.toArray()]).toEqual([0, 0, 0, 8, 6, 3]);
+  expect(buildingBox(positions, [1, 7], [1, 7])).toBeNull();
 });
