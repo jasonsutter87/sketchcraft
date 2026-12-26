@@ -20,6 +20,8 @@ What changed in each SketchCraft release, newest first. The format follows
   with thin partitions beside them, and a room's name or a door's leaf is no longer taken for a wall (#530).
 
 ### Fixed
+- **Files are checked more closely on opening:** at most 2,000 section planes, and only real sun dates and times, inside
+  components too. (Refs #927)
 - **SketchUp files show the right parts.** A group or component placed under a name that another one in the file also has
   (often "Group") could open with the other one's parts, at the wrong size. Open or import the `.skp` again to get them
   right. (Refs #977)
