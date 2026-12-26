@@ -2159,6 +2159,8 @@ export default {
   "render.saved": "已保存 {file}",
   "render.savePng": "PNG 图像",
   "render.title": "渲染",
+  "render.rc.best": "推荐",
+  "render.rc.or": "或在此处使用这些设置渲染",
   "render.note": "照片级真实感：阳光、天空、柔和阴影、反射。",
   "render.alt": "渲染",
   "render.starting": "正在开始…",

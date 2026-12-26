@@ -2159,6 +2159,8 @@ export default {
   "render.saved": "{file} opgeslagen",
   "render.savePng": "PNG-afbeelding",
   "render.title": "Renderen",
+  "render.rc.best": "Aanbevolen",
+  "render.rc.or": "Of render hier, met deze instellingen",
   "render.note": "Fotorealistisch: zonlicht, lucht, zachte schaduwen, reflecties.",
   "render.alt": "Render",
   "render.starting": "Starten…",

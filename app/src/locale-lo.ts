@@ -2158,6 +2158,8 @@ export default {
   "render.saved": "ບັນທຶກ {file} ແລ້ວ",
   "render.savePng": "ຮູບພາບ PNG",
   "render.title": "ເຣັນເດີ",
+  "render.rc.best": "ແນະນຳ",
+  "render.rc.or": "ຫຼື ເຣັນເດີຢູ່ທີ່ນີ້ ດ້ວຍການຕັ້ງຄ່າເຫຼົ່ານີ້",
   "render.note": "ສົມຈິງ: ແສງແດດ, ທ້ອງຟ້າ, ເງົານຸ່ມນວນ, ການສະທ້ອນ.",
   "render.alt": "ເຣັນເດີ",
   "render.starting": "ກຳລັງເລີ່ມຕົ້ນ…",

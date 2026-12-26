@@ -66,6 +66,40 @@
   font-size: $font-xl;
 }
 
+/* RenderCraft, the first choice, over the settings of the other two */
+.render-craft {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--accent);
+  border-radius: $radius-md;
+  background: var(--accent-soft);
+
+  > div {
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+
+  p {
+    margin: 3px 0 0;
+  }
+}
+
+.render-craft-tag {
+  margin-left: 4px;
+  color: var(--accent-ink);
+  font-size: $font-m;
+  font-weight: 600;
+}
+
+.render-craft-or {
+  flex: none;
+  margin: 12px 0 8px;
+}
+
 .sheet-col > .render-controls {
   flex: 1;
   display: flex;
