@@ -65,6 +65,16 @@ await story('shadows and a place around the house', async () => {
   check(s.environment === 'park', `Environments › Park puts the house in a park (${s.environment})`);
 });
 
+await story('landscapes switch without inserting editable scenery', async () => {
+  for (const [kind, label] of [['coast', 'Coast'], ['countryside', 'Countryside'], ['mountains', 'Mountains']]) {
+    const tile = p.locator('.previz-panel .env-tile').filter({ hasText: label });
+    await tile.click();
+    const s = await until(s => s.environment === kind, 6000);
+    check(s.environment === kind && s.landscape?.length > 0, label + ' has a display mesh');
+    check((await tile.getAttribute('aria-pressed')) === 'true', label + ' is selected');
+  }
+});
+
 await story('a render and a turntable', async () => {
   await p.locator('.previz-render button', { hasText: 'Render…' }).first().click();
   await wait(500);

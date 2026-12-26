@@ -2342,7 +2342,7 @@ pub enum Command {
     /// How see-through a material is in the view (reference images): 0-1.
     Opacity { material: String, value: f32 },
     /// Put the model in a ready-made setting: suburban, city, park, desert,
-    /// waterfront, studio; or none to take it away.
+    /// waterfront, studio, coast, countryside, mountains, or none to take it away.
     Environment { kind: String },
     /// Where the real sun is for the model's location at a local date and time.
     Sun {

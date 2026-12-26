@@ -667,7 +667,7 @@ pub fn build_parts_with<'a>(root: &Model, at: impl Into<Editing<'a>>, instancing
     });
     let Tris { positions, colors, back_colors, tri_face, uvs, vcolors, any_vcol, tri_tex, tri_uv, any_own_uv, pbr, solid, any_clear, .. } = tris;
     let Segs { edges, edge_ids, soft_edges, edge_style, style_table, .. } = segs;
-    let arrays = vec![
+    let mut arrays = vec![
         ("positions", Arr::F32(positions, 1e-5)),
         ("colors", Arr::F32(colors, 1e-3)),
         ("backColors", Arr::F32(back_colors, 1e-3)),
@@ -691,6 +691,19 @@ pub fn build_parts_with<'a>(root: &Model, at: impl Into<Editing<'a>>, instancing
         ("insideEdges", Arr::F32(inside.edges, 1e-5)),
         ("insideEdgeIds", Arr::U32(inside.edge_ids)),
     ];
+    // Keep the scenery out of all model lists (in particular the mesh used for picking).
+    let land = crate::environment::landscape::build(root.environment.as_deref());
+    if !land.is_empty() {
+        let mut buffer = Vec::with_capacity(land.len() * 18);
+        for tri in land {
+            let rgb = tri.color.map(|c| (c as f32 / 255.0).powf(2.2));
+            for point in tri.points {
+                buffer.extend(point.to_array());
+                buffer.extend(rgb);
+            }
+        }
+        arrays.push(("landscape", Arr::F32(buffer, 1e-5)));
+    }
     (out, Bulk { arrays, faces, edges: edge_list, layout, instanced: groups })
 }
 
@@ -1238,7 +1251,7 @@ fn segment_key(s: &[f32]) -> ([u32; 3], [u32; 3]) {
 pub fn delta(cache: &SceneCache, now: &Model) -> Option<(Value, Bulk, Layout)> {
     use std::collections::{BTreeSet, HashSet};
     let old = &cache.model;
-    if !delta_model_ok(now) || old.materials != now.materials || old.drafting != now.drafting {
+    if !delta_model_ok(now) || old.environment != now.environment || old.materials != now.materials || old.drafting != now.drafting {
         return None;
     }
     let (shown, shown_tags) = shown_changes(old, now)?;
