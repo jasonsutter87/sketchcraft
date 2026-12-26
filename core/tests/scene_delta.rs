@@ -425,11 +425,14 @@ fn edits_beside_hidden_things_are_deltas_that_end_at_the_whole_scene() {
     assert!(r.scene.get("delta").is_some() && !r.cols.contains_key("ghostEdges"), "a line leaves the hidden lines alone");
     follow(&mut h, &r);
     same(&h, &live, "a line");
-    // a line right over a hidden one shows, so that one is no ghost any more
-    let g: Vec<f64> = h.lists["ghostEdges"][..6].to_vec();
+    // that line in a group of its own, hidden; then one drawn right over it: it shows, so the hidden one is no ghost any more
+    let line = *live.engine.model.edges.keys().last().unwrap();
+    go(&mut live, &mut h, json!({"cmd": "group", "ids": [line]}), "grouping the line");
+    let group = *live.engine.model.groups.keys().last().unwrap();
+    go(&mut live, &mut h, json!({"cmd": "hide", "ids": [group]}), "hiding the group");
     let before = ghosts(&h);
-    go(&mut live, &mut h, json!({"cmd": "line", "points": [g[..3], g[3..]]}), "a line over a hidden one");
-    assert!(ghosts(&h) < before);
+    go(&mut live, &mut h, json!({"cmd": "line", "points": [[20, 0, 3], [21, 0, 3]]}), "a line over a hidden one");
+    assert_eq!(ghosts(&h), before - 1);
     go(&mut live, &mut h, json!({"cmd": "rect", "from": [30, 0, 0], "to": [31, 1, 0]}), "a rectangle");
     go(&mut live, &mut h, json!({"cmd": "move", "ids": [inst], "by": [0.0, 1.0, 0.0]}), "moving what is hidden");
     go(&mut live, &mut h, json!({"cmd": "undo"}), "undo");
