@@ -10,8 +10,8 @@
 //!    anything that starts another program: `animate` (ffmpeg), `import_ifc`
 //!    (Python), `import_dwg` and `export_dwg` (DWG converters) are the person's
 //!    alone (a person's helper runs are time-limited and killed with the app:
-//!    see `helper.rs`). One exception, and only when the person connected the
-//!    agent with `--rendercraft`: RenderCraft (see `rendercraft.rs`).
+//!    see `helper.rs`). One exception, and only once the person said yes:
+//!    RenderCraft (see `rendercraft.rs`).
 //!
 //! The lists below are allowlists: a command nobody classified is refused for
 //! plugins and agents. Every caller also gets the same sanity checks on the

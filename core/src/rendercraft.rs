@@ -2,8 +2,8 @@
 //! picture or film of it. RenderCraft does the work: its own `rendercraft mcp` is started when it's first needed, and
 //! asked on standard input and output.
 //!
-//! An agent can't start other programs, and this is the one exception: only when the person connected the agent with
-//! `--rendercraft`. What it can reach through it is no more than it can reach here:
+//! An agent can't start other programs, and this is the one exception: only once the person said yes, to
+//! a question their own client shows them (`mcp::ask_person`) or beforehand with `--rendercraft`. What it can reach through it is no more than it can reach here:
 //! * only the RenderCraft that `find` finds is started, with fixed arguments and never through a shell;
 //! * RenderCraft gets a copy of the model in a private folder, and writes in that folder. SketchCraft puts the finished
 //!   picture or film where the agent asked, under the same rules as every other file an agent writes (`policy::vet_file`);
@@ -106,7 +106,7 @@ pub fn tools() -> Vec<Value> {
             "name": "rendercraft_picture",
             "title": "Make a realistic picture",
             "annotations": hints(false),
-            "description": "Make a realistic picture of the model as it is now with RenderCraft, and return it. Best for a finished picture: materials and lamps get realistic looks from their names. To check your modelling use sketchcraft_render, which is quick. Try things at quality draft first. The model itself is not changed. Kept as a file only with save_to.",
+            "description": "The default for a realistic picture: makes one of the model as it is now with RenderCraft, and returns it. Materials and lamps get realistic looks from their names. The person is asked the first time whether you may use RenderCraft. To check your modelling use sketchcraft_render, which is quick. Try things at quality draft first. The model itself is not changed. Kept as a file only with save_to.",
             "inputSchema": {"type": "object", "properties": shared(json!({"save_to": {"type": "string", "description": "where to keep it, a new .png or .jpg in the workspace"}}))}
         }),
         json!({
@@ -300,6 +300,11 @@ impl Link {
             other => Err(format!("unknown tool {other}")),
         };
         done.unwrap_or_else(|why| json!({"content": [{"type": "text", "text": why}], "isError": true}))
+    }
+
+    /// Is there a RenderCraft to use? (Asked before the person is.)
+    pub fn installed(&self) -> Result<(), String> {
+        self.program().map(|_| ())
     }
 
     fn program(&self) -> Result<PathBuf, String> {
