@@ -20,6 +20,9 @@ What changed in each SketchCraft release, newest first. The format follows
   with thin partitions beside them, and a room's name or a door's leaf is no longer taken for a wall (#530).
 
 ### Fixed
+- **SketchUp files show the right parts.** A group or component placed under a name that another one in the file also has
+  (often "Group") could open with the other one's parts, at the wrong size. Open or import the `.skp` again to get them
+  right. (Refs #977)
 - **Map region no longer opens terminal windows on Windows.** Each piece of the map flashed one up and took the keyboard. The
   same goes for making videos, Blender renders, DWG and IFC files, and plugin downloads. Moving the map now drops the pieces it
   no longer shows, and closing it stops the rest. (Refs #971)
