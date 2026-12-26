@@ -2,10 +2,11 @@
 //! picture or film of it. RenderCraft does the work: its own `rendercraft mcp` is started when it's first needed, and
 //! asked on standard input and output.
 //!
-//! What an agent can reach through it is no more than it can reach here:
+//! An agent can't start other programs, and this is the one exception: only when the person connected the agent with
+//! `--rendercraft`. What it can reach through it is no more than it can reach here:
 //! * only the RenderCraft that `find` finds is started, with fixed arguments and never through a shell;
 //! * RenderCraft gets a copy of the model in a private folder, and writes in that folder. SketchCraft puts the finished
-//!   picture or film where the agent asked, under the same rules as every other file an agent writes (`policy::vet`);
+//!   picture or film where the agent asked, under the same rules as every other file an agent writes (`policy::vet_file`);
 //! * only the arguments in `KEYS` are passed on. The ones that name a file to read (a decal's picture, a light fitting's
 //!   file, a photo behind the model) are not;
 //! * it is never downloaded or updated from here: that is the person's to do.
@@ -39,6 +40,10 @@ const MOST_ANSWER: u64 = 32 << 20;
 const MOST_ASKED: usize = 64 << 10;
 /// The biggest film that's brought over.
 const MOST_FILM: u64 = 2 << 30;
+
+/// What is kept, by the end of its name.
+const PICTURES: &[&str] = &["png", "jpg", "jpeg"];
+const FILMS: &[&str] = &["mp4", "gif"];
 
 /// The arguments that are passed on, wherever in the request they are. None of them names a file.
 const KEYS: &[&str] = &[
@@ -379,7 +384,7 @@ impl Link {
 
     fn picture(&mut self, live: &Live, caller: &Caller, args: &Value) -> Result<Value, String> {
         let to = match args["save_to"].as_str() {
-            Some(to) => Some(place(caller, "photoreal", "out", to)?),
+            Some(to) => Some(policy::vet_file(caller, to, PICTURES)?),
             None => None,
         };
         let made = to.as_deref().map(|t| self.made(t)).transpose()?;
@@ -387,7 +392,7 @@ impl Link {
         let r = self.tool("render_picture", asked, PICTURE)?;
         let mut out = self.passed_on(&r, made.as_deref(), to.as_deref());
         if let (Some(made), Some(to), false) = (&made, &to, out["isError"] == true) {
-            keep(caller, "photoreal", "out", made, to)?;
+            keep(caller, PICTURES, made, to)?;
             note(&mut out, &format!("Kept at {to}."));
         }
         Ok(out)
@@ -397,7 +402,7 @@ impl Link {
         if self.film.is_some() {
             return Err("a film is being made already: ask rendercraft_film_status how far it is, or stop it there".into());
         }
-        let to = place(caller, "anim_export", "path", args["save_to"].as_str().ok_or("a film needs save_to: a new .mp4 or .gif")?)?;
+        let to = policy::vet_file(caller, args["save_to"].as_str().ok_or("a film needs save_to: a new .mp4 or .gif")?, FILMS)?;
         let made = self.made(&to)?;
         let asked = self.request(live, args, Some(&made))?;
         let r = self.tool("make_film", asked, FILM)?;
@@ -419,7 +424,7 @@ impl Link {
             self.film = None;
         }
         if state == "done" && !stop {
-            keep(caller, "anim_export", "path", &made, &to)?;
+            keep(caller, FILMS, &made, &to)?;
             note(&mut out, &format!("Kept at {to}."));
         }
         Ok(out)
@@ -504,22 +509,9 @@ fn state(r: &Value) -> String {
     serde_json::from_str::<Value>(&text[at..]).ok().and_then(|v| v["state"].as_str().map(str::to_string)).unwrap_or_default()
 }
 
-/// Where the agent's file goes, if it may write there: judged as `cmd`, which writes the same kind of file.
-fn place(caller: &Caller, cmd: &str, key: &str, to: &str) -> Result<String, String> {
-    let mut c = json!({"cmd": cmd});
-    c[key] = json!(to);
-    policy::vet(caller, &mut c)?;
-    let at = c[key].as_str().unwrap_or(to).to_string();
-    if !Path::new(&at).parent().is_some_and(Path::is_dir) {
-        policy::settle(caller, false);
-        return Err(format!("there is no folder for {to:?}"));
-    }
-    Ok(at)
-}
-
 /// Put what RenderCraft made where the agent asked. Judged again: a film takes long, and something may be there by now.
-fn keep(caller: &Caller, cmd: &str, key: &str, made: &Path, to: &str) -> Result<(), String> {
-    let to = place(caller, cmd, key, to)?;
+fn keep(caller: &Caller, kinds: &[&str], made: &Path, to: &str) -> Result<(), String> {
+    let to = policy::vet_file(caller, to, kinds)?;
     let written = (|| {
         if std::fs::symlink_metadata(made)?.len() > MOST_FILM {
             return Err(std::io::Error::other("it is too big"));
@@ -687,6 +679,9 @@ done
         fn a_film_is_put_in_place_when_it_is_done() {
             let mut p = Place::new("film");
             assert!(!p.call("rendercraft_film", json!({"seconds": 1})).0, "it needs save_to");
+            for bad in ["f.mov", "f.png", "../f.gif", "no/such/f.gif"] {
+                assert!(!p.call("rendercraft_film", json!({"save_to": bad})).0, "{bad}");
+            }
             assert!(!p.call("rendercraft_film_status", json!({})).0, "none yet");
             let (ok, said) = p.call("rendercraft_film", json!({"save_to": "f.gif", "seconds": 1}));
             assert!(ok, "{said}");

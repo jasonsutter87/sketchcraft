@@ -8,14 +8,17 @@ server with these tools:
 | `sketchcraft_run` | runs commands (one, or a list) and returns the replies |
 | `sketchcraft_render` | renders the model and returns the image, so the agent can look at what it built |
 | `sketchcraft_info` | what's in the model |
-| `rendercraft_open` | shows the model in RenderCraft's window |
+| `rendercraft_open` (these four with `--rendercraft`) | shows the model in RenderCraft's window |
 | `rendercraft_picture` | makes a realistic picture with RenderCraft and returns it |
 | `rendercraft_film` | starts a film of the model |
 | `rendercraft_film_status` | says how far the film is, puts it in place when it's done, or stops it |
 
 ## Pictures and films with RenderCraft
 
-The `rendercraft_` tools need [RenderCraft](https://tryrendercraft.com) 0.2.0 or newer. SketchCraft starts RenderCraft's own
+An agent can't start other programs. RenderCraft is the one exception, and only when you allow it: add `--rendercraft` to
+the server's arguments, and the `rendercraft_` tools appear.
+
+They need [RenderCraft](https://tryrendercraft.com) 0.2.0 or newer. SketchCraft starts RenderCraft's own
 `rendercraft mcp` when one is first used and stops it at the end; nothing else has to be connected. If it isn't installed the
 tools say so: an agent can't install it. `SKETCHCRAFT_RENDERCRAFT` names a copy somewhere else.
 

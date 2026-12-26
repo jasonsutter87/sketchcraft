@@ -19,7 +19,7 @@
 //!       Check a plugin for the community library, as the app would install it (nothing is installed). Prints a
 //!       JSON report and exits with 1 when something has to be fixed.
 //!
-//!   sketchcraft mcp [--doc model.sketchcraft] [--workspace DIR | --any-path]
+//!   sketchcraft mcp [--doc model.sketchcraft] [--workspace DIR | --any-path] [--rendercraft]
 //!       MCP server on stdio for AI agents. With --doc, the model is loaded
 //!       from FILE (if it exists) and saved back after every change. The
 //!       agent's files stay in the workspace: --workspace DIR, else the model's
@@ -33,7 +33,7 @@ use serde_json::json;
 use std::io::{BufRead, Write};
 
 fn usage() -> ! {
-    eprintln!("usage:\n  sketchcraft run <script.jsonl> [--open FILE] [--save FILE] [--keep-going]\n  sketchcraft serve [--open FILE]\n  sketchcraft bridge [--port 5175]\n  sketchcraft fixture NAME [--seed N] --out FILE\n  sketchcraft check-plugin PLUGIN.zip [--entry ENTRY.json] [--taken id,id] [--main OUT.js]\n  sketchcraft check-model FOLDER [--picture OUT.png]\n  sketchcraft mcp [--doc FILE] [--workspace DIR | --any-path]");
+    eprintln!("usage:\n  sketchcraft run <script.jsonl> [--open FILE] [--save FILE] [--keep-going]\n  sketchcraft serve [--open FILE]\n  sketchcraft bridge [--port 5175]\n  sketchcraft fixture NAME [--seed N] --out FILE\n  sketchcraft check-plugin PLUGIN.zip [--entry ENTRY.json] [--taken id,id] [--main OUT.js]\n  sketchcraft check-model FOLDER [--picture OUT.png]\n  sketchcraft mcp [--doc FILE] [--workspace DIR | --any-path] [--rendercraft]");
     std::process::exit(2)
 }
 
