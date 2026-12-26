@@ -358,6 +358,11 @@ async function http<T>(path: string, body?: unknown, retry = true): Promise<T> {
  *  while the model is still as that step left it. */
 let rev = -1;
 export const modelRevision = () => rev;
+/** how often another program (an assistant, say) changed the model: `rev` only moves with this page's own commands */
+let outside = 0;
+/** Moves on every change, from here or from another program. (The autosave goes by `modelRevision`: a change from outside is
+ * in the file already.) */
+export const modelChange = () => outside * 2 ** 32 + rev;
 const noteRev = (r: Reply): Reply => {
   if (typeof r?.rev === "number") rev = r.rev;
   return r;
@@ -527,7 +532,12 @@ export async function loadScene(): Promise<Scene> {
 }
 /** whether another program changed the model; in a browser tab nothing else can */
 // (the desktop poll is not in the commands' line: a slow answer to it must never hold a click back, #551)
-export const sync = () => (inTauri ? invoke<boolean>("sync") : inWasm ? Promise.resolve(false) : http<boolean>("/sync"));
+const askSync = () => (inTauri ? invoke<boolean>("sync") : inWasm ? Promise.resolve(false) : http<boolean>("/sync"));
+export const sync = async (): Promise<boolean> => {
+  const changed = await askSync();
+  if (changed) outside++;
+  return changed;
+};
 
 /** The built-in library. `figure`: a scale figure (people, cyclists, flat cars), listed on its own. */
 export const ASSETS: readonly { key: string; name: string; figure?: boolean }[] = [

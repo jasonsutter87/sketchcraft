@@ -409,6 +409,27 @@ fn rendercraft_open(app: tauri::AppHandle, state: tauri::State<App>, open: tauri
     })
 }
 
+/// The live link: write the model's copy again for the RenderCraft window that has it. False when there is no such window
+/// (closed, or another model is open now): this never starts a program.
+#[cfg(desktop)]
+#[tauri::command(async)]
+fn rendercraft_update(app: tauri::AppHandle, state: tauri::State<App>, open: tauri::State<rendercraft::Open>, view: Option<sketchcraft::model::View>) -> Result<bool, String> {
+    let data = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    // (a copy of the model is taken and the engine let go: a big one is written while the person works on)
+    let (mut model, copy) = {
+        let live = engine(&state);
+        let copy = rendercraft::copy_path(&data, &live.doc);
+        if !open.has(&copy) {
+            return Ok(false);
+        }
+        (live.engine.model.clone(), copy)
+    };
+    model.views.splice(0..0, view);
+    let bytes = sketchcraft::format::to_vec(&model).map_err(|e| e.to_string())?;
+    rendercraft::write_copy(&copy, &bytes)?;
+    Ok(true)
+}
+
 /// Download RenderCraft's latest release, check it and put it in place. The page asks the person first.
 #[cfg(desktop)]
 #[tauri::command(async)]
@@ -705,7 +726,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![exec, take_open_file, handoff_close, scene, scene_bin, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, #[cfg(desktop)] recents::recent_files, #[cfg(desktop)] rendercraft_open, #[cfg(desktop)] rendercraft_install, #[cfg(desktop)] community_status, #[cfg(desktop)] community_signin, #[cfg(desktop)] community_signin_check, #[cfg(desktop)] community_signout, #[cfg(desktop)] community_open, #[cfg(desktop)] community_submit, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status, #[cfg(desktop)] agent_list, #[cfg(desktop)] agent_ask, #[cfg(desktop)] agent_stop, #[cfg(desktop)] agent_undo, #[cfg(mobile)] export_uri::export_stage, #[cfg(mobile)] export_uri::export_discard, #[cfg(mobile)] export_uri::export_deliver])
+        .invoke_handler(tauri::generate_handler![exec, take_open_file, handoff_close, scene, scene_bin, sync, open_releases, portable, open_guide, open_link, photocraft_open, photocraft_poll, #[cfg(desktop)] recents::recent_files, #[cfg(desktop)] rendercraft_open, #[cfg(desktop)] rendercraft_update, #[cfg(desktop)] rendercraft_install, #[cfg(desktop)] community_status, #[cfg(desktop)] community_signin, #[cfg(desktop)] community_signin_check, #[cfg(desktop)] community_signout, #[cfg(desktop)] community_open, #[cfg(desktop)] community_submit, texturecraft_status, texturecraft_prepare, texturecraft_open, texturecraft_poll, spacemouse_enable, spacemouse_status, #[cfg(desktop)] agent_list, #[cfg(desktop)] agent_ask, #[cfg(desktop)] agent_stop, #[cfg(desktop)] agent_undo, #[cfg(mobile)] export_uri::export_stage, #[cfg(mobile)] export_uri::export_discard, #[cfg(mobile)] export_uri::export_deliver])
         .build(tauri::generate_context!())
         .expect("error while building SketchCraft")
         .run(|app, event| {

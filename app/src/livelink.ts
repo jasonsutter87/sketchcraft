@@ -4,8 +4,10 @@
 // temporary name, then a rename), so the renderer never reads half of it. This file is the timing and the queue; the
 // export itself and the clock are handed in, so the tests drive both.
 
-export type LinkFormat = "fbx" | "glb";
+export type LinkFormat = "rendercraft" | "fbx" | "glb";
 export const LINK_FORMATS: { id: LinkFormat; label: string }[] = [
+  // (no file to choose: its window takes the model straight in)
+  { id: "rendercraft", label: "RenderCraft" },
   { id: "fbx", label: "FBX (D5 Render, Twinmotion, Lumion, Blender)" },
   { id: "glb", label: "glTF (.glb: D5 Render, Blender)" },
 ];
@@ -158,7 +160,7 @@ export function rememberedLink(model: string | null): LinkConfig | null {
   try {
     const all = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, Partial<LinkConfig>>;
     const c = all[model ?? ""];
-    return c && (c.format === "fbx" || c.format === "glb") && typeof c.path === "string" && c.path ? { format: c.format, path: c.path } : null;
+    return c && (c.format === "rendercraft" || c.format === "fbx" || c.format === "glb") && typeof c.path === "string" && c.path ? { format: c.format, path: c.path } : null;
   } catch {
     return null;
   }

@@ -3504,6 +3504,8 @@ export default {
   "livelink.updated": "Diperbarui {time}",
   "livelink.error": "Tidak dapat memperbarui: {error}",
   "livelink.big": "Model besar: berkas diperbarui {seconds} dtk setelah Anda berhenti mengubah.",
+  "livelink.rc": "RenderCraft terbuka dengan model dan mengambil setiap perubahan sesaat setelah Anda membuatnya. Lampu dan film yang Anda buat di sana tetap ada.",
+  "livelink.rcClosed": "Tautan langsung nonaktif: model ini tidak terbuka di RenderCraft",
   "livelink.d5": "Di D5 Render, impor berkas ini sekali, lalu pakai pembaruan modelnya saat SketchCraft mengatakan sudah diperbarui. Biarkan berkas di tempat yang sama.",
   "files.androidSaveFailed": "Tidak dapat menulis berkas ke tempat yang Anda pilih ({error}). Coba Simpan sebagai dan pilih folder lain.",
   "play.hint": "Play: W A S D untuk berjalan, mouse untuk melihat, Shift untuk berlari, Spasi untuk melompat, F untuk terbang, Esc untuk keluar",

@@ -3504,6 +3504,8 @@ export default {
   "livelink.updated": "更新于 {time}",
   "livelink.error": "无法更新：{error}",
   "livelink.big": "大型模型：停止修改 {seconds} 秒后更新文件。",
+  "livelink.rc": "RenderCraft 会打开此模型，并在你每次更改后片刻同步。你在那里设置的灯光和影片会保留。",
+  "livelink.rcClosed": "实时链接已关闭：RenderCraft 中没有打开此模型",
   "livelink.d5": "在 D5 Render 中导入该文件一次，之后在 SketchCraft 提示文件已更新时使用其模型更新功能。请把文件放在同一位置。",
   "files.androidSaveFailed": "无法将文件写入你选择的位置（{error}）。请尝试“另存为”并选择其他文件夹。",
   "play.hint": "Play：W A S D 行走，鼠标环顾，Shift 奔跑，空格跳跃，F 飞行，Esc 退出",

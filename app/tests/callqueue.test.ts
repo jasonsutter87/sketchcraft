@@ -42,7 +42,8 @@ describe("oneAtATime (#551: the 700 ms model poll)", () => {
 describe("the desktop poll stays out of the commands' line", () => {
   it("engine.ts asks `sync` directly, so a slow answer cannot hold up a click", () => {
     const src = fs.readFileSync(path.resolve(__dirname, "../src/engine.ts"), "utf8");
-    expect(src).toMatch(/export const sync = \(\) => \(inTauri \? invoke<boolean>\("sync"\)/);
+    expect(src).toMatch(/const askSync = \(\) => \(inTauri \? invoke<boolean>\("sync"\)/);
+    expect(src).toMatch(/export const sync = async [^\n]*\n  const changed = await askSync\(\);/);
     expect(src).not.toMatch(/inOrder\(\(\) => invoke<boolean>\("sync"\)\)/);
   });
   it("a hung poll in the commands' line would block a click for good; a command still goes through behind a hung poll when it is not in the line", async () => {

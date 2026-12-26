@@ -3504,6 +3504,8 @@ export default {
   "livelink.updated": "{time} güncellendi",
   "livelink.error": "Güncellenemedi: {error}",
   "livelink.big": "Büyük model: dosya, değiştirmeyi bıraktıktan {seconds} sn sonra güncellenir.",
+  "livelink.rc": "RenderCraft modelle birlikte açılır ve her değişikliği siz yaptıktan kısa süre sonra alır. Orada yaptığınız ışıklar ve filmler kalır.",
+  "livelink.rcClosed": "Canlı bağlantı kapalı: bu model RenderCraft'ta açık değil",
   "livelink.d5": "D5 Render'da bu dosyayı bir kez içe aktarın, sonra SketchCraft güncellediğini söylediğinde model güncellemesini kullanın. Dosyayı aynı yerde tutun.",
   "files.androidSaveFailed": "Dosya seçtiğiniz yere yazılamadı ({error}). Farklı kaydet'i deneyin ve başka bir klasör seçin.",
   "play.hint": "Play: yürümek için W A S D, bakmak için fare, koşmak için Shift, zıplamak için Boşluk, uçmak için F, çıkmak için Esc",

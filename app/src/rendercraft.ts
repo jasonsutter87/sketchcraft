@@ -24,29 +24,37 @@ const why = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace
 
 let busy = false;
 
-/** The one click. Resolves once the model is in RenderCraft (or it was called off, or the reason was shown). */
-export async function openInRenderCraft(io: Io): Promise<void> {
-  if (busy) return;
+const viewArg = (io: Pick<Io, "view" | "t">) => io.view && { name: io.t("rc.view"), eye: io.view.eye, target: io.view.target, fov: io.view.fov };
+
+/** Send the model as it is now to its RenderCraft window (the live link). It never opens one: false when that was closed. */
+export async function updateRenderCraft(io: Pick<Io, "view" | "t" | "invoke">): Promise<boolean> {
+  return (io.invoke ?? invoke)<boolean>("rendercraft_update", { view: viewArg(io) });
+}
+
+/** The one click. True once the model is in RenderCraft; false when it was called off, or the reason was shown. */
+export async function openInRenderCraft(io: Io): Promise<boolean> {
+  if (busy) return false;
   busy = true;
   const call = io.invoke ?? invoke;
   const { t } = io;
-  const open = () => call<string>("rendercraft_open", { view: io.view && { name: t("rc.view"), eye: io.view.eye, target: io.view.target, fov: io.view.fov } });
-  const done = (did: string) => io.say(t(did === "updated" ? "rc.updated" : "rc.opened"));
+  const open = () => call<string>("rendercraft_open", { view: viewArg(io) });
+  const done = (did: string) => (io.say(t(did === "updated" ? "rc.updated" : "rc.opened")), true);
   try {
     try {
       return done(await open());
     } catch (e) {
       const missing = why(e) === "rendercraft-missing";
       if (!missing && why(e) !== "rendercraft-old") throw e;
-      if (!(await io.confirm(t(missing ? "rc.getQ" : "rc.newQ"), t(missing ? "rc.getBody" : "rc.newBody"), t(missing ? "rc.get" : "rc.new")))) return;
+      if (!(await io.confirm(t(missing ? "rc.getQ" : "rc.newQ"), t(missing ? "rc.getBody" : "rc.newBody"), t(missing ? "rc.get" : "rc.new")))) return false;
     }
     io.say(t("rc.getting"));
     await call("rendercraft_install");
-    done(await open());
+    return done(await open());
   } catch (e) {
     // (a release that still can't follow a model: nothing newer to get)
     const reason = why(e) === "rendercraft-old" ? t("rc.tooOld") : why(e);
     io.say(t("rc.failed").replace("{why}", () => reason), true);
+    return false;
   } finally {
     busy = false;
   }
