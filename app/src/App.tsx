@@ -330,12 +330,8 @@ function ModelingApp() {
     const { render, ...style } = r.style as Partial<Styles> & { render?: unknown };
     renderSettings.current = readSceneRender(render);
     setStyles((s) => styleForModel(s, style));
-    const sec = r.section as number[] | null | undefined;
-    if (sec && sec.length === 6) api.current?.setSection([sec[0], sec[1], sec[2]], [sec[3], sec[4], sec[5]]);
-    else {
-      api.current?.clearSection();
-      setSection(false);
-    }
+    // show_view already restores (or clears) the section in the same undo step.
+    setSection(Array.isArray(r.section) && r.section.length === 6);
   };
   const [showSkins, setShowSkins] = useState(false);
   const [showPhotoModel, setShowPhotoModel] = useState(false);
