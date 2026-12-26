@@ -608,6 +608,12 @@ while IFS= read -r l; do
 done
 "#;
 
+        fn with(program: PathBuf) -> Link {
+            let mut link = Link::default();
+            link.only = Some(program);
+            link
+        }
+
         struct Place {
             dir: PathBuf,
             link: Link,
@@ -630,7 +636,7 @@ done
                 std::fs::write(&program, SCRIPT).unwrap();
                 std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
                 let caller = Caller::Mcp(Workspace::at(dir.join("work")));
-                Place { link: Link { only: Some(program), ..Default::default() }, live: Live::memory(Engine::new()), caller, dir }
+                Place { link: with(program), live: Live::memory(Engine::new()), caller, dir }
             }
 
             fn call(&mut self, name: &str, args: Value) -> (bool, String) {
@@ -673,7 +679,7 @@ done
             assert!(!ok && said.contains("stopped without answering"), "{said}");
             assert!(p.call("rendercraft_picture", json!({})).0);
             // something that isn't RenderCraft
-            p.link = Link { only: Some("/bin/cat".into()), ..Default::default() };
+            p.link = with("/bin/cat".into());
             assert!(!p.call("rendercraft_picture", json!({})).0);
         }
 
