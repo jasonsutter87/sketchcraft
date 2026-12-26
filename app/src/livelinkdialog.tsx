@@ -5,6 +5,9 @@ import { pickSave } from "./files";
 import { LINK_FORMATS, type LinkConfig, type LinkFormat, type LinkStatus } from "./livelink";
 import { Sheet, SheetFoot, SheetHead } from "./sheet";
 
+/** What stands where a file's path does when the link goes to RenderCraft's window. */
+const RENDERCRAFT = "RenderCraft";
+
 export const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
 /** The line the indicator and the dialog show: what the link is doing now. */
@@ -26,7 +29,7 @@ export function LiveLinkDialog({ status, initial, modelName, time, onStart, onSt
   onClose: () => void;
 }) {
   const { t } = useLocale();
-  const [format, setFormat] = useState<LinkFormat>(initial?.format ?? "fbx");
+  const [format, setFormat] = useState<LinkFormat>(initial?.format ?? "rendercraft");
   const [path, setPath] = useState<string | null>(initial?.path ?? null);
   // a path remembered for another format is not this one's: choose again
   useEffect(() => {
@@ -36,6 +39,7 @@ export function LiveLinkDialog({ status, initial, modelName, time, onStart, onSt
     const p = await pickSave(`${modelName}.${format}`, format, format.toUpperCase());
     if (p) setPath(p);
   };
+  const direct = format === "rendercraft";
   const t0 = (id: string) => t(id);
   return (
     <Sheet onClose={onClose} label={t("livelink.title")} width={500}>
@@ -45,7 +49,7 @@ export function LiveLinkDialog({ status, initial, modelName, time, onStart, onSt
           <p style={{ margin: "4px 0" }}><b>{baseName(status.path ?? "")}</b></p>
           <p className="muted" style={{ margin: "4px 0" }} data-testid="livelink-line">{linkLine(status, t0, time)}</p>
           {status.waitMs > 1500 && <p className="muted" style={{ margin: "4px 0" }}>{t("livelink.big").replace("{seconds}", () => String(Math.round(status.waitMs / 1000)))}</p>}
-          <p className="muted" style={{ margin: "4px 0" }}>{t("livelink.d5")}</p>
+          <p className="muted" style={{ margin: "4px 0" }}>{t(status.path === RENDERCRAFT ? "livelink.rc" : "livelink.d5")}</p>
         </div>
       ) : (
         <div style={{ margin: "10px 0" }}>
@@ -55,18 +59,18 @@ export function LiveLinkDialog({ status, initial, modelName, time, onStart, onSt
               {LINK_FORMATS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
             </select>
           </label>
-          <div className="row gap" style={{ alignItems: "center", margin: "8px 0" }}>
+          {!direct && <div className="row gap" style={{ alignItems: "center", margin: "8px 0" }}>
             <button className="btn small" onClick={() => void choose()}>{t("livelink.choose")}</button>
             <span className="muted" title={path ?? ""}>{path ? baseName(path) : t("livelink.nofile")}</span>
-          </div>
-          <p className="muted" style={{ margin: "4px 0" }}>{t("livelink.d5")}</p>
+          </div>}
+          <p className="muted" style={{ margin: "4px 0" }}>{t(direct ? "livelink.rc" : "livelink.d5")}</p>
         </div>
       )}
       <SheetFoot>
         {status.on ? (
           <button className="btn primary" autoFocus onClick={() => (onStop(), onClose())}>{t("livelink.stop")}</button>
         ) : (
-          <button className="btn primary" disabled={!path} autoFocus onClick={() => path && (onStart({ format, path }), onClose())}>{t("livelink.start")}</button>
+          <button className="btn primary" disabled={!direct && !path} autoFocus onClick={() => (direct || path) && (onStart({ format, path: direct ? RENDERCRAFT : path! }), onClose())}>{t("livelink.start")}</button>
         )}
       </SheetFoot>
     </Sheet>

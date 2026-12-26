@@ -3502,6 +3502,8 @@ export default {
   "livelink.updated": "Đã cập nhật {time}",
   "livelink.error": "Không cập nhật được: {error}",
   "livelink.big": "Mô hình lớn: tệp được cập nhật {seconds} s sau khi bạn ngừng thay đổi.",
+  "livelink.rc": "RenderCraft mở cùng mô hình và nhận từng thay đổi ngay sau khi bạn thực hiện. Đèn và phim bạn đã tạo ở đó được giữ nguyên.",
+  "livelink.rcClosed": "Liên kết trực tiếp tắt: mô hình này không mở trong RenderCraft",
   "livelink.d5": "Trong D5 Render, hãy nhập tệp này một lần, rồi dùng chức năng cập nhật mô hình của nó khi SketchCraft báo đã cập nhật. Giữ tệp ở cùng một chỗ.",
   "files.androidSaveFailed": "Không ghi được tệp vào nơi bạn đã chọn ({error}). Hãy thử Lưu thành và chọn thư mục khác.",
   "play.hint": "Play: W A S D để đi, chuột để nhìn, Shift để chạy, Space để nhảy, F để bay, Esc để thoát",

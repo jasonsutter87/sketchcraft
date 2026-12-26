@@ -98,6 +98,13 @@ pub enum Did {
 }
 
 impl Open {
+    /// Is there a window of ours that reads `copy`?
+    pub fn has(&self, copy: &Path) -> bool {
+        let mut open = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        open.retain_mut(|(_, c)| matches!(c.try_wait(), Ok(None)));
+        open.iter().any(|(p, _)| p == copy)
+    }
+
     /// Show `copy` in RenderCraft `app`: in the window that has it already, or in a new one.
     pub fn show(&self, app: &Path, copy: &Path) -> Result<Did, String> {
         if !copy.is_absolute() {
@@ -442,6 +449,8 @@ mod tests {
         assert_eq!(open.show(&old, &one), Err(OLD.into()));
         assert_eq!(open.show(&good, &one), Ok(Did::Opened));
         assert_eq!(open.show(&good, &one), Ok(Did::Updated));
+        // (the live link asks this, and never opens a window itself)
+        assert!(open.has(&one) && !open.has(&two));
         assert_eq!(open.show(&good, &two), Ok(Did::Opened));
         let log = std::fs::read_to_string(d.join("log")).unwrap();
         assert_eq!(log.lines().count(), 2);
@@ -451,6 +460,7 @@ mod tests {
             c.kill().unwrap();
             c.wait().unwrap();
         }
+        assert!(!open.has(&one));
         assert_eq!(open.show(&good, &one), Ok(Did::Opened));
         for (_, c) in open.0.lock().unwrap().iter_mut() {
             c.kill().unwrap();

@@ -155,7 +155,7 @@ import { DEFAULT_VPAINT, effectiveRadius, sceneDiagonal, type VPaintSettings } f
 import { DEFAULT_TPAINT, paintMaterialOf, type TPaintSettings } from "./texturepaint";
 import { exportTexture, TexturePaintPanel } from "./texturepaintpanel";
 import { editInPhotoCraft, photocraftHere } from "./photocraft";
-import { openInRenderCraft } from "./rendercraft";
+import { openInRenderCraft, updateRenderCraft, type View } from "./rendercraft";
 import { paintInTextureCraft, textureCraftFound } from "./texturecraft";
 import { targetIds } from "./projection";
 import { fixCommand, fixSummary, type FixReply } from "./fixmodel";
@@ -346,11 +346,19 @@ function ModelingApp() {
   // Live link (#299): the model re-exported for a renderer after changes settle (desktop app only)
   const [showLiveLink, setShowLiveLink] = useState(false);
   const [showGroup, setShowGroup] = useState(false);
+  const renderCraftView = useRef<View | null>(null);
   const [linkStatus, setLinkStatus] = useState<LinkStatus>(LiveLink.idle());
   const liveLink = useMemo(
     () =>
       new LiveLink({
         write: async (cfg: LinkConfig) => {
+          if (cfg.format === "rendercraft") {
+            // (the same first view each time: the camera set up in RenderCraft isn't pulled about)
+            if (await updateRenderCraft({ view: renderCraftView.current, t: trRef.current })) return null;
+            liveLinkRef.current?.stop();
+            say(trRef.current("livelink.rcClosed"));
+            return null;
+          }
           const r = await exec({ cmd: `export_${cfg.format}`, path: cfg.path });
           return r.ok ? null : String(r.error ?? "export failed");
         },
@@ -998,7 +1006,15 @@ function ModelingApp() {
   // Open in RenderCraft: the model as it is now, from this view; asks before getting RenderCraft when it isn't here
   const askRenderCraft = () => {
     const cam = api.current?.camera();
-    void openInRenderCraft({ view: cam ? { eye: [...cam.eye], target: [...cam.target], fov: cam.fov } : null, say, confirm: askYesNo, t: tr });
+    renderCraftView.current = cam ? { eye: [...cam.eye], target: [...cam.target], fov: cam.fov } : null;
+    return openInRenderCraft({ view: renderCraftView.current, say, confirm: askYesNo, t: tr });
+  };
+  const startLink = async (cfg: LinkConfig) => {
+    // its window opens first (RenderCraft is offered when it isn't here); nothing is linked if it doesn't
+    if (cfg.format === "rendercraft" && !(await askRenderCraft())) return;
+    rememberLink(currentFile, cfg);
+    liveLink.start(cfg);
+    say(tr("livelink.on").replace("{name}", () => baseName(cfg.path)));
   };
   const askShareModel = () => {
     // what is open is only a part, and its groups have their own numbers
@@ -2994,7 +3010,7 @@ function ModelingApp() {
             initial={rememberedLink(currentFile)}
             modelName={docName}
             time={clock}
-            onStart={(cfg) => (rememberLink(currentFile, cfg), liveLink.start(cfg), say(tr("livelink.on").replace("{name}", () => baseName(cfg.path))))}
+            onStart={(cfg) => void startLink(cfg)}
             onStop={() => (liveLink.stop(), say(tr("livelink.off")))}
             onClose={() => setShowLiveLink(false)}
           />

@@ -1,6 +1,6 @@
 // Open in RenderCraft: one click, and what happens when RenderCraft isn't here, is too old, or can't be fetched.
 import { expect, it, vi } from "vitest";
-import { openInRenderCraft } from "../src/rendercraft";
+import { openInRenderCraft, updateRenderCraft } from "../src/rendercraft";
 
 const view = { eye: [1, 2, 3], target: [0, 0, 1], fov: 35 };
 
@@ -61,4 +61,18 @@ it("shows why when the download fails, and works again afterwards", async () => 
   expect(s.said.at(-1)).toEqual(["failed: the download failed: $& offline", true]);
   await openInRenderCraft(s.io);
   expect(s.said.at(-1)).toEqual(["rc.opened", undefined]);
+});
+
+it("says whether the model got there, for the live link to go by", async () => {
+  expect(await openInRenderCraft(setup({ rendercraft_open: ["opened"] }).io)).toBe(true);
+  expect(await openInRenderCraft(setup({ rendercraft_open: [new Error("disk full")] }).io)).toBe(false);
+  expect(await openInRenderCraft(setup({ rendercraft_open: [new Error("rendercraft-missing")] }, false).io)).toBe(false);
+});
+
+it("sends a change without opening, asking or saying anything", async () => {
+  const s = setup({ rendercraft_update: [true, false] as never });
+  expect(await updateRenderCraft(s.io)).toBe(true);
+  expect(await updateRenderCraft(s.io)).toBe(false);
+  expect(s.calls).toEqual(Array(2).fill(["rendercraft_update", { view: { name: "rc.view", ...view } }]));
+  expect([s.confirm.mock.calls, s.said]).toEqual([[], []]);
 });

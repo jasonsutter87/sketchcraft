@@ -3502,6 +3502,8 @@ export default {
   "livelink.updated": "Actualizado a las {time}",
   "livelink.error": "No se pudo actualizar: {error}",
   "livelink.big": "Modelo grande: el archivo se actualiza {seconds} s después del último cambio.",
+  "livelink.rc": "RenderCraft se abre con el modelo y recoge cada cambio un momento después de hacerlo. Las luces y los vídeos que hiciste allí se conservan.",
+  "livelink.rcClosed": "Enlace en vivo desactivado: RenderCraft no tiene abierto este modelo",
   "livelink.d5": "En D5 Render, importe este archivo una vez y luego use su actualización de modelo cuando SketchCraft indique que se actualizó. Mantenga el archivo en el mismo lugar.",
   "files.androidSaveFailed": "No se pudo escribir el archivo en el lugar elegido ({error}). Prueba Guardar como y elige otra carpeta.",
   "play.hint": "Play: W A S D para caminar, el ratón para mirar, Mayús para correr, Espacio para saltar, F para volar, Esc para salir",

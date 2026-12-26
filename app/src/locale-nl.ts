@@ -3502,6 +3502,8 @@ export default {
   "livelink.updated": "Bijgewerkt {time}",
   "livelink.error": "Kon niet bijwerken: {error}",
   "livelink.big": "Groot model: het bestand wordt {seconds} s nadat je stopt met wijzigen bijgewerkt.",
+  "livelink.rc": "RenderCraft opent met het model en neemt elke wijziging kort daarna over. De lampen en films die je daar maakte, blijven staan.",
+  "livelink.rcClosed": "Live-koppeling uit: dit model is niet geopend in RenderCraft",
   "livelink.d5": "Importeer dit bestand eenmalig in D5 Render en gebruik daarna de modelupdate ervan wanneer SketchCraft meldt dat het is bijgewerkt. Houd het bestand op dezelfde plek.",
   "files.androidSaveFailed": "Kon het bestand niet schrijven naar de plek die je koos ({error}). Probeer Opslaan als en kies een andere map.",
   "play.hint": "Play: W A S D om te lopen, de muis om rond te kijken, Shift om te rennen, Spatie om te springen, F om te vliegen, Esc om te stoppen",

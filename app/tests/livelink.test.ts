@@ -143,3 +143,23 @@ describe("live link menu", () => {
     expect(mk(false)["file.livelink"].hidden).toBe(true);
   });
 });
+
+it("a link whose renderer was closed can turn itself off while it writes", async () => {
+  let rev = 1;
+  const l: LiveLink = new LiveLink({
+    write: async () => (rev > 1 && l.stop(), null),
+    revision: () => rev,
+    now: () => 0,
+    setTimer: (fn) => (fn(), 1),
+    clearTimer: () => {},
+  });
+  l.start({ format: "rendercraft", path: "RenderCraft" });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(l.get().on).toBe(true);
+  rev = 2;
+  l.notify();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(l.get()).toMatchObject({ on: false, busy: false, error: null });
+});

@@ -3502,6 +3502,8 @@ export default {
   "livelink.updated": "{time} に更新",
   "livelink.error": "更新できませんでした: {error}",
   "livelink.big": "大きなモデル: 最後の変更から {seconds} 秒後にファイルを更新します。",
+  "livelink.rc": "RenderCraft がモデルを開き、変更のたびに少し遅れて反映します。そこで作ったライトや動画はそのまま残ります。",
+  "livelink.rcClosed": "ライブリンクをオフにしました：このモデルは RenderCraft で開かれていません",
   "livelink.d5": "D5 Render ではこのファイルを一度インポートし、SketchCraft が更新したと知らせたら D5 のモデル更新を使ってください。ファイルは同じ場所に置いてください。",
   "files.androidSaveFailed": "選んだ場所にファイルを書き込めませんでした ({error})。「名前を付けて保存」で別のフォルダを選んでください。",
   "play.hint": "Play: W A S D で歩く、マウスで見回す、Shift で走る、Space でジャンプ、F で飛ぶ、Esc で終了",
