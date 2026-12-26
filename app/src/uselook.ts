@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { loadTrayOn, loadTrayOpen, saveTrayOn } from "./tray";
 import { applySkin, readSkin, SKINS, store, type Skin } from "./skins";
+import { iconsFor, loadIconChoice, loadIconPacks, saveIconChoice, saveIconPacks, type IconChoice, type IconPack } from "./iconpacks";
 import { loadFollow, MODE_KEY, systemIsDark, systemSkinId, watchSystemDark } from "./systemtheme";
 import { cleanEdits, toolAfterSwitch, WORKSPACES, withEdits, type Layout, type LeftTab, type WorkspaceEdits, type WorkspaceId } from "./workspace";
 import type { Styles, Tool } from "./Viewport";
@@ -45,9 +46,32 @@ export function useLook({ tool, chooseTool, setStyles, setTab }: {
     return watchSystemDark(setSystemDark);
   }, []);
   const skin = follow ? SKINS.find((s) => s.id === systemSkinId(systemDark)) ?? picked : picked;
+  // the icons are a choice of their own (#972): what the theme brings, or a set that stays through every theme
+  const [iconPacks, setIconPacks] = useState<IconPack[]>(loadIconPacks);
+  const [iconChoice, setIconChoice] = useState<IconChoice>(() => loadIconChoice(iconPacks));
+  const [, iconsWorn] = useState(0);
   useEffect(() => {
-    applySkin(skin);
-  }, [skin]);
+    applySkin({ ...skin, icons: iconsFor(iconChoice, iconPacks, skin) });
+    iconsWorn((n) => n + 1); // the tool bars read the worn icons as they draw
+  }, [skin, iconChoice, iconPacks]);
+  const pickIcons = (c: IconChoice) => {
+    setIconChoice(c);
+    saveIconChoice(c);
+  };
+  /** keep a pack (in place of one with its name) and wear it; false when there is no room for it */
+  const addIconPack = (p: IconPack): boolean => {
+    const next = [...iconPacks.filter((x) => x.id !== p.id), p];
+    if (!saveIconPacks(next)) return false;
+    setIconPacks(next);
+    pickIcons(`pack:${p.id}`);
+    return true;
+  };
+  const removeIconPack = (id: string) => {
+    const next = iconPacks.filter((x) => x.id !== id);
+    saveIconPacks(next);
+    setIconPacks(next);
+    if (iconChoice === `pack:${id}`) pickIcons("theme");
+  };
   const setFollow = (on: boolean) => {
     setFollowState(on);
     store.set(MODE_KEY, on ? "system" : "manual");
@@ -110,5 +134,5 @@ export function useLook({ tool, chooseTool, setStyles, setTab }: {
     const next = toolAfterSwitch(w, tool);
     if (next !== tool) chooseTool(next);
   };
-  return { skin, setSkinState, wearSkin, follow, setFollow, wsId, setWsId, wsEdits, setWsEdits, layout, setLayoutState, setLayout, ws, editWs, switchWs, tray, setTray, trayOpen, setTrayOpen };
+  return { icons: { choice: iconChoice, packs: iconPacks, pick: pickIcons, add: addIconPack, remove: removeIconPack }, skin, setSkinState, wearSkin, follow, setFollow, wsId, setWsId, wsEdits, setWsEdits, layout, setLayoutState, setLayout, ws, editWs, switchWs, tray, setTray, trayOpen, setTrayOpen };
 }

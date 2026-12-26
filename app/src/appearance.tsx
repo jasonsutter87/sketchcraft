@@ -6,6 +6,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ask } from "./ask";
 import { exec } from "./engine";
+import { CLASSIC_ICONS } from "./classicicons";
+import { packIcons, packSize, PackError, readIconZip, type IconChoice, type IconPack } from "./iconpacks";
 import { Icons } from "./icons";
 import { iconOk, isDark, readSkin, SKINS, TOKENS, type Skin, type SkinToken } from "./skins";
 import type { Tool } from "./Viewport";
@@ -30,6 +32,94 @@ function Mini({ s }: { s: Skin }) {
       </i>
       <i style={{ background: t.panel, borderLeft: `1px solid ${t.line}` }} />
     </div>
+  );
+}
+
+export interface IconSets {
+  choice: IconChoice;
+  packs: IconPack[];
+  pick: (c: IconChoice) => void;
+  add: (p: IconPack) => boolean;
+  remove: (id: string) => void;
+}
+
+/** the tools an icon set is shown by */
+const SAMPLE = ["line", "rect", "push", "move", "paint"] as const;
+/** Five tools as an icon set draws them (the built-in icon where it has none). */
+function IconSample({ icons }: { icons?: Record<string, string> }) {
+  return (
+    <span className="icon-sample" aria-hidden="true">
+      {SAMPLE.map((id) => (icons?.[id] ? <img key={id} src={icons[id]} alt="" draggable={false} /> : <i key={id}>{Icons[id]?.()}</i>))}
+    </span>
+  );
+}
+
+/** Which icons the tools wear, with any theme (#972), and packs of them from a .zip (#973). */
+function IconPicker({ sets, skin, onToast }: { sets: IconSets; skin: Skin; onToast: (t: string, bad?: boolean) => void }) {
+  const { t } = useLocale();
+  const input = useRef<HTMLInputElement>(null);
+  /** a pack that was read, shown before it is used */
+  const [found, setFound] = useState<IconPack | null>(null);
+  const open = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      // (a file far too big is refused by its size, not read)
+      if (f.size > 16 * 1024 * 1024) throw new PackError("zip");
+      setFound(await readIconZip(new Uint8Array(await f.arrayBuffer()), f.name, TOOL_NAMES));
+    } catch (e) {
+      setFound(null);
+      onToast(t(e instanceof PackError && e.why === "none" ? "appearance.pack.err.none" : "appearance.pack.err.zip"), true);
+    }
+  };
+  const cards: { id: IconChoice; name: string; icons?: Record<string, string>; pack?: IconPack }[] = [
+    { id: "theme", name: t("appearance.iconset.theme"), icons: skin.icons },
+    { id: "line", name: t("appearance.iconset.line") },
+    { id: "classic", name: t("skin.classic-color.name"), icons: CLASSIC_ICONS },
+    ...sets.packs.map((p) => ({ id: `pack:${p.id}` as const, name: p.name, icons: packIcons(p, skin.dark), pack: p })),
+  ];
+  return (
+    <>
+      <div className="icon-pick" role="radiogroup" aria-label={t("appearance.icons")}>
+        {cards.map((c) => (
+          <div key={c.id} className="icon-card-wrap">
+            <button role="radio" aria-checked={sets.choice === c.id} className={`icon-card${sets.choice === c.id ? " on" : ""}`} onClick={() => sets.pick(c.id)}>
+              <IconSample icons={c.icons} />
+              <b>{c.name}</b>
+            </button>
+            {c.pack && (
+              <button className="icon-card-x" title={t("appearance.pack.remove").replace("{name}", () => c.name)} aria-label={t("appearance.pack.remove").replace("{name}", () => c.name)} onClick={() => sets.remove(c.pack!.id)}>
+                ×
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      {found && (
+        <div className="icon-found" role="group" aria-label={found.name}>
+          <IconSample icons={packIcons(found, skin.dark)} />
+          <span>{t("appearance.pack.found").replace("{name}", () => found.name).replace("{n}", () => String(packSize(found))).replace("{total}", () => String(TOOL_NAMES.length))}</span>
+          <button
+            className="btn small primary"
+            onClick={() => {
+              if (!sets.add(found)) return onToast(t("appearance.pack.err.room"), true);
+              setFound(null);
+            }}
+          >
+            {t("appearance.pack.use")}
+          </button>
+          <button className="btn small ghost" onClick={() => setFound(null)}>
+            {t("dialog.cancel")}
+          </button>
+        </div>
+      )}
+      <div className="icon-load">
+        <input ref={input} type="file" accept=".zip,application/zip" hidden onChange={(e) => (void open(e.target.files?.[0]), (e.target.value = ""))} />
+        <button className="btn small ghost" onClick={() => input.current?.click()}>
+          {t("appearance.pack.load")}
+        </button>
+        <span className="muted small">{t("appearance.pack.hint")}</span>
+      </div>
+    </>
   );
 }
 
@@ -101,6 +191,7 @@ function LayoutMini({ kind }: { kind: Layout }) {
 }
 
 export function AppearanceDialog({
+  icons: sets,
   current,
   onPick,
   follow,
@@ -112,6 +203,7 @@ export function AppearanceDialog({
   tray,
   onTray,
 }: {
+  icons: IconSets;
   current: Skin;
   onPick: (s: Skin, useBackdrop: boolean) => void;
   follow: boolean;
@@ -172,6 +264,7 @@ export function AppearanceDialog({
     const next = { ...base, id: "custom", icons };
     if (editing) setEditing(next);
     onPick(next, false);
+    sets.pick("theme"); // loose images go into the theme: show them
     const n = Object.keys(icons).length;
     onToast(`${t(n === 1 ? "appearance.toast.icons.one" : "appearance.toast.icons.many").replace("{n}", () => String(String(n)))}${skipped.length ? `. ${t("appearance.toast.skipped").replace("{files}", () => String(`${skipped.slice(0, 4).join(", ")}${skipped.length > 4 ? "…" : ""}`))}` : ""}.`, skipped.length > 0);
   };
@@ -299,7 +392,8 @@ export function AppearanceDialog({
             )}
           </div>
         )}
-        <div className="theme-h">{t("appearance.icons")}</div>
+        <div className="theme-h">{t("appearance.icons")} <span className="muted small">{t("appearance.icons.any")}</span></div>
+        <IconPicker sets={sets} skin={editing ?? current} onToast={onToast} />
         <div className="skin-icons">
               <span>
                 {(editing ?? current).icons ? t("appearance.icons.count").replace("{n}", () => String(String(Object.keys((editing ?? current).icons ?? {}).length))).replace("{total}", () => String(String(TOOL_NAMES.length))) : t("appearance.icons.builtin")}

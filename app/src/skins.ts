@@ -214,7 +214,7 @@ export function readSkin(raw: unknown, fallbackName: string): Skin | null {
   };
 }
 
-function readIcons(raw: unknown): Record<string, string> | undefined {
+export function readIcons(raw: unknown): Record<string, string> | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (/^[a-z][a-z0-9_]{0,30}$/i.test(k) && iconOk(v)) out[k] = v;
