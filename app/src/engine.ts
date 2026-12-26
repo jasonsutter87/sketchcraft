@@ -532,8 +532,9 @@ export async function loadScene(): Promise<Scene> {
 }
 /** whether another program changed the model; in a browser tab nothing else can */
 // (the desktop poll is not in the commands' line: a slow answer to it must never hold a click back, #551)
+const askSync = () => (inTauri ? invoke<boolean>("sync") : inWasm ? Promise.resolve(false) : http<boolean>("/sync"));
 export const sync = async (): Promise<boolean> => {
-  const changed = await (inTauri ? invoke<boolean>("sync") : inWasm ? Promise.resolve(false) : http<boolean>("/sync"));
+  const changed = await askSync();
   if (changed) outside++;
   return changed;
 };
