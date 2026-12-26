@@ -1,13 +1,31 @@
 # AI agents over MCP
 
 `sketchcraft mcp` is a [Model Context Protocol](https://modelcontextprotocol.io)
-server with three tools:
+server with these tools:
 
 | Tool | Does |
 | --- | --- |
 | `sketchcraft_run` | runs commands (one, or a list) and returns the replies |
 | `sketchcraft_render` | renders the model and returns the image, so the agent can look at what it built |
 | `sketchcraft_info` | what's in the model |
+| `rendercraft_open` | shows the model in RenderCraft's window |
+| `rendercraft_picture` | makes a realistic picture with RenderCraft and returns it |
+| `rendercraft_film` | starts a film of the model |
+| `rendercraft_film_status` | says how far the film is, puts it in place when it's done, or stops it |
+
+## Pictures and films with RenderCraft
+
+The `rendercraft_` tools need [RenderCraft](https://tryrendercraft.com) 0.2.0 or newer. SketchCraft starts RenderCraft's own
+`rendercraft mcp` when one is first used and stops it at the end; nothing else has to be connected. If it isn't installed the
+tools say so: an agent can't install it. `SKETCHCRAFT_RENDERCRAFT` names a copy somewhere else.
+
+- RenderCraft works on a copy of the model as it is now. The model isn't changed.
+- Pictures and films are kept in the agent's workspace, under the rules below.
+- Arguments that would read another file (decals, a photo behind the model, a light fitting's file) aren't passed on. For
+  those, connect RenderCraft's own server.
+- A server started with the limits for one request (below) doesn't have these tools.
+- `rendercraft_open` keeps to one window for as long as the server runs. A window opened from the app, or before the server
+  was started again, is a separate one.
 
 ## Working alongside the app
 

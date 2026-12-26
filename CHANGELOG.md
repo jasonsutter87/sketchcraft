@@ -14,6 +14,8 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Save as scene… in the right-click menu**, under Camera, on empty space in the view.
 - **Saved scene confirmation.** The Views panel, Previz, Render and the right-click menu ask before replacing a scene.
   After saving, the scene tab scrolls into sight and stays highlighted alongside a brief confirmation.
+- **Realistic pictures and films through your assistant.** One connected to SketchCraft can now use RenderCraft too: show the
+  model there, or make a picture or a film of it, without a second connection. RenderCraft has to be installed. (Refs #990)
 - **Lamp brightness in lumens and colour temperature in kelvin.** In Materials, choose Lamp and a material to light a
   native render. Start with 800 lm at 2700 K, or restore the original finish. Faces with the same material share the light output.
 
