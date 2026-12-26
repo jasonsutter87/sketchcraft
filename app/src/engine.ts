@@ -230,7 +230,9 @@ export interface Scene {
   classes?: Record<string, string>;
   /** geo-location of the origin */
   location?: { lat: number; lon: number; elevation: number; north?: number } | null;
-  /** the ready-made setting around the model (suburban, city, park, desert, waterfront, studio) */
+  /** Display-only landscape, interleaved xyz and linear rgb per corner. */
+  landscape?: Float32Array;
+  /** the ready-made setting around the model */
   environment?: string | null;
   /** the HDRI the renders are lit by: `id` changes when the picture does (its data is asked for with `hdri_info`) */
   hdri?: { id: string; rotation: number; strength: number } | null;

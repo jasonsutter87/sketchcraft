@@ -2970,3 +2970,45 @@ fn finishes_make_physically_based_materials() {
     assert!(text.contains("\"roughnessFactor\":0.1"), "the gloss in the glTF");
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn landscape_environments_are_display_only_and_replace_one_another() {
+    let mut e = Engine::new();
+    box_group(&mut e, [21.0, -7.0, 1.0], [26.0, -3.0, 4.0], "House");
+    let before = serde_json::to_value(&e.model).unwrap();
+    let bounds = e.model.world_bounds();
+    let scene = sketchcraft::scene::build(&e.model, None);
+    let mut previous = Value::Null;
+    for kind in ["coast", "countryside", "mountains"] {
+        run(&mut e, json!({"cmd":"environment","kind":kind}));
+        let now = sketchcraft::scene::build(&e.model, None);
+        assert_eq!(now["environment"], kind);
+        assert_eq!(now["positions"], scene["positions"]);
+        assert_eq!(now["triFace"], scene["triFace"]);
+        assert_eq!(now["edges"], scene["edges"]);
+        assert_eq!(e.model.world_bounds(), bounds);
+        let land = now["landscape"].as_array().unwrap();
+        assert!(!land.is_empty() && land.len() % 18 == 0 && land.len() < 18 * 3000);
+        assert_ne!(now["landscape"], previous);
+        previous = now["landscape"].clone();
+        let mut saved = serde_json::to_value(&e.model).unwrap();
+        let loaded: sketchcraft::model::Model = serde_json::from_value(saved.clone()).unwrap();
+        assert_eq!(loaded.environment.as_deref(), Some(kind));
+        saved.as_object_mut().unwrap().remove("environment");
+        assert_eq!(saved, before, "the only saved change is the preset name");
+    }
+    run(&mut e, json!({"cmd":"undo"}));
+    assert_eq!(e.model.environment.as_deref(), Some("countryside"));
+    run(&mut e, json!({"cmd":"redo"}));
+    assert_eq!(sketchcraft::scene::build(&e.model, None)["landscape"], previous);
+    run(&mut e, json!({"cmd":"environment","kind":"none"}));
+    assert!(sketchcraft::scene::build(&e.model, None).get("landscape").is_none());
+    assert_eq!(serde_json::to_value(&e.model).unwrap(), before);
+    run(&mut e, json!({"cmd":"environment","kind":"studio"}));
+    let studio = e.model.groups.len();
+    run(&mut e, json!({"cmd":"environment","kind":"coast"}));
+    assert!(e.model.groups.len() < studio);
+    run(&mut e, json!({"cmd":"undo"}));
+    assert_eq!(e.model.groups.len(), studio);
+    assert!(sketchcraft::scene::build(&e.model, None).get("landscape").is_none());
+}

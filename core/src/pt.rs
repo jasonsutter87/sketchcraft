@@ -699,6 +699,35 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
             }
         }
     }
+    // Use only the building for the footprint. Add the backdrop after clipping and smoothing it.
+    let landscape = crate::environment::landscape::build(m.environment.as_deref());
+    if !landscape.is_empty() {
+        let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+        for t in &tris {
+            for p in [t.a, t.a + t.e1, t.a + t.e2] {
+                lo = lo.min(p);
+                hi = hi.max(p);
+            }
+        }
+        if tris.is_empty() {
+            lo = Vec3::new(-5.0,-5.0,0.0);
+            hi = -lo;
+        }
+        let span = (hi.x - lo.x).max(hi.y - lo.y).max(1.0);
+        let origin = Vec3::new((lo.x+hi.x)*0.5, (lo.y+hi.y)*0.5, lo.z - span * 0.0001);
+        let mut palette = HashMap::new();
+        for tile in landscape {
+            let mat = *palette.entry(tile.color).or_insert_with(|| {
+                mats.push(Mat { kind: Kind::Paint, emission: 0.0, front_only: false, color: linear(tile.color.map(|c| c as f32 / 255.0)), rough: 0.85, metal: 0.0, tex: None, maps: None });
+                (mats.len()-1) as u32
+            });
+            let [a,b,c] = tile.points.map(|p| origin + p * span);
+            let n = (b-a).cross(c-a).normalize_or_zero();
+            if n != Vec3::ZERO {
+                tris.push(Tri::flat(a,b-a,c-a,n,mat));
+            }
+        }
+    }
     let bvh = Bvh::build(tris);
     Scene {
         lamps: lamp_indices(&bvh, &mats),
@@ -714,7 +743,7 @@ fn build_scene(m: &Model, o: &PtOpts) -> Scene {
             if w >= 0.0 { SUN_COLOR.lerp(Vec3::new(1.0, 0.72, 0.45), w) } else { SUN_COLOR.lerp(Vec3::new(0.80, 0.88, 1.0), -w) }
         },
         sky_strength: o.sky_strength.max(0.0),
-        ground: o.ground,
+        ground: o.ground && !m.environment.as_deref().is_some_and(|k| crate::environment::landscape::KINDS.contains(&k)),
         ground_color: o.ground_color.map(linear).unwrap_or(Vec3::new(0.30, 0.30, 0.27)),
         env: m.hdri.as_ref().and_then(|h| {
             // a picture that can't be read is left out, and the render says so

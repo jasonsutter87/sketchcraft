@@ -5,12 +5,15 @@ import { useLocale } from "./locale";
 import { type Run } from "./panelkit";
 
 /** Ready-made settings to put a model in. */
-export const ENVIRONMENTS: { id: string; name: string; about: string; look: string }[] = [
+export const ENVIRONMENTS: { id: string; name: string; about: string; look: string; landscape?: boolean }[] = [
   { id: "suburban", name: "Suburban lot", about: "Lawn, fence, sidewalk, street, trees", look: "linear-gradient(180deg,#bcd6f0 0 38%,#5d8d42 38% 80%,#2b2b2d 80%)" },
   { id: "city", name: "City block", about: "Street, sidewalks, neighbours, cars", look: "linear-gradient(90deg,#8a4b3d 0 22%,#c9b99c 22% 40%,#bcd6f0 40% 60%,#6e6e70 60% 78%,#4a3430 78%)" },
   { id: "park", name: "Park", about: "Lawn, paths, a pond, trees, benches", look: "radial-gradient(circle at 70% 35%,#3b6b86 0 16%,transparent 17%),linear-gradient(180deg,#bcd6f0 0 30%,#629546 30%)" },
   { id: "desert", name: "Desert", about: "Sand, rocks, cacti, palms", look: "linear-gradient(180deg,#f2d4a8 0 40%,#dbb682 40%)" },
   { id: "waterfront", name: "Waterfront", about: "Boardwalk, beach, a pier, water", look: "linear-gradient(180deg,#bcd6f0 0 35%,#2a5d7a 35% 62%,#e3d2a8 62% 78%,#8c6644 78%)" },
+  { id: "coast", name: "Coast", about: "Sea, sand and a wooded shore", landscape: true, look: "linear-gradient(175deg,#b9d9ed 0 38%,#296a91 39% 56%,#4eacb4 57% 69%,#fff7dc 70% 72%,#dac394 73%)" },
+  { id: "countryside", name: "Countryside", about: "Rolling hills, meadow and trees", landscape: true, look: "radial-gradient(ellipse at 18% 110%,#709457 0 42%,transparent 43%),radial-gradient(ellipse at 87% 110%,#577b50 0 54%,#c2dded 55%)" },
+  { id: "mountains", name: "Mountains", about: "Snowy peaks, ridges and conifers", landscape: true, look: "conic-gradient(from 145deg at 38% 12%,#ecf5ff 0 68deg,transparent 69%) 0 0/100% 40% no-repeat,conic-gradient(from 145deg at 38% 12%,#738992 0 68deg,transparent 69%),linear-gradient(#b9d9ed 0 60%,#496e52 60%)" },
   { id: "studio", name: "Studio", about: "Seamless backdrop and softboxes, for objects", look: "radial-gradient(ellipse at 50% 85%,#ffffff 0 30%,#d9d8d4 60%,#3a3a3a 100%)" },
 ];
 
@@ -19,7 +22,9 @@ export function Environments({ scene, run, onToast }: { scene: Scene; run: Run; 
   const current = scene.environment ?? null;
   const put = async (id: string) => {
     const r = await run({ cmd: "environment", kind: id });
-    if (r.ok) onToast(id === "none" ? t("env.removed") : t("env.placed").replace("{name}", () => String(t(`env.${id}`))));
+    if (!r.ok) return;
+    const landscape = ENVIRONMENTS.find(e => e.id === id)?.landscape;
+    onToast(id === "none" ? t("env.removed") : t(landscape ? "env.landscape.placed" : "env.placed").replace("{name}", () => String(t(`env.${id}`))));
   };
   return (
     <div className="envs">

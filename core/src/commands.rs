@@ -1063,10 +1063,15 @@ impl Engine {
             e.undo.truncate(depth);
             bail!(msg)
         };
+        let landscape = crate::environment::landscape::KINDS.contains(&kind);
+        if !landscape && kind != "none" && !crate::environment::KINDS.iter().any(|k| k.0 == kind) {
+            bail!("no environment {kind:?}");
+        }
         // the old one goes
         // Identify the generated environment by its "Environment" tag (set below), not by a name prefix,
         // so a user's own top-level group merely named e.g. "Environment notes" is never unlocked and deleted (#846/#13).
-        let old: Vec<Id> = self.model.groups.iter().filter(|(_, g)| g.parent.is_none() && g.tag.as_deref() == Some("Environment")).map(|(&k, _)| k).collect();
+        let had_group = crate::environment::KINDS.iter().any(|k| Some(k.0) == self.model.environment.as_deref());
+        let old: Vec<Id> = self.model.groups.iter().filter(|(_, g)| had_group && g.parent.is_none() && g.tag.as_deref() == Some("Environment")).map(|(&k, _)| k).collect();
         for g in &old {
             self.model.groups.get_mut(g).unwrap().locked = false;
         }
@@ -1075,9 +1080,11 @@ impl Engine {
         }
         self.model.environment = None;
         self.model.active_group = None;
-        if kind == "none" {
+        if landscape || kind == "none" {
+            self.model.environment = landscape.then(|| kind.to_string());
             self.undo.push(Step::Snap(Box::new(before)));
-            return Ok(json!({"environment": null}));
+            self.redo.clear();
+            return Ok(json!({"environment": self.model.environment}));
         }
         // around what's there (or a 10 m square at the origin)
         let (lo, hi) = self.model.world_bounds().unwrap_or((DVec3::new(-5.0, -5.0, 0.0), DVec3::new(5.0, 5.0, 0.0)));
