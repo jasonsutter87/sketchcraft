@@ -74,4 +74,51 @@ fn the_undo_budget_keeps_real_memory_near_the_budget() {
         assert_eq!(r["ok"], true, "{r}");
     }
     assert_eq!(small.undo_depth(), 150);
+    drop(small);
+    drop(e);
+
+    // New is one step of Undo, and the model before it is held by that step alone, the geometry inside its components too.
+    // That counted for nothing, so a session of many new models grew without end (#927).
+    let side = 60;
+    let mut obj = String::new();
+    for y in 0..=side {
+        for x in 0..=side {
+            obj += &format!("v {x} {y} {}\n", (x * y) % 7);
+        }
+    }
+    for y in 0..side {
+        for x in 0..side {
+            let a = y * (side + 1) + x + 1;
+            obj += &format!("f {a} {} {}\nf {a} {} {}\n", a + 1, a + side + 2, a + side + 2, a + side + 1);
+        }
+    }
+    let mut e = Engine::new();
+    e.undo_budget = 24 << 20;
+    let base = live();
+    let mut one = 0;
+    for i in 0..40 {
+        for c in [json!({"cmd": "new"}), json!({"cmd": "import_obj", "text": obj})] {
+            let r = e.exec_json(&c.to_string());
+            assert_eq!(r["ok"], true, "{r}");
+        }
+        if i == 0 {
+            one = live().saturating_sub(base);
+        }
+    }
+    let held = live().saturating_sub(base);
+    eprintln!("new models: depth {} one {} KB held {} MB", e.undo_depth(), one >> 10, held >> 20);
+    assert!(one * 40 > 3 * e.undo_budget, "too small a model to tell: {} KB", one >> 10);
+    assert!(e.undo_depth() >= 4, "{}", e.undo_depth());
+    // (the model on screen isn't history)
+    assert!(held < e.undo_budget * 3 / 2 + one, "{} MB held for a budget of {} MB", held >> 20, e.undo_budget >> 20);
+
+    // editing one big component's neighbours doesn't count it again and again: the steps share it
+    let mut e = Engine::new();
+    e.undo_budget = 24 << 20;
+    e.exec_json(&json!({"cmd": "import_obj", "text": obj}).to_string());
+    for i in 0..60 {
+        let r = e.exec_json(&json!({"cmd": "rect", "from": [100 + i * 2, 0, 0], "to": [101 + i * 2, 1, 0]}).to_string());
+        assert_eq!(r["ok"], true, "{r}");
+    }
+    assert_eq!(e.undo_depth(), 61);
 }

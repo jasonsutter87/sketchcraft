@@ -510,7 +510,7 @@ pub fn build(m: &mut Model, parsed: Parsed, name: &str, at: DVec3, merge: bool) 
     m.definitions.insert(component, Definition { name: name.to_string(), model: std::sync::Arc::new(def), attrs: Default::default(), source: None, cuts: false, face_me: false, cut: None });
     let instance = m.new_id();
     m.instances.insert(instance, Instance { parent: None, def: component, name: name.to_string(), transform: DMat4::from_translation(at), tag: None, hidden: false, attrs: Default::default() });
-    Ok(ImportResult { instance, component, groups: objects, faces, skipped })
+    Ok(ImportResult { instance, component, groups: objects, faces, skipped, material_files_left_out: vec![] })
 }
 
 /// Import an STL file's bytes (binary or ASCII). `scale`: metres per file unit (0.001 for millimetres).

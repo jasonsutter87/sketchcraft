@@ -4710,8 +4710,28 @@ impl Model {
         self.vertices.is_empty() && self.edges.is_empty() && self.faces.is_empty() && self.groups.is_empty() && self.instances.is_empty() && self.definitions.is_empty() && self.clouds.is_empty() && self.annotations.is_empty() && self.guides.is_empty() && self.views.is_empty() && self.materials.is_empty() && self.sheets.is_empty()
     }
 
-    /// A rough size in bytes, for budgeting undo history (not exact; shared
-    /// component geometry isn't counted, since undo steps share it).
+    /// About how many bytes only this copy of the model holds on to, next to the `next` one in the undo history: the
+    /// component geometry and the sky picture that `next` doesn't share with it. After New, or after a component is edited,
+    /// that is all of it, and nothing else in the history counts it (#927).
+    pub fn unshared_bytes(&self, next: &Model) -> usize {
+        use std::sync::Arc;
+        let parts = self.definitions.iter().filter(|(id, d)| next.definitions.get(id).is_none_or(|n| !Arc::ptr_eq(&n.model, &d.model)));
+        let sky = self.hdri.as_ref().filter(|h| next.hdri.as_ref().is_none_or(|n| !Arc::ptr_eq(&n.data, &h.data)));
+        parts.map(|(_, d)| d.model.approx_bytes().max(d.model.geometry_bytes())).sum::<usize>() + sky.map_or(0, |h| h.data.len())
+    }
+
+    /// The memory the points, edges and faces take. The maps they are in fill a little over half of the room they have when
+    /// ids only grow, as they do in an import.
+    fn geometry_bytes(&self) -> usize {
+        fn map<V>(n: usize) -> usize {
+            n * (std::mem::size_of::<Id>() + std::mem::size_of::<V>()) * 9 / 5
+        }
+        let own: usize = self.faces.values().map(|f| 4 * f.outer.capacity() + f.holes.iter().map(|h| 24 + 4 * h.capacity()).sum::<usize>() + f.material.as_ref().map_or(0, String::capacity) + f.back_material.as_ref().map_or(0, String::capacity) + f.data_bytes()).sum();
+        own + map::<Vertex>(self.vertices.len()) + map::<Edge>(self.edges.len()) + map::<Face>(self.faces.len())
+    }
+
+    /// A rough size in bytes, for budgeting undo history (not exact; shared component geometry isn't counted, since undo
+    /// steps share it: `unshared_bytes` counts what one alone still holds).
     pub fn approx_bytes(&self) -> usize {
         // a picture counts for the room its text really takes (a string read from a file or a command has spare room at the end)
         let tex: usize = self.materials.values().map(|m| 64 + m.texture.as_ref().map_or(0, |t| t.data.capacity())).sum();

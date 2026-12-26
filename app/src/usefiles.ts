@@ -57,8 +57,10 @@ export function skippedText(list: string[], t?: (id: string) => string): string 
 
 
 /** What an import left out, to follow its "Imported ..." line (empty when nothing was). */
-function importedSkips(r: Reply): string {
-  return Array.isArray(r.skipped_pictures) && r.skipped_pictures.length ? ` ${skippedText(r.skipped_pictures as string[])}` : "";
+export function importedSkips(r: Reply): string {
+  const pictures = Array.isArray(r.skipped_pictures) && r.skipped_pictures.length ? ` ${skippedText(r.skipped_pictures as string[])}` : "";
+  const files = Array.isArray(r.material_files_left_out) ? (r.material_files_left_out as string[]) : [];
+  return files.length ? `${pictures} Some colors are missing: ${files.join(", ")} ${files.length === 1 ? "was" : "were"} too big to read.` : pictures;
 }
 
 /** Android: the native picker greys out .skp (Android has no MIME type for it) and returns content:// URIs the
