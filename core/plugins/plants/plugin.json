@@ -1,7 +1,7 @@
 {
   "name": "Trees and plants",
   "version": "1.2.0",
-  "requires": "0.3.25",
+  "requires": "0.3.27",
   "author": "SketchCraft",
   "description": "Grow a broadleaf tree, conifer, palm, birch, willow, azalea, shrub, hedge, grass clump or potted plant from a seed: pick its height, spread, season, colour and detail from low poly to detailed, and see the triangle count. Each plant is a component with its bark and leaves as separate painted parts, ready for Scatter. Edit a single plant or copy its recipe across models. Change detail on selected copies and reuse existing levels. One Undo.",
   "commands": [
