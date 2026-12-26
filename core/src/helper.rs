@@ -118,6 +118,32 @@ pub fn run_keeping(mut c: Command, limit: Duration, keep: usize) -> std::io::Res
     Ok(Output { status, stdout: join(out), stderr: join(err) })
 }
 
+/// Start a helper that stays and is talked to, over the pipes `c` has. It leads a process group of its own and is killed
+/// with the others when this program ends; `stop` ends it sooner.
+pub fn start(mut c: Command) -> std::io::Result<std::process::Child> {
+    hide_window(&mut c);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        c.process_group(0);
+    }
+    let child = c.spawn()?;
+    running().push(child.id());
+    Ok(child)
+}
+
+/// End a helper from `start`, and everything it started.
+pub fn stop(child: &mut std::process::Child) {
+    let pid = child.id();
+    // (one that has ended already has given its number back, and another program may have it by now)
+    if matches!(child.try_wait(), Ok(None)) {
+        kill_tree(pid);
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    running().retain(|p| *p != pid);
+}
+
 /// A short phrase for a failed start or a time-out, to put after "couldn't run X".
 pub fn why(e: &std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::TimedOut {

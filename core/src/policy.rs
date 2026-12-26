@@ -10,7 +10,8 @@
 //!    anything that starts another program: `animate` (ffmpeg), `import_ifc`
 //!    (Python), `import_dwg` and `export_dwg` (DWG converters) are the person's
 //!    alone (a person's helper runs are time-limited and killed with the app:
-//!    see `helper.rs`).
+//!    see `helper.rs`). One exception, and only once the person said yes:
+//!    RenderCraft (see `rendercraft.rs`).
 //!
 //! The lists below are allowlists: a command nobody classified is refused for
 //! plugins and agents. Every caller also gets the same sanity checks on the
@@ -556,6 +557,38 @@ pub fn settle(caller: &Caller, ok: bool) {
     if let Caller::Mcp(ws) = caller {
         ws.settle(ok);
     }
+}
+
+/// Where an agent may put a file that isn't a command's own output (RenderCraft's pictures and films): the path made
+/// absolute inside its workspace, under the same rules `vet` has for the files commands write. `settle` afterwards.
+pub fn vet_file(caller: &Caller, raw: &str, exts: &[&str]) -> Result<String, String> {
+    let Caller::Mcp(ws) = caller else { return Err("only an agent's files are placed like this".into()) };
+    ws.pending.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    if raw.len() > MAX_STRING || raw.contains('\0') || looks_remote(raw) {
+        return Err("that isn't a file path (no URLs, pipes or devices)".into());
+    }
+    let path = confine(raw, ws)?;
+    if ws.made_bytes() > MAX_WORKSPACE_BYTES {
+        return Err(format!("this agent's files already take up over {} GB of the workspace: remove some before writing more", MAX_WORKSPACE_BYTES >> 30));
+    }
+    let p = Path::new(&path);
+    let ext = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    if !exts.contains(&ext.as_str()) {
+        return Err(format!("this writes .{} files: {raw:?} has the wrong extension", exts.join(" or .")));
+    }
+    let resolved = resolve(p);
+    reject_side_name(&resolved)?;
+    if is_link(&resolved) {
+        return Err(format!("{raw:?} is a link: an agent writes files themselves, not through links"));
+    }
+    if resolved.exists() && !ws.owns(&resolved) {
+        return Err(format!("{raw:?} already exists and wasn't made by this agent (or has changed since): an agent writes new file names, it doesn't replace the person's files"));
+    }
+    if !resolved.parent().is_some_and(Path::is_dir) {
+        return Err(format!("there is no folder for {raw:?}"));
+    }
+    ws.pending.lock().unwrap_or_else(|e| e.into_inner()).push(resolved);
+    Ok(path)
 }
 
 /// Check one command before it runs: numbers finite and in range, strings a
