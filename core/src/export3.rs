@@ -272,10 +272,12 @@ fn usda(m: &Model) -> Result<(String, usize)> {
     s += &body;
     s += "    }\n\n    def Scope \"Materials\"\n    {\n";
     for (i, l) in looks.iter().enumerate() {
+        // USD's colours are linear, the model's are sRGB
+        let c = l.color.map(crate::pt::srgb_to_linear);
         writeln!(
             s,
             "        def Material \"M{i}\"\n        {{\n            token outputs:surface.connect = </Root/Materials/M{i}/Surface.outputs:surface>\n            def Shader \"Surface\"\n            {{\n                uniform token info:id = \"UsdPreviewSurface\"\n                color3f inputs:diffuseColor = ({}, {}, {})\n                float inputs:roughness = {}\n                float inputs:metallic = {}\n                float inputs:opacity = {}\n                token outputs:surface\n            }}\n        }}",
-            l.color[0], l.color[1], l.color[2], l.rough, l.metal, l.alpha
+            c[0], c[1], c[2], l.rough, l.metal, l.alpha
         )?;
     }
     s += "    }\n}\n";

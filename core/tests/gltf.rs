@@ -189,6 +189,7 @@ fn preserve_motion_through_save_reopen_and_both_exports() {
         assert_eq!(r["animation_clips"], 1, "{r}");
         assert_eq!(r["skipped_channels"], 0);
         assert_eq!(copy.model.world_bounds().unwrap(), bounds);
+        assert_eq!(colours(&copy), colours(&reopened), "an animated object's colours come back as they were");
     }
 }
 
@@ -204,4 +205,46 @@ fn bad_and_unsupported_channels_are_counted_individually() {
     assert_eq!(r["animation_clips"], 0);
     assert_eq!(r["skipped_channels"], 2);
     assert_eq!(r["faces"], 1);
+}
+
+/// The materials' colours inside the imported objects, 0..255.
+fn colours(e: &Engine) -> Vec<[u8; 3]> {
+    let mut all: Vec<_> = e.model.definitions.values().flat_map(|d| d.model.materials.values()).map(|m| m.color.map(|x| (255. * x).round() as u8)).collect();
+    all.sort();
+    all
+}
+
+#[test]
+fn a_colour_goes_out_linear_and_comes_back_the_same() {
+    let mut e = Engine::new();
+    for c in [
+        json!({"cmd":"rect","from":[0,0,0],"to":[1,1,0]}),
+        json!({"cmd":"rect","from":[2,0,0],"to":[3,1,0]}),
+        json!({"cmd":"material","name":"Fabric","color":[0.35,0.45,0.6]}),
+        json!({"cmd":"material","name":"Lamp shade","color":[0.8,0.55,0.2],"emission":4}),
+    ] {
+        let r = e.exec_json(&c.to_string());
+        assert_eq!(r["ok"], true, "{c} -> {r}");
+    }
+    let faces: Vec<_> = e.model.faces.keys().copied().collect();
+    for (id, name) in faces.iter().zip(["Fabric", "Lamp shade"]) {
+        let r = e.exec_json(&json!({"cmd":"paint","ids":[id],"material":name}).to_string());
+        assert_eq!(r["ok"], true, "{r}");
+    }
+    let path = std::env::temp_dir().join(format!("sc-colour-{}.gltf", std::process::id()));
+    let r = e.exec_json(&json!({"cmd":"export_gltf","path":path}).to_string());
+    assert_eq!(r["ok"], true, "{r}");
+    let bytes = std::fs::read(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let doc: Value = serde_json::from_slice(&bytes).unwrap();
+    let near = |v: &Value, want: [f64; 3]| (0..3).all(|k| (v[k].as_f64().unwrap() - want[k]).abs() < 0.001);
+    let mats = doc["materials"].as_array().unwrap();
+    // sRGB (0.35, 0.45, 0.6) and (0.8, 0.55, 0.2), as linear light
+    assert!(mats.iter().any(|m| near(&m["pbrMetallicRoughness"]["baseColorFactor"], [0.1005, 0.1706, 0.3185])), "{mats:?}");
+    assert!(mats.iter().any(|m| !m["emissiveFactor"].is_null() && near(&m["emissiveFactor"], [0.6038, 0.2633, 0.0331])), "{mats:?}");
+    let mut back = Engine::new();
+    let r = load(&mut back, &bytes);
+    assert_eq!(r["ok"], true, "{r}");
+    let all = colours(&back);
+    assert!(all.contains(&[89, 115, 153]) && all.contains(&[204, 140, 51]), "{all:?}");
 }
