@@ -274,8 +274,8 @@ export default function Viewport(props: Props) {
     zoomAt: { clientX: number; clientY: number } | null;
     space: boolean;
     spaceUsed: boolean;
-    /** the meshes of the last plain build, which a delta can change in place (see `patchModel`) */
-    built: { rev: number; key: string; geo: THREE.BufferGeometry; bgeo: THREE.BufferGeometry; outline: THREE.BufferGeometry | null; edge: THREE.BufferGeometry | null; pick: THREE.Mesh; core: number } | null;
+    /** the meshes of the last plain build, which a delta can change in place (see `patchModel`); `linesOnly`: it has pictures, whose faces are drawn in meshes of their own */
+    built: { rev: number; key: string; geo: THREE.BufferGeometry; bgeo: THREE.BufferGeometry; outline: THREE.BufferGeometry | null; edge: THREE.BufferGeometry | null; pick: THREE.Mesh; core: number; linesOnly: boolean } | null;
     /** the `srev` of the scene the meshes were last built or patched from (a scene that says it draws the same needs no build, #559) */
     drawn: number | null;
     fitted: boolean;
@@ -1614,9 +1614,11 @@ export default function Viewport(props: Props) {
       ghost.raycast = () => {};
       T.model.add(ghost);
     }
-    // what a delta (`s.patch`) can change in place instead of building it all again (#34): the plain look, one mesh pair, no pictures
-    const simple = !layer && shaping == null && !(live.current.styles.hideRest && (s.activeGroup != null || s.editing != null)) && !physical && !liveOn && !pictures && glassCount === 0 && ghost.size === 0 && shown === geo && !vc && !live.current.styles.byTag && !st.current.section && !st.current.cutaway && !sty.sketchy && !sty.extensions && !s.edgeStyle?.length && !s.seams?.length && !s.triTex.some((i) => i >= 0) && !live.current.styles.backEdges && !xray && !live.current.styles.showHidden && !s.ghostEdges?.length && !s.vcolors?.length && !(sty.checker && s.triUv?.some((u) => u === 1)) && s.positions.length > 0 && s.srev != null && edgeGeo != null === !!(sty.edges || faceStyle === "wireframe" || faceStyle === "hiddenline");
-    st.current.built = simple ? { rev: s.srev!, key: JSON.stringify(live.current.styles), geo, bgeo, outline: outlineGeo, edge: edgeGeo, pick, core: T.model.children.length } : null;
+    // what a delta (`s.patch`) can change in place instead of building it all again (#34): the plain look, one mesh pair.
+    // With pictures the faces are in several meshes, so only a change of lines is (#978)
+    const pictured = s.triTex.some((i) => i >= 0);
+    const simple = !layer && shaping == null && !(live.current.styles.hideRest && (s.activeGroup != null || s.editing != null)) && !physical && !liveOn && glassCount === 0 && (pictured || (ghost.size === 0 && shown === geo)) && !vc && !live.current.styles.byTag && !st.current.section && !st.current.cutaway && !sty.sketchy && !sty.extensions && !s.edgeStyle?.length && !s.seams?.length && !live.current.styles.backEdges && !xray && !live.current.styles.showHidden && !s.vcolors?.length && !(sty.checker && s.triUv?.some((u) => u === 1)) && s.positions.length > 0 && s.srev != null && edgeGeo != null === !!(sty.edges || faceStyle === "wireframe" || faceStyle === "hiddenline");
+    st.current.built = simple ? { rev: s.srev!, key: JSON.stringify(live.current.styles), geo, bgeo, outline: outlineGeo, edge: edgeGeo, pick, core: T.model.children.length, linesOnly: pictured } : null;
     modelTail(T, s, pick, clip);
   }
 
@@ -1654,7 +1656,8 @@ export default function Viewport(props: Props) {
     };
     if (!T || !b || !p || b.rev !== p.baseRev || b.key !== JSON.stringify(live.current.styles) || st.current.section || st.current.cutaway || s.srev == null) return no(!b ? "no plain build to follow" : !p ? "no patch" : b.rev !== p.baseRev ? `rev ${b.rev} vs base ${p?.baseRev}` : "style/section");
     // (a style that needs more than the plain meshes, or something that was not in the first build, builds it all)
-    if (s.edgeStyle?.length || s.seams?.length || s.ghostEdges?.length || s.vcolors?.length || s.solid?.length || s.triTex.some((i) => i >= 0) || (s.activeGroup != null || s.editing != null) && live.current.styles.hideRest) return no("extras in scene");
+    if (s.edgeStyle?.length || s.seams?.length || s.vcolors?.length || s.solid?.length || (!b.linesOnly && s.triTex.some((i) => i >= 0)) || (s.activeGroup != null || s.editing != null) && live.current.styles.hideRest) return no("extras in scene");
+    if (b.linesOnly && p.tris.length) return no("faces of a model with pictures");
     if (b.core > T.model.children.length) return no("core");
     modelHead(s);
     // the arrays of each mesh, changed as the scene's were
@@ -1679,19 +1682,24 @@ export default function Viewport(props: Props) {
       return cornerColors(c);
     };
     const a = p.added;
-    const shade = smoothNormals(a.positions);
-    const grew = [
-      put(b.geo, "position", p.tris, 9, a.positions),
-      put(b.geo, "color", p.tris, 9, corners(a.colors)),
-      put(b.geo, "normal", p.tris, 9, shade),
-      put(b.bgeo, "position", p.tris, 9, a.positions),
-      put(b.bgeo, "color", p.tris, 9, corners(a.backColors)),
-      put(b.bgeo, "normal", p.tris, 9, shade),
-    ];
-    const reshaped = [b.geo, b.bgeo];
-    if (b.outline) {
-      grew.push(put(b.outline, "position", p.tris, 9, a.positions), put(b.outline, "normal", p.tris, 9, averagedNormals(a.positions)));
-      reshaped.push(b.outline);
+    const grew: boolean[] = [];
+    const reshaped: THREE.BufferGeometry[] = [];
+    // (a new line leaves the triangles, and what the card holds of them, alone)
+    if (p.tris.length) {
+      const shade = smoothNormals(a.positions);
+      grew.push(
+        put(b.geo, "position", p.tris, 9, a.positions),
+        put(b.geo, "color", p.tris, 9, corners(a.colors)),
+        put(b.geo, "normal", p.tris, 9, shade),
+        put(b.bgeo, "position", p.tris, 9, a.positions),
+        put(b.bgeo, "color", p.tris, 9, corners(a.backColors)),
+        put(b.bgeo, "normal", p.tris, 9, shade),
+      );
+      reshaped.push(b.geo, b.bgeo);
+      if (b.outline) {
+        grew.push(put(b.outline, "position", p.tris, 9, a.positions), put(b.outline, "normal", p.tris, 9, averagedNormals(a.positions)));
+        reshaped.push(b.outline);
+      }
     }
     if (b.edge) {
       grew.push(put(b.edge, "position", p.edges, 6, a.edges));

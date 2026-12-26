@@ -118,7 +118,7 @@ function applyDelta(prev: Scene | undefined, d: Record<string, unknown>): Scene 
   const delta = d.delta as { base: number; tris: Ops; edges: Ops; soft: Ops; removeFaces: number[]; removeEdges: number[] };
   if (!prev || prev.instanced || prev.srev !== delta.base) throw new Error("the scene this follows is not the one held");
   const added = { positions: d.positions, colors: d.colors, backColors: d.backColors, pbr: d.pbr, triFace: d.triFace, triTex: d.triTex, edges: d.edges, edgeIds: d.edgeIds, softEdges: d.softEdges } as unknown as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-  const own = new Set(["positions", "colors", "backColors", "pbr", "triFace", "triTex", "edges", "edgeIds", "softEdges", "delta", "faces", "edgeList"]);
+  const own = new Set(["positions", "colors", "backColors", "pbr", "triFace", "triTex", "edges", "edgeIds", "softEdges", "uvs", "delta", "faces", "edgeList"]);
   const out: Record<string, unknown> = { ...(prev as unknown as Record<string, unknown>) };
   for (const [k, v] of Object.entries(d)) if (!own.has(k)) out[k] = v;
   const tri = (name: keyof Scene, stride: number, a: Typed) => spliceList(prev[name] as Typed, stride, delta.tris, a);
@@ -128,6 +128,8 @@ function applyDelta(prev: Scene | undefined, d: Record<string, unknown>): Scene 
   out.pbr = tri("pbr", 2, added.pbr);
   out.triFace = tri("triFace", 1, added.triFace);
   out.triTex = tri("triTex", 1, added.triTex);
+  // (a scene with no pictures has no texture coordinates; the lines of what is hidden come whole, when they changed: `ghostEdges`)
+  if (d.uvs) out.uvs = tri("uvs", 6, d.uvs as Float32Array);
   out.edges = spliceList(prev.edges, 6, delta.edges, added.edges as Float32Array);
   out.edgeIds = spliceList(prev.edgeIds, 1, delta.edges, added.edgeIds as Uint32Array);
   out.softEdges = spliceList(prev.softEdges, 6, delta.soft, added.softEdges as Float32Array);

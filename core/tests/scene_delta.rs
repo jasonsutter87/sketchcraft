@@ -60,16 +60,21 @@ struct Held {
     seq: u64,
     lists: BTreeMap<String, Vec<f64>>,
     faces: Vec<u64>,
+    textures: Vec<String>,
+}
+
+fn textures(r: &Read) -> Vec<String> {
+    r.scene["textures"].as_array().unwrap().iter().map(|t| t.as_str().unwrap().to_string()).collect()
 }
 
 const TRI: [(&str, usize); 6] = [("positions", 9), ("colors", 3), ("backColors", 3), ("pbr", 2), ("triFace", 1), ("triTex", 1)];
 
 fn whole(r: &Read) -> Held {
     let mut lists = BTreeMap::new();
-    for n in ["positions", "colors", "backColors", "pbr", "triFace", "triTex", "edges", "edgeIds", "softEdges"] {
+    for n in ["positions", "colors", "backColors", "pbr", "triFace", "triTex", "edges", "edgeIds", "softEdges", "uvs", "ghostEdges"] {
         lists.insert(n.to_string(), r.cols[n].clone());
     }
-    Held { seq: r.scene["srev"].as_u64().unwrap(), lists, faces: r.cols["faces:id"].iter().map(|x| *x as u64).collect() }
+    Held { seq: r.scene["srev"].as_u64().unwrap(), lists, faces: r.cols["faces:id"].iter().map(|x| *x as u64).collect(), textures: textures(r) }
 }
 
 fn follow(h: &mut Held, r: &Read) {
@@ -78,6 +83,14 @@ fn follow(h: &mut Held, r: &Read) {
     for (n, stride) in TRI {
         splice(h.lists.get_mut(n).unwrap(), stride, d["tris"].as_array().unwrap(), &r.cols[n]);
     }
+    // texture coordinates only follow a scene that has them; the hidden things' lines come whole, when they changed
+    if !h.lists["uvs"].is_empty() {
+        splice(h.lists.get_mut("uvs").unwrap(), 6, d["tris"].as_array().unwrap(), &r.cols["uvs"]);
+    }
+    if let Some(g) = r.cols.get("ghostEdges") {
+        h.lists.insert("ghostEdges".into(), g.clone());
+    }
+    h.textures = textures(r);
     splice(h.lists.get_mut("edges").unwrap(), 6, d["edges"].as_array().unwrap(), &r.cols["edges"]);
     splice(h.lists.get_mut("edgeIds").unwrap(), 1, d["edges"].as_array().unwrap(), &r.cols["edgeIds"]);
     splice(h.lists.get_mut("softEdges").unwrap(), 6, d["soft"].as_array().unwrap(), &r.cols["softEdges"]);
@@ -98,7 +111,12 @@ fn triangles(h: &Held) -> Vec<Vec<i64>> {
             row.extend(l["colors"][t * 3..t * 3 + 3].iter().map(|x| (x * 1e3).round() as i64));
             row.extend(l["backColors"][t * 3..t * 3 + 3].iter().map(|x| (x * 1e3).round() as i64));
             row.extend(l["pbr"][t * 2..t * 2 + 2].iter().map(|x| (x * 1e2).round() as i64));
-            row.push(l["triTex"][t] as i64);
+            // the picture by its name (the numbers may differ), and where it sits
+            let tex = l["triTex"][t] as i64;
+            row.push(if tex < 0 { -1 } else { h.textures[tex as usize].bytes().fold(7, |a: i64, b| a.wrapping_mul(31).wrapping_add(b as i64)) });
+            if tex >= 0 {
+                row.extend(l["uvs"][t * 6..t * 6 + 6].iter().map(|x| (x * 1e3).round() as i64));
+            }
             row
         })
         .collect();
@@ -131,6 +149,7 @@ fn same(h: &Held, live: &Live, what: &str) {
     assert_eq!(triangles(h), triangles(&f), "{what}: triangles");
     assert_eq!(segments(h, "edges", Some("edgeIds")), segments(&f, "edges", Some("edgeIds")), "{what}: edges");
     assert_eq!(segments(h, "softEdges", None), segments(&f, "softEdges", None), "{what}: soft edges");
+    assert_eq!(segments(h, "ghostEdges", None), segments(&f, "ghostEdges", None), "{what}: hidden lines");
     assert_eq!(h.faces, f.faces, "{what}: faces");
 }
 
@@ -227,14 +246,7 @@ fn what_a_delta_cannot_carry_is_sent_whole() {
     // a stale number, or none, is the whole scene
     assert!(read(&live.scene_binary_since(Some(h.seq + 7))).scene.get("delta").is_none());
     let mut h2 = whole(&read(&live.scene_binary_since(None)));
-    // hiding something has ghost lines: whole
     let inst = *live.engine.model.instances.keys().next().unwrap();
-    run(&mut live, json!({"cmd": "hide", "ids": [inst]}));
-    assert!(!step(&mut h2, &live), "a hidden thing is sent whole");
-    same(&h2, &live, "after hide");
-    // and the next one is a delta again once the scene is held and nothing is hidden
-    run(&mut live, json!({"cmd": "unhide", "ids": [inst]}));
-    assert!(!step(&mut h2, &live), "the scene that had hidden things in it could not be followed");
     run(&mut live, json!({"cmd": "move", "ids": [inst], "by": [0.0, 1.0, 0.0]}));
     assert!(step(&mut h2, &live), "a scene that can be followed is followed");
     same(&h2, &live, "after the move");
@@ -387,4 +399,70 @@ fn saved_views_reuse_the_drawing_but_keep_history_and_visibility() {
     run(&mut live, json!({"cmd":"show_view","name":"Garden"}));
     assert!(!live.engine.model.faces[&id].hidden);
     assert_ne!(read(&live.scene_binary_since(hidden.scene["srev"].as_u64())).scene["same"], true);
+}
+
+/// #978: a model with something hidden in it (most SketchUp files) was sent whole after every edit.
+#[test]
+fn edits_beside_hidden_things_are_deltas_that_end_at_the_whole_scene() {
+    let mut live = model();
+    let mut h = whole(&read(&live.scene_binary_since(None)));
+    let inst = *live.engine.model.instances.keys().next().unwrap();
+    let face = *live.engine.model.faces.keys().next().unwrap();
+    let ghosts = |h: &Held| h.lists["ghostEdges"].len() / 6;
+    let mut go = |live: &mut Live, h: &mut Held, cmd: Value, what: &str| {
+        run(live, cmd);
+        assert!(step(h, live), "{what} is a delta");
+        same(h, live, what);
+    };
+    go(&mut live, &mut h, json!({"cmd": "hide", "ids": [inst]}), "hiding a placement");
+    let one = ghosts(&h);
+    assert!(one > 0);
+    go(&mut live, &mut h, json!({"cmd": "hide", "ids": [face]}), "hiding a face");
+    assert!(ghosts(&h) >= one);
+    // a line on its own: the hidden lines are not worked out, or sent, again
+    run(&mut live, json!({"cmd": "line", "points": [[20, 0, 3], [21, 0, 3]]}));
+    let r = read(&live.scene_binary_since(Some(h.seq)));
+    assert!(r.scene.get("delta").is_some() && !r.cols.contains_key("ghostEdges"), "a line leaves the hidden lines alone");
+    follow(&mut h, &r);
+    same(&h, &live, "a line");
+    // a line right over a hidden one shows, so that one is no ghost any more
+    let g: Vec<f64> = h.lists["ghostEdges"][..6].to_vec();
+    let before = ghosts(&h);
+    go(&mut live, &mut h, json!({"cmd": "line", "points": [g[..3], g[3..]]}), "a line over a hidden one");
+    assert!(ghosts(&h) < before);
+    go(&mut live, &mut h, json!({"cmd": "rect", "from": [30, 0, 0], "to": [31, 1, 0]}), "a rectangle");
+    go(&mut live, &mut h, json!({"cmd": "move", "ids": [inst], "by": [0.0, 1.0, 0.0]}), "moving what is hidden");
+    go(&mut live, &mut h, json!({"cmd": "undo"}), "undo");
+    go(&mut live, &mut h, json!({"cmd": "unhide", "ids": [inst]}), "showing the placement");
+    go(&mut live, &mut h, json!({"cmd": "unhide", "ids": [face]}), "showing the face");
+    assert_eq!(ghosts(&h), 0);
+}
+
+/// #978: so was one with a picture on any face
+#[test]
+fn edits_of_a_model_with_pictures_are_deltas_that_end_at_the_whole_scene() {
+    const PIXEL: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    let mut live = model();
+    let faces: Vec<u32> = live.engine.model.faces.keys().copied().collect();
+    let inst = *live.engine.model.instances.keys().next().unwrap();
+    run(&mut live, json!({"cmd": "texture", "name": "Brick", "data": PIXEL, "width": 1.2, "height": 0.6}));
+    run(&mut live, json!({"cmd": "texture", "name": "Tile", "data": PIXEL, "width": 0.3, "height": 0.3}));
+    let mut h = whole(&read(&live.scene_binary_since(None)));
+    // the first picture: the scene held has no texture coordinates to put it beside
+    run(&mut live, json!({"cmd": "paint", "ids": [faces[0]], "material": "Brick"}));
+    assert!(!step(&mut h, &live), "the first picture is sent whole");
+    same(&h, &live, "the first picture");
+    let mut go = |cmd: Value, what: &str| {
+        run(&mut live, cmd);
+        assert!(step(&mut h, &live), "{what} is a delta");
+        same(&h, &live, what);
+    };
+    go(json!({"cmd": "line", "points": [[20, 0, 3], [21, 0, 3]]}), "a line");
+    go(json!({"cmd": "paint", "ids": [faces[1]], "material": "Tile"}), "a picture the scene had not named");
+    go(json!({"cmd": "move", "ids": [faces[0]], "by": [0.0, 0.0, 0.7]}), "moving a face with a picture");
+    go(json!({"cmd": "move", "ids": [inst], "by": [0.0, 1.0, 0.0]}), "moving a placement");
+    go(json!({"cmd": "hide", "ids": [faces[1]]}), "hiding a face with a picture");
+    go(json!({"cmd": "rect", "from": [30, 0, 0], "to": [31, 1, 0]}), "a rectangle");
+    go(json!({"cmd": "delete", "ids": [faces[0]]}), "deleting a face with a picture");
+    go(json!({"cmd": "undo"}), "undo");
 }
