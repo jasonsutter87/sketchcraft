@@ -848,8 +848,18 @@ thread_local! {
 }
 
 /// Note that a picture was left out of what this command is making (a render, an import), and why. The command's reply carries
-/// the list (`skipped_pictures`) and the app shows it. At most 20 are kept.
+/// the list (`skipped_pictures`) and the app shows it. At most 20 are kept, and a very long name is cut: it can come from a
+/// file, and a thousand characters of it would push the reason off the screen (#927).
 pub fn note_skipped(what: &str, why: &str) {
+    const MOST: usize = 80;
+    let short: String;
+    let what = match what.char_indices().nth(MOST) {
+        Some((at, _)) => {
+            short = format!("{}…", &what[..at]);
+            &short
+        }
+        None => what,
+    };
     SKIPPED.with(|s| {
         let mut s = s.borrow_mut();
         let line = format!("{what}: {why}");
