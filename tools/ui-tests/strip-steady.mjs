@@ -47,7 +47,15 @@ for (const layout of ["classic", "desktop"]) {
     await pageExec(p, { cmd: "pushpull", face: f, distance: 2 });
     await pageExec(p, { cmd: "end_group" });
   }
-  await p.waitForTimeout(800);
+  // the bridge doesn't tell the page about commands sent straight to it: load the page again so that it has both boxes,
+  // and wait until they are drawn (two boxes of twelve triangles)
+  if (!IN_PAGE_ENGINE) await p.reload();
+  await p.waitForFunction(
+    () => (window.__sketchcraftRender?.current?.tris ?? 0) >= 24,
+    null,
+    { timeout: 15000 },
+  );
+  await p.waitForTimeout(300);
   const strip = p.locator(".ws-strip");
   const top = () =>
     p.locator(".viewport").evaluate((v) => v.getBoundingClientRect().top);
