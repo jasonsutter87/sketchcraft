@@ -281,8 +281,10 @@ pub struct Engine {
     pub anim_at: Option<f64>,
     /// bumps on every change to the model (progressive renders start over)
     revision: u64,
-    /// `revision`, less the changes that only move where the person works (Edit, Close): what the drawn scene depends on (#559)
+    /// `revision`, less changes to the editing context and saved cameras: what the drawn scene depends on (#559)
     geo_revision: u64,
+    /// Saved cameras can change without invalidating the drawing.
+    pub(crate) views_revision: u64,
     /// a photoreal render in progress
     pt: Option<crate::pt::Progress>,
     /// a Blender render in progress or just finished (`render_blender`)
@@ -1029,7 +1031,7 @@ impl Engine {
         self.revision
     }
 
-    /// `revision`, but not moved by Edit or Close: when it is the same as at the last scene, the drawing of the model is too.
+    /// `revision`, but not moved by editing context or saved camera changes: when it is the same as at the last scene, the drawing of the model is too.
     pub fn geo_revision(&self) -> u64 {
         self.geo_revision
     }
@@ -1175,6 +1177,19 @@ impl Engine {
         {
             self.anim_at = None;
         }
+        // A camera move alone needs neither a model snapshot nor a write to the live document.
+        if let Command::ShowView { name } = &cmd {
+            if self.ctx.is_none() {
+                if let Some(view) = self.model.views.iter().find(|v| &v.name == name) {
+                    if annotate::already_applied(&self.model, view) {
+                        let mut reply = json!(view);
+                        reply["ok"] = json!(true);
+                        reply["unchanged"] = json!(true);
+                        return reply;
+                    }
+                }
+            }
+        }
         let was_read_only = self.read_only.clone();
         let is_new = matches!(cmd, Command::New { .. });
         // opening a file replaces the model and the history with it: Undo must never
@@ -1193,7 +1208,9 @@ impl Engine {
         }
         if mutates || matches!(cmd, Command::Undo | Command::Redo) {
             self.revision += 1;
-            if !matches!(cmd, Command::Edit { .. } | Command::Close { .. }) {
+            if matches!(cmd, Command::SaveView { .. } | Command::DeleteView { .. }) && self.ctx.is_none() {
+                self.views_revision += 1;
+            } else if !moves_work_only {
                 self.geo_revision += 1;
             }
         }

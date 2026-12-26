@@ -352,3 +352,39 @@ fn a_window_moved_copied_and_deleted_is_a_delta_that_ends_at_the_whole_scene() {
         same(&h, &live, what);
     }
 }
+
+#[test]
+fn saved_views_reuse_the_drawing_but_keep_history_and_visibility() {
+    let mut live = model();
+    let first = read(&live.scene_binary());
+    let mut seq = first.scene["srev"].as_u64();
+    for x in [2, 4] {
+        run(&mut live, json!({"cmd":"save_view","name":"Garden","eye":[x,1,2],"target":[0,0,0]}));
+        let saved = read(&live.scene_binary_since(seq));
+        assert_eq!(saved.scene["same"], true);
+        assert_eq!(saved.scene["views"][0]["eye"][0].as_f64(), Some(x as f64));
+        assert_eq!(saved.scene["views"].as_array().unwrap().len(), 1);
+        seq = saved.scene["srev"].as_u64();
+    }
+    let rev = live.engine.revision();
+    let depth = live.engine.undo_depth();
+    let reply = run(&mut live, json!({"cmd":"show_view","name":"Garden"}));
+    assert_eq!(reply["unchanged"], true);
+    assert_eq!(live.engine.revision(), rev);
+    assert_eq!(live.engine.undo_depth(), depth);
+    let shown = read(&live.scene_binary_since(seq));
+    assert_eq!(shown.scene["same"], true);
+    assert!(shown.scene.get("views").is_none());
+    run(&mut live, json!({"cmd":"delete_view","name":"Garden"}));
+    let deleted = read(&live.scene_binary_since(shown.scene["srev"].as_u64()));
+    assert_eq!(deleted.scene["views"], json!([]));
+    run(&mut live, json!({"cmd":"undo"}));
+    assert_eq!(live.engine.model.views.len(), 1);
+
+    let id = *live.engine.model.faces.keys().next().unwrap();
+    live.engine.model.faces.get_mut(&id).unwrap().hidden = true;
+    let hidden = read(&live.scene_binary());
+    run(&mut live, json!({"cmd":"show_view","name":"Garden"}));
+    assert!(!live.engine.model.faces[&id].hidden);
+    assert_ne!(read(&live.scene_binary_since(hidden.scene["srev"].as_u64())).scene["same"], true);
+}

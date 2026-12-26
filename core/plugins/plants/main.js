@@ -5,7 +5,7 @@
 // Everything below the sketchcraft.command lines is plain working-out on lists of points (no engine), so it can be
 // tested on its own: growPlant(options) returns { parts, triangles, height, spread }.
 
-const KINDS = ["Broadleaf tree", "Conifer", "Palm", "Birch", "Willow", "Shrub", "Hedge", "Grass clump", "Potted plant"];
+const KINDS = ["Broadleaf tree", "Conifer", "Palm", "Birch", "Willow", "Shrub", "Hedge", "Grass clump", "Potted plant", "Azalea"];
 const SEASONS = ["Spring", "Summer", "Autumn", "Winter"];
 const LEAF_COLOURS = ["Natural", "Fresh green", "Deep green", "Gold", "Red", "Purple", "Silver blue"];
 const FLOWERS = ["None", "White", "Pink", "Yellow", "Red", "Purple", "Orange"];
@@ -22,11 +22,12 @@ const TYPICAL = {
   Birch: [10, 4.5],
   Willow: [9, 9],
   Shrub: [1.2, 1.5],
+  Azalea: [0.65, 1.1],
   Hedge: [1.5, 0.7],
   "Grass clump": [0.9, 0.7],
   "Potted plant": [1.2, 0.6],
 };
-const LIMITS = { "Broadleaf tree": [1, 40], Conifer: [1, 50], Palm: [1.5, 30], Birch: [1, 30], Willow: [2, 30], Shrub: [0.2, 6], Hedge: [0.2, 6], "Grass clump": [0.1, 3], "Potted plant": [0.2, 3] };
+const LIMITS = { "Broadleaf tree": [1, 40], Conifer: [1, 50], Palm: [1.5, 30], Birch: [1, 30], Willow: [2, 30], Shrub: [0.2, 6], Azalea: [0.15, 3], Hedge: [0.2, 6], "Grass clump": [0.1, 3], "Potted plant": [0.2, 3] };
 const MAX_TRIANGLES = 60000;
 const MAX_VARIANTS = 8;
 
@@ -57,7 +58,129 @@ async function askForm(ctx, form) {
   return out;
 }
 
-sketchcraft.command("plants", async (ctx) => {
+// The portable recipe is one short line, in metres. Only the plant travels,
+// never a name, a placement, a repeat count or any geometry from the file.
+const NOTE = { cmd: "plugin_data", plugin: "trees-and-plants" };
+const FIELDS = ["kind", "seed", "height", "spread", "hedgeLength", "season", "leaf", "flowers", "detail", "style", "potPlant", "pot"];
+function recipe(o) {
+  return JSON.stringify(["plant-1", ...FIELDS.map((k) => o[k])]);
+}
+
+function parseRecipe(text) {
+  if (typeof text !== "string" || text.length > 200) return null;
+  let row;
+  try { row = JSON.parse(text); } catch { return null; }
+  if (!Array.isArray(row) || row.length !== FIELDS.length + 1 || row[0] !== "plant-1") return null;
+  const o = Object.fromEntries(FIELDS.map((key, i) => [key, row[i + 1]]));
+  if (!Number.isInteger(o.seed) || ![o.height, o.spread, o.hedgeLength].every(Number.isFinite)) return null;
+  if (o.hedgeLength < 0.2 || o.hedgeLength > 60 || checkOptions(o)) return null;
+  if (!SEASONS.includes(o.season) || !LEAF_COLOURS.includes(o.leaf) || !FLOWERS.includes(o.flowers) ||
+      !DETAILS.includes(o.detail) || !CONIFER_STYLES.includes(o.style) || !POT_PLANTS.includes(o.potPlant) || !POTS.includes(o.pot)) return null;
+  return o;
+}
+
+// Key by definition so a scattered copy also knows how to grow. Discard
+// only entries whose definitions have actually been purged.
+async function notebook(ctx) {
+  const result = await ctx.run(NOTE);
+  if (!result.ok) return null;
+  if (!result.value) return {};
+  let notes;
+  try { notes = JSON.parse(result.value); } catch { return null; }
+  if (!notes || typeof notes !== "object" || Array.isArray(notes)) return null;
+  const list = await ctx.run({ cmd: "components" });
+  if (!list.ok) return null;
+  const live = new Set(list.components.map((c) => String(c.id)));
+  for (const key of Object.keys(notes)) {
+    if (!/^\d+$/.test(key) || !parseRecipe(notes[key])) return null;
+    if (!live.has(key)) delete notes[key];
+  }
+  return notes;
+}
+
+sketchcraft.command("plants", (ctx) => plantForm(ctx));
+sketchcraft.command("plants-recipe", async (ctx) => {
+  const ids = ctx.selection.instances || [];
+  if (ids.length > 1) return ctx.toast("Pick just one plant to edit.");
+  const notes = await notebook(ctx);
+  if (!notes) return ctx.toast("Couldn't read this model's plant recipes.");
+  let selected;
+  if (ids.length) {
+    const info = await ctx.run({ cmd: "info" });
+    selected = info.instances?.find((i) => i.id === ids[0]);
+    if (!selected || !notes[selected.component]) return ctx.toast("No saved recipe for this component. Pick a plant grown with this version.");
+  }
+  const answer = await askForm(ctx, {
+    title: "Plant recipe",
+    text: selected ? "Copy this line to reuse the plant in another model, or continue to change only this placement. Manual edits to its geometry will be lost if you regrow it." : "Paste a recipe copied from a plant. You can adjust it before growing.",
+    ok: "Continue",
+    fields: [{ id: "recipe", label: "Recipe", type: "text", value: selected ? notes[selected.component] : "" }],
+  });
+  if (!answer) return;
+  const options = parseRecipe(answer.recipe);
+  if (!options) return ctx.toast("Invalid or unsupported plant recipe.");
+  return plantForm(ctx, options, selected);
+});
+
+// On-demand detail for a set of copies. The model's own definitions are
+// the cache, so a saved level survives reopening and Purge can reclaim it.
+sketchcraft.command("plants-detail", async (ctx) => {
+  const selection = ctx.selection;
+  const ids = [...new Set(selection.instances || [])];
+  if (!ids.length || selection.groups?.length || selection.faces?.length || selection.edges?.length)
+    return ctx.toast("Select one plant or several copies of it.");
+  const notes = await notebook(ctx);
+  if (!notes) return ctx.toast("Couldn't read this model's plant recipes.");
+  const info = await ctx.run({ cmd: "entities", kinds: ["instances"] });
+  if (!info.ok) return ctx.toast(info.error);
+  if (info.truncated?.length) return ctx.toast("Too many placements to list. Open a smaller group first.");
+  const byId = new Map(info.instances.map((i) => [i.id, i.component]));
+  const source = byId.get(ids[0]);
+  if (!notes[source] || ids.some((id) => byId.get(id) !== source))
+    return ctx.toast("Pick copies of one plant with a saved recipe.");
+
+  const o = parseRecipe(notes[source]);
+  const cached = new Map(Object.entries(notes).map(([id, value]) => [recipe(parseRecipe(value)), Number(id)]));
+  const choices = DETAILS.filter((d) => d !== o.detail).map((detail) => {
+    const target = { ...o, detail };
+    const key = recipe(target);
+    const existing = cached.get(key);
+    const label = detail + (existing ? " (reuse component #" + existing + ")" : " (grow once)");
+    return { target, key, existing, label };
+  });
+  const answer = await askForm(ctx, {
+    title: "Plant detail",
+    text: ids.length + " × " + plantName(o, o.seed) + " · " + o.detail +
+      ". Only the selection changes. Branches can change shape. Reuse shares edits. Manual changes won't transfer. In large models, use Undo to restore a finer level.",
+    ok: "Change detail",
+    fields: [{ id: "level", type: "choice", label: "Detail", options: choices.map((c) => c.label), value: choices[0].label }],
+  });
+  if (!answer) return;
+  const { target, key, existing } = choices.find((c) => c.label === answer.level);
+  let component = existing;
+  if (!component) {
+    if (JSON.stringify(notes).length + 240 > 65536) return ctx.toast("No room for another recipe. Purge unused components first.");
+    const plant = growPlant(target);
+    if (plant.error || plant.triangles > MAX_TRIANGLES) return ctx.toast(plant.error || "Too many triangles for this level.");
+    const c = await buildPlant(ctx, plant, plantName(o, o.seed) + " · " + target.detail, [0, 0, 0]);
+    if (!c) return ctx.toast("Couldn't grow this level. Try a smaller model or reuse an existing level.");
+    // Drop just the temporary placement. Keep its definition for this
+    // replacement and later switches, even if the final swap hits a limit.
+    const cleanup = await ctx.run({ cmd: "delete", ids: [c.instance] });
+    if (!cleanup.ok) return ctx.toast(cleanup.error);
+    component = c.component;
+    notes[component] = key;
+    const saved = await ctx.run({ ...NOTE, value: JSON.stringify(notes) });
+    if (!saved.ok) return ctx.toast(saved.error);
+  }
+  const swapped = await ctx.run({ cmd: "replace_component", ids, component, align: "bottom" });
+  if (!swapped.ok) return ctx.toast(swapped.error);
+  ctx.select({ instances: ids });
+  ctx.toast(ids.length + " × " + target.detail + (existing ? " · reused existing component." : " · grew one shared component."));
+});
+
+async function plantForm(ctx, options, selected) {
+
   const sel = ctx.selection || {};
   let o = {
     kind: "Broadleaf tree",
@@ -73,12 +196,13 @@ sketchcraft.command("plants", async (ctx) => {
     potPlant: "Bushy",
     pot: "Terracotta",
     count: 1,
-    name: "",
+    name: selected?.name || "",
+    ...options,
   };
   const a = await askForm(ctx, {
-    title: "Trees and plants",
+    title: selected ? "Edit this plant" : "Trees and plants",
     text: "Grows a plant from a seed. The same seed grows the same plant; change it for another. Each one is a component, so Scatter can spread it.",
-    ok: "Grow",
+    ok: selected ? "Regrow" : "Grow",
     fields: [
       { id: "kind", label: "Plant", type: "choice", options: KINDS, value: o.kind, section: "The plant" },
       { id: "seed", label: "Seed", type: "number", value: o.seed, min: 0, max: 999999, hint: "Each seed is a different plant" },
@@ -92,20 +216,25 @@ sketchcraft.command("plants", async (ctx) => {
       { id: "leaf", label: "Leaf colour", type: "choice", options: LEAF_COLOURS, value: o.leaf, hint: "Natural follows the season" },
       { id: "flowers", label: "Flowers", type: "choice", options: FLOWERS, value: o.flowers },
       { id: "detail", label: "Detail", type: "choice", options: DETAILS, value: o.detail, section: "Size of the model", hint: "Low poly is about a thousand triangles or fewer, detailed several thousand. The count is shown when it is built" },
-      { id: "count", label: "How many", type: "number", value: o.count, min: 1, max: MAX_VARIANTS, hint: "More than one grows different plants (seed, seed + 1, ...) side by side, handy for Scatter" },
-      { id: "name", label: "Name", type: "text", value: o.name, hint: "Leave empty for a name from the plant" },
+      ...selected ? [] : [{ id: "count", label: "How many", type: "number", value: o.count, min: 1, max: MAX_VARIANTS, hint: "More than one grows different plants (seed, seed + 1, ...) side by side, handy for Scatter" }],
+      ...selected ? [] : [{ id: "name", label: "Name", type: "text", value: o.name, hint: "Leave empty for a name from the plant" }],
     ],
   });
   if (!a) return;
-  o = { ...o, ...a, seed: Math.round(a.seed), count: Math.max(1, Math.min(MAX_VARIANTS, Math.round(a.count) || 1)), name: (a.name || "").trim() };
+  o = { ...o, ...a, seed: Math.round(a.seed), count: Math.max(1, Math.min(MAX_VARIANTS, Math.round(a.count) || 1)), name: selected ? selected.name : (a.name || "").trim() };
 
+  for (const key of ["height", "spread", "hedgeLength"]) o[key] = Number(o[key]);
   const bad = checkOptions(o);
   if (bad) return ctx.toast(bad);
+  if (!parseRecipe(recipe(o)) || o.seed + o.count > 1000000) return ctx.toast("Check the sizes and seeds (up to 999999).");
+  const notes = await notebook(ctx);
+  if (!notes) return ctx.toast("Couldn't read this model's plant recipes.");
+  if (JSON.stringify(notes).length + 240 * o.count > 65536) return ctx.toast("No room for more plant recipes. Purge unused components first.");
 
   // where it goes: on the middle of a picked face, or at the model's origin
   let at = [0, 0, 0];
-  let where = "at the origin";
-  if ((sel.faces || []).length === 1) {
+  let where = selected ? "in place" : "at the origin";
+  if (!selected && (sel.faces || []).length === 1) {
     const r = await ctx.run({ cmd: "faces", outlines: false });
     const f = r.ok ? (r.faces || []).find((x) => x.id === sel.faces[0]) : null;
     if (f && f.center) {
@@ -129,11 +258,19 @@ sketchcraft.command("plants", async (ctx) => {
     const w = Math.max(p.spread, 0.3);
     if (k > 0) x += w / 2 + 0.2;
     const name = o.name ? (o.count > 1 ? `${o.name} ${k + 1}` : o.name) : plantName(o, o.seed + k);
-    const id = await buildPlant(ctx, p, name, [at[0] + x, at[1], at[2]]);
-    if (!id) return ctx.toast("Couldn't build the plant.");
-    made.push(id);
+    const c = await buildPlant(ctx, p, name, [at[0] + x, at[1], at[2]]);
+    if (!c) return ctx.toast("Couldn't build the plant.");
+    notes[c.component] = recipe({ ...o, seed: o.seed + k });
+    if (selected) {
+      const swap = await ctx.run({ cmd: "replace_component", ids: [selected.id], component: c.component, align: "bottom" });
+      const cleanup = await ctx.run({ cmd: "delete", ids: [c.instance] });
+      if (!swap.ok || !cleanup.ok) return ctx.toast(swap.error || cleanup.error || "Couldn't regrow this placement.");
+    }
+    made.push(selected ? selected.id : c.instance);
     x += w / 2;
   }
+  const saved = await ctx.run({ ...NOTE, value: JSON.stringify(notes) });
+  if (!saved.ok) return ctx.toast(saved.error || "Could not save the plant recipe.");
   ctx.select({ instances: made });
   const total = grown.reduce((n, p) => n + p.triangles, 0);
   const g0 = grown[0];
@@ -143,7 +280,7 @@ sketchcraft.command("plants", async (ctx) => {
     table: { columns: ["Part", "Triangles"], rows: g0.parts.map((q) => [q.name, q.faces.reduce((n, f) => n + f.length - 2, 0)]) },
   });
   ctx.toast(`${o.count === 1 ? "A" : o.count} ${o.kind.toLowerCase()}${o.count === 1 ? "" : "s"}, ${total.toLocaleString("en-US")} triangles.`);
-});
+}
 
 sketchcraft.command("plants-sample", async (ctx) => {
   // one of each kind in a row on a lawn
@@ -162,15 +299,23 @@ sketchcraft.command("plants-sample", async (ctx) => {
   const made = [];
   let x = 0;
   let total = 0;
+  const notes = await notebook(ctx);
+  if (!notes || JSON.stringify(notes).length + 240 * row.length > 65536) return ctx.toast("Unable to store the sample recipes.");
   for (const r of row) {
     const p = growPlant({ ...base, ...r });
     const w = Math.max(p.spread, 0.6);
     x += w / 2;
-    const id = await buildPlant(ctx, p, plantName({ ...base, ...r }, 3), [x, 0, 0]);
-    if (id) made.push(id);
+    const o = { ...base, ...r };
+    const c = await buildPlant(ctx, p, plantName(o, o.seed), [x, 0, 0]);
+    if (c) {
+      notes[c.component] = recipe(o);
+      made.push(c.instance);
+    }
     total += p.triangles;
     x += w / 2 + 0.8;
   }
+  const saved = await ctx.run({ ...NOTE, value: JSON.stringify(notes) });
+  if (!saved.ok) return ctx.toast(saved.error || "Could not save the plant recipe.");
   ctx.select({ instances: made });
   ctx.toast(`${made.length} plants, ${total.toLocaleString("en-US")} triangles. Select one and some faces, then File > Plugins > Scatter.`);
 });
@@ -190,7 +335,7 @@ function plantName(o, seed) {
   return `${base} ${seed}`;
 }
 
-/** Make a plant's parts into one component, move it to `at`, and answer its placement's id. */
+/** Make a plant's parts into one component, move it to `at`, and return its placement and definition ids. */
 async function buildPlant(ctx, plant, name, at) {
   const mats = new Set();
   for (const part of plant.parts) {
@@ -206,19 +351,20 @@ async function buildPlant(ctx, plant, name, at) {
   if (ctx.progress) ctx.progress(`Building ${plant.parts.reduce((n, p) => n + tris(p), 0).toLocaleString("en-US")} triangles...`);
   const outer = await ctx.run({ cmd: "begin_group", name });
   if (!outer.ok) return null;
-  const inner = [];
+  let complete = true;
   try {
     for (const part of plant.parts) {
       if (!part.faces.length) continue;
       const g = await ctx.run({ cmd: "begin_group", name: part.name });
-      if (!g.ok) continue;
+      if (!g.ok) { complete = false; break; }
       const faceIds = [];
       for (let at = 0; at < part.faces.length; at += 20000) {
         const r = await ctx.run({ cmd: "polygons", exact: true, items: part.faces.slice(at, at + 20000) });
-        if (r.ok) for (const f of r.faces) if (f != null) faceIds.push(f);
+        if (!r.ok) { complete = false; break; }
+        for (const f of r.faces) if (f != null) faceIds.push(f);
       }
       await ctx.run({ cmd: "end_group" });
-      inner.push(g.group);
+      if (!complete || !faceIds.length) { complete = false; break; }
       await ctx.run({ cmd: "paint", ids: [g.group], material: part.material.name });
       if ((part.twoSided || part.backMaterial) && faceIds.length) await ctx.run({ cmd: "paint", ids: faceIds, material: (part.backMaterial || part.material).name, back: true });
       if (part.soften) await ctx.run({ cmd: "soften", ids: [g.group] });
@@ -226,10 +372,14 @@ async function buildPlant(ctx, plant, name, at) {
   } finally {
     await ctx.run({ cmd: "end_group" });
   }
+  if (!complete) {
+    await ctx.run({ cmd: "delete", ids: [outer.group] });
+    return null;
+  }
   const c = await ctx.run({ cmd: "make_component", ids: [outer.group], name });
   if (!c.ok) return null;
   if (at[0] || at[1] || at[2]) await ctx.run({ cmd: "move", ids: [c.instance], by: at });
-  return c.instance;
+  return c;
 }
 
 // ---- the working-out (plain functions, no engine) -----------------------------------------------------------------
@@ -795,6 +945,63 @@ function flowersOn(centres, o, rnd, D, count) {
 
 // ---- the plants ----------------------------------------------------------------------------------------------------
 
+// Evergreen azalea. Shoots carry whorls of overlapping leaves, with gaps
+// between them all the way into the crown. No solid shell under the foliage.
+function azalea(o, H, S, D, rnd) {
+  const stems = newPart("Stems", material("Stems", rgb(BARK.Shrub), 0.95), { soften: true });
+  const leaves = leafColours(o, true).map((c, i) =>
+    newPart("Leaves " + (i + 1), material("Azalea", mul(c, [1, 0.88, 0.74][i]), 0.78), { twoSided: true }));
+  const parts = [stems, ...leaves];
+  const bloom = o.flowers !== "None" && o.season !== "Winter";
+  const petals = bloom && newPart("Flowers", material("Azalea bloom", rgb(FLOWER[o.flowers])), { twoSided: true });
+  if (petals) parts.push(petals);
+  const R = S / 2;
+  const count = [7, 13, 21][D.i];
+  const shoots = [4, 5, 7][D.i];
+  const radius = [0.38, 0.28, 0.21][D.i];
+  const phase = rnd() * Math.PI * 2;
+  const point = (a, r, z) => [R * r * Math.cos(a), R * r * Math.sin(a), H * z];
+  const blade = (part, p, a, size, width, lift) => {
+    const v = point(a, size, size * lift);
+    const tip = add(p, v);
+    const mid = add(p, mul(v, 0.55));
+    const w = point(a + Math.PI / 2, width, 0);
+    const left = add(mid, w), right = sub(mid, w);
+    if (D.i === 0) part.faces.push([p, right, tip, left].map(round6));
+    else {
+      // The raised midrib gives each leaf a shallow fold.
+      const ridge = add(mid, [0, 0, H * size * 0.11]);
+      part.faces.push([p, right, ridge].map(round6), [p, ridge, left].map(round6));
+      part.faces.push([ridge, right, tip].map(round6), [ridge, tip, left].map(round6));
+    }
+  };
+  for (let i = 0; i < count; i++) {
+    const a = phase + GOLDEN * i;
+    const r = Math.sqrt((i + 0.25) / count);
+    const z = (0.78 - 0.47 * r * r) * between(rnd, 0.88, 1.1);
+    const fork = point(a, 0.56 * r, z * 0.68);
+    const root = point(a, 0.12 * r, 0);
+    tube(stems, [root, fork], [0.019 * R, 0.011 * R], D.twigSides);
+    for (let j = 0; j < shoots; j++) {
+      const b = a + j * GOLDEN;
+      const p = add(point(a, 0.72 * r, z), point(b, between(rnd, 0.12, 0.24), between(rnd, -0.08, 0.1)));
+      tube(stems, [fork, p], [0.009 * R, 0], D.twigSides);
+      const spin = rnd() * Math.PI * 2;
+      for (let k = 0; k < 8; k++) {
+        const size = radius * between(rnd, 0.66, 1.16);
+        const shade = clamp(Math.floor(2.2 - p[2] / H - k * 0.13 + between(rnd, -0.6, 1)), 0, 2);
+        blade(leaves[shade], p, spin + k * GOLDEN, size, size * between(rnd, 0.2, 0.34), k * 0.1 + between(rnd, -0.38, 0.04));
+      }
+      if (petals && (j === 0 || (j === 1 && i % 2 === 0))) {
+        const centre = add(p, [0, 0, H * radius * 0.5]);
+        tube(stems, [p, centre], [0.006 * R, 0], 3);
+        for (let k = 0; k < 5; k++) blade(petals, centre, spin + k * 2 * Math.PI / 5, 0.135, 0.083, 0.38);
+      }
+    }
+  }
+  return { parts };
+}
+
 function growPlant(o) {
   const rnd = rng(o.seed * 7919 + KINDS.indexOf(o.kind) * 131 + 17);
   const typ = TYPICAL[o.kind];
@@ -808,6 +1015,7 @@ function growPlant(o) {
     case "Willow": plant = deciduous(o, H, S, D, rnd, "willow"); break;
     case "Conifer": plant = conifer(o, H, S, D, rnd); break;
     case "Palm": plant = palm(o, H, S, D, rnd); break;
+    case "Azalea": plant = azalea(o, H, S, D, rnd); break;
     case "Shrub": plant = shrub(o, H, S, D, rnd); break;
     case "Hedge": plant = hedge(o, H, S, D, rnd); break;
     case "Grass clump": plant = grass(o, H, S, D, rnd); break;

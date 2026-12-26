@@ -47,6 +47,15 @@ function encoded(scene: Record<string, unknown>): ArrayBuffer {
 }
 
 describe("a scene that draws the same as the one before", () => {
+  it("updates saved cameras without losing the drawing or clearing views on the next context change", () => {
+    const first = { srev: 1, views: [], positions: f(1, 2, 3) } as unknown as Scene;
+    const saved = decodeScene(encoded({ srev: 2, same: true, base: 1, views: [{ name: "Garden" }] }), first);
+    expect(saved.positions).toBe(first.positions);
+    expect(saved.views[0].name).toBe("Garden");
+    const next = decodeScene(encoded({ srev: 3, same: true, base: 2 }), saved);
+    expect(next.views).toBe(saved.views);
+    expect(decodeScene(encoded({ srev: 4, same: true, base: 3, views: [] }), next).views).toEqual([]);
+  });
   it("doesn't leave its mark on the next one, which draws something else", () => {
     const empty = { positions: f(), colors: f(), backColors: f(), pbr: f(), triFace: new Uint32Array(), triTex: new Int32Array(), edges: f(), edgeIds: new Uint32Array(), softEdges: f() };
     const first = { srev: 5, faces: [], edgeList: [], groups: [], ...empty } as unknown as Scene;

@@ -964,7 +964,7 @@ fn rest_of_scene(root: &Model, at: Editing, opened: &Opened, m: &Model, textures
 /// Segments of everything that is hidden (and nothing else), for the viewer's View > Hidden Geometry: the edges of
 /// the model with every hidden flag cleared, less the ones that already draw. Empty when nothing is hidden.
 /// Anything hidden (a face, an edge, a group or a placement).
-fn any_hidden(root: &Model) -> bool {
+pub(crate) fn any_hidden(root: &Model) -> bool {
     root.faces.values().any(|f| f.hidden) || root.edges.values().any(|e| e.hidden) || root.groups.values().any(|g| g.hidden) || root.instances.values().any(|i| i.hidden)
 }
 
