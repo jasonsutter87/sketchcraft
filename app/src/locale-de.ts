@@ -3041,6 +3041,8 @@ export default {
   "materials.isLaid": "Entlang jeder Fläche ausgelegt, auf die es aufgetragen ist.",
   "materials.tileWidth": "Kachelbreite",
   "materials.pbr": "PBR-Set",
+  "materials.lamp": "Lampe",
+  "materials.lampTip": "Im nativen Renderer teilen sich alle Vorderseiten mit diesem Material den Lichtstrom. Kelvin bestimmt die Farbe. Wiederherstellen setzt die Oberfläche zurück.",
   "materials.pbr.tip": "Rauheits-, Metall- und Normalenbilder aus einem kostenlosen PBR-Set (ambientCG, Poly Haven), so aufgelegt wie das Farbbild",
   "materials.roughness": "Rauheit {v}",
   "materials.metalness": "Metallanteil {v}",

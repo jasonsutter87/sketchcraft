@@ -47,6 +47,29 @@ await story('a brick slab with its colour picture, and the Materials panel shows
   check((await p.locator('[data-testid="pbr-set"]').count()) === 1, 'picking the picture material shows its PBR set');
 });
 
+await story('a material can emit a total flux at a chosen temperature and return to its original finish', async () => {
+  const panel = p.getByTestId('lamp-settings');
+  await panel.locator('summary').click();
+  await panel.locator('select').selectOption('Bricks');
+  const lamp = (s) => s.materials.find((m) => m.name === 'Bricks')?.lamp;
+  const apply = panel.locator('button[type=submit]');
+  await apply.click();
+  const initial = await until((s) => lamp(s)?.lumens === 800, 6000);
+  await panel.locator('button[type=button]').waitFor();
+  check(lamp(initial)?.lumens === 800 && lamp(initial)?.kelvin === 2700, 'the default is a warm 800 lm lamp');
+  await panel.locator('[name=lumens]').fill('1600');
+  await panel.locator('[name=kelvin]').fill('4000');
+  await apply.click();
+  const changed = await until((s) => lamp(s)?.lumens === 1600, 6000);
+  await panel.locator('option:checked', { hasText: '1600 lm' }).waitFor({ state: 'attached', timeout: 6000 });
+  check(lamp(changed)?.lumens === 1600 && lamp(changed)?.kelvin === 4000 && await panel.locator('[name=lumens]').inputValue() === '1600', 'both values update together');
+  await shot('lamp');
+  await panel.locator('button[type=button]').click();
+  const restored = await until((s) => !lamp(s), 6000);
+  check(!lamp(restored) && !!restored.materials.find((m) => m.name === 'Bricks')?.texture, 'restore keeps the original picture');
+  await panel.locator('summary').click();
+});
+
 await story('the roughness, metalness and normal pictures are chosen from files', async () => {
   for (const [kind, file] of [['roughness', 'bricks_roughness.jpg'], ['normal', 'bricks_normal.jpg']]) {
     await chooseFile(p.locator(`[data-testid="pbr-map-${kind}"] button`, { hasText: 'Choose' }), file);

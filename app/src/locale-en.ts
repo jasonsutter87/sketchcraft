@@ -3040,6 +3040,8 @@ export default {
   "materials.isLaid": "Laid along each face it's painted on.",
   "materials.tileWidth": "Tile width",
   "materials.pbr": "PBR set",
+  "materials.lamp": "Lamp",
+  "materials.lampTip": "Native render. All front faces with this material share the lumens. Kelvin sets the colour. Restore returns to the original finish.",
   "materials.pbr.tip": "Roughness, metalness and normal pictures from a free PBR set (ambientCG, Poly Haven), laid the way the colour picture is",
   "materials.roughness": "Roughness {v}",
   "materials.metalness": "Metalness {v}",

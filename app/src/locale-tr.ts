@@ -3041,6 +3041,8 @@ export default {
   "materials.isLaid": "Boyandığı her yüzey boyunca yatırıldı.",
   "materials.tileWidth": "Karo genişliği",
   "materials.pbr": "PBR seti",
+  "materials.lamp": "Lamba",
+  "materials.lampTip": "Yerleşik render motorunda bu malzemeye sahip ön yüzler lümeni paylaşır. Kelvin rengi belirler. Geri yükleme özgün kaplamayı getirir.",
   "materials.pbr.tip": "Ücretsiz bir PBR setinden (ambientCG, Poly Haven) pürüzlülük, metalik ve normal görüntüleri; renk görüntüsüyle aynı şekilde serilir",
   "materials.roughness": "Pürüzlülük {v}",
   "materials.metalness": "Metaliklik {v}",

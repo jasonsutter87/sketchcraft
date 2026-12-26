@@ -21,7 +21,7 @@ use serde_json::Value;
 pub const FORMAT: u64 = 2;
 
 /// Features (the `needs` list) this build understands. "sheets": drawing sheets in the model (0.3.8). "face_uv": faces with their own texture coordinates (projection mapping, 0.3.9). "face_vcol": faces with vertex colours. "face_tex": faces with a painted-through picture placement (`tex`). "material_maps": materials with roughness, metalness or normal pictures. "cut_parts": parts marked for the cut plan (banding, grain), or stock with leftovers, allowances and the like. "anim_camera": camera keys in the animation.
-pub const KNOWN_NEEDS: &[&str] = &["sheets", "face_uv", "face_vcol", "face_tex", "edge_seam", "face_uv2", "dim_plane", "material_maps", "cut_parts", "anim_camera", "gltf_motion"];
+pub const KNOWN_NEEDS: &[&str] = &["sheets", "face_uv", "face_vcol", "face_tex", "edge_seam", "face_uv2", "dim_plane", "material_maps", "material_lamp", "cut_parts", "anim_camera", "gltf_motion"];
 
 /// Every top-level key this build knows: the serialized fields of `Model` (kept in step by the test
 /// `known_keys_match_the_model_struct`, which reads model.rs) and the two the guard adds.
@@ -162,6 +162,11 @@ fn has_material_maps(m: &crate::model::Model) -> bool {
     m.materials.values().any(|x| x.maps.is_some()) || m.definitions.values().any(|d| has_material_maps(&d.model))
 }
 
+/// An older editor would silently drop flux and colour temperature on save.
+fn has_material_lamp(m: &crate::model::Model) -> bool {
+    m.materials.values().any(|x| x.lamp.is_some()) || m.definitions.values().any(|d| has_material_lamp(&d.model))
+}
+
 /// Are parts marked for the cut plan, or does the stock hold more than 0.3.19 knew (#565)? An older build would drop it on save.
 fn has_cut_parts(m: &crate::model::Model) -> bool {
     m.cut_stock.is_newer() || m.groups.values().any(|g| g.cut.is_some()) || m.definitions.values().any(|d| d.cut.is_some() || has_cut_parts(&d.model))
@@ -197,6 +202,9 @@ fn needs_of(m: &crate::model::Model) -> Option<Vec<&'static str>> {
     }
     if has_material_maps(m) {
         v.push("material_maps");
+    }
+    if has_material_lamp(m) {
+        v.push("material_lamp");
     }
     if has_cut_parts(m) {
         v.push("cut_parts");

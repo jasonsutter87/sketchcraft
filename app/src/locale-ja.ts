@@ -3041,6 +3041,8 @@ export default {
   "materials.isLaid": "塗られた各面に沿って貼られます。",
   "materials.tileWidth": "タイル幅",
   "materials.pbr": "PBR セット",
+  "materials.lamp": "ランプ",
+  "materials.lampTip": "内蔵レンダラーでは、このマテリアルを使う全ての面の表側で光束を分け合います。色はケルビンで指定します。復元すると元の仕上げに戻ります。",
   "materials.pbr.tip": "無料の PBR セット（ambientCG、Poly Haven）のラフネス・メタルネス・法線の画像を、カラー画像と同じ向きで貼ります",
   "materials.roughness": "ラフネス {v}",
   "materials.metalness": "メタルネス {v}",

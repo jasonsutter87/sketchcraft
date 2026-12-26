@@ -3041,6 +3041,8 @@ export default {
   "materials.isLaid": "วางตามแต่ละหน้าที่ระบาย",
   "materials.tileWidth": "ความกว้างไทล์",
   "materials.pbr": "ชุด PBR",
+  "materials.lamp": "หลอดไฟ",
+  "materials.lampTip": "ในการเรนเดอร์ในตัว ด้านหน้าทุกพื้นผิวที่ใช้วัสดุนี้จะแบ่งลูเมนกัน เคลวินกำหนดสี กู้คืนเพื่อกลับไปใช้ผิวเดิม",
   "materials.pbr.tip": "ภาพความหยาบ ความเป็นโลหะ และนอร์มอลจากชุด PBR ฟรี (ambientCG, Poly Haven) วางแบบเดียวกับภาพสี",
   "materials.roughness": "ความหยาบ {v}",
   "materials.metalness": "ความเป็นโลหะ {v}",

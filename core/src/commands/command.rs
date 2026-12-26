@@ -1797,6 +1797,10 @@ pub enum Command {
         #[serde(default)]
         emission: Option<f32>,
         #[serde(default)]
+        lamp: Option<crate::model::Lamp>,
+        #[serde(default)]
+        clear_lamp: bool,
+        #[serde(default)]
         roughness_map: Option<String>,
         #[serde(default)]
         metalness_map: Option<String>,

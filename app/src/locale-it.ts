@@ -3041,6 +3041,8 @@ export default {
   "materials.isLaid": "Disposto lungo ogni faccia su cui è applicato.",
   "materials.tileWidth": "Larghezza del tassello",
   "materials.pbr": "Set PBR",
+  "materials.lamp": "Lampada",
+  "materials.lampTip": "Nel rendering nativo le facce con questo materiale condividono i lumen ed emettono dal davanti. I kelvin regolano il colore. Ripristina recupera la finitura originale.",
   "materials.pbr.tip": "Immagini di ruvidità, metallicità e normali da un set PBR gratuito (ambientCG, Poly Haven), posate come l'immagine del colore",
   "materials.roughness": "Ruvidità {v}",
   "materials.metalness": "Metallicità {v}",

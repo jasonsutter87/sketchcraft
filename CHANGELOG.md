@@ -10,6 +10,8 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Save as scene… in the right-click menu**, under Camera, on empty space in the view.
 - **Saved scene confirmation.** The Views panel, Previz, Render and the right-click menu ask before replacing a scene.
   After saving, the scene tab scrolls into sight and stays highlighted alongside a brief confirmation.
+- **Lamp brightness in lumens and colour temperature in kelvin.** In Materials, choose Lamp and a material to light a
+  native render. Start with 800 lm at 2700 K, or restore the original finish. Faces with the same material share the light output.
 
 ### Changed
 - **Faster scene changes.** Saving a camera or recalling a view with unchanged model settings now keeps the drawing in memory. Recalling a scene applies its section cut once.
@@ -21,6 +23,8 @@ What changed in each SketchCraft release, newest first. The format follows
 - **Map region no longer opens terminal windows on Windows.** Each piece of the map flashed one up and took the keyboard. The
   same goes for making videos, Blender renders, DWG and IFC files, and plugin downloads. Moving the map now drops the pieces it
   no longer shows, and closing it stops the rest. (Refs #971)
+- **Small lamps in renders.** Emission strength controls how brightly a material lights its surroundings. The renderer now samples light from glowing faces directly on both CPU and GPU.
+  Surfaces with the Glow finish, which has a strength of 3, now render three times as bright as before.
 - **LayOut pages look like they did in LayOut.** A `.layout` page now shows its coloured shapes and pictures on the sheet,
   not only its lines, with pictures the right way up. The page keeps its own border and title block, without one of ours
   drawn over it. (Refs #784, Refs #851)

@@ -3041,6 +3041,8 @@ export default {
   "materials.isLaid": "Được trải dọc theo từng mặt được sơn.",
   "materials.tileWidth": "Độ rộng ô lát",
   "materials.pbr": "Bộ PBR",
+  "materials.lamp": "Đèn",
+  "materials.lampTip": "Trong trình kết xuất tích hợp, các mặt trước dùng vật liệu này chia sẻ tổng lumen. Kelvin xác định màu. Khôi phục để trở về bề mặt gốc.",
   "materials.pbr.tip": "Ảnh độ nhám, độ kim loại và pháp tuyến từ một bộ PBR miễn phí (ambientCG, Poly Haven), trải giống như ảnh màu",
   "materials.roughness": "Độ nhám {v}",
   "materials.metalness": "Độ kim loại {v}",

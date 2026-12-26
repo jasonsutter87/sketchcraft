@@ -3040,6 +3040,8 @@ export default {
   "materials.isLaid": "ປູລຽບຕາມແຕ່ລະໜ້າທີ່ຖືກທາ.",
   "materials.tileWidth": "ຄວາມກວ້າງແຜ່ນລວດລາຍ",
   "materials.pbr": "ຊຸດ PBR",
+  "materials.lamp": "ຫຼອດໄຟ",
+  "materials.lampTip": "ໃນການເຣນເດີໃນຕົວ ດ້ານໜ້າທັງໝົດທີ່ໃຊ້ວັດສະດຸນີ້ແບ່ງລູເມນຮ່ວມກັນ. ເຄວິນກຳນົດສີ. ກູ້ຄືນເພື່ອໃຊ້ຜິວເດີມ.",
   "materials.pbr.tip": "ຮູບຄວາມຫຍາບ, ຄວາມເປັນໂລຫະ ແລະ ນໍມອນ ຈາກຊຸດ PBR ຟຣີ (ambientCG, Poly Haven), ວາງແບບດຽວກັບຮູບສີ",
   "materials.roughness": "ຄວາມຫຍາບ {v}",
   "materials.metalness": "ຄວາມເປັນໂລຫະ {v}",

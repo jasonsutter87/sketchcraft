@@ -66,7 +66,7 @@ fn plain(m: &Model, roots: Option<&[Id]>, tags_off: &BTreeSet<&str>, left: &mut 
         let material = f.material.as_ref().filter(|n| m.materials.contains_key(*n)).map(|n| label(n));
         if let Some(mat) = f.material.as_ref().and_then(|n| m.materials.get(n)) {
             left.pictures += (mat.texture.is_some() || mat.maps.is_some()) as usize;
-            let plain = Material { color: mat.color, texture: None, opacity: mat.opacity, roughness: mat.roughness, metalness: mat.metalness, glass: mat.glass, emission: mat.emission, maps: None };
+            let plain = Material { color: mat.color, texture: None, opacity: mat.opacity, roughness: mat.roughness, metalness: mat.metalness, glass: mat.glass, emission: mat.emission, lamp: mat.lamp, maps: None };
             out.materials.insert(material.clone().unwrap(), plain);
         }
         out.faces.insert(k, Face { outer: f.outer.clone(), holes: f.holes.clone(), material, group: f.group, vcol: f.vcol.clone(), ..Default::default() });

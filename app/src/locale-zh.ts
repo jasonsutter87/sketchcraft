@@ -3041,6 +3041,8 @@ export default {
   "materials.isLaid": "沿其所涂抹的每个面分别铺设。",
   "materials.tileWidth": "平铺宽度",
   "materials.pbr": "PBR 材质组",
+  "materials.lamp": "灯具",
+  "materials.lampTip": "内置渲染器中，使用该材质的所有面共享总光通量，仅正面发光。色温以开尔文为单位。还原可恢复原始饰面。",
   "materials.pbr.tip": "来自免费 PBR 材质组（ambientCG、Poly Haven）的粗糙度、金属度和法线贴图，与颜色图片的铺法一致",
   "materials.roughness": "粗糙度 {v}",
   "materials.metalness": "金属度 {v}",

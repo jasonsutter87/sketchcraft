@@ -248,6 +248,17 @@ fn visible(p: vec3f, to: vec3f) -> vec3f {
   return through;
 }
 
+// Triangle indices are packed in the first edges' spare lanes; the first second edge holds their count.
+fn emitting_side(ti: u32, m: u32, dir: vec3f) -> bool {
+  return mats[m + 5u].w == 0.0 || dot(cross(tris[ti + 1u].xyz, tris[ti + 2u].xyz), dir) < 0.0;
+}
+
+fn lamp_pdf(ti: u32, count: u32, wi: vec3f, distance_to_light: f32) -> f32 {
+  let projected = abs(dot(cross(tris[ti + 1u].xyz, tris[ti + 2u].xyz), wi)) * 0.5 * f32(count);
+  if (projected <= 0.0) { return 0.0; }
+  return min(distance_to_light * distance_to_light / projected, 1e18);
+}
+
 struct Path { light: vec3f, albedo: vec3f, normal: vec3f, missed: f32 }
 
 fn trace(o0: vec3f, d0: vec3f) -> Path {
@@ -257,6 +268,8 @@ fn trace(o0: vec3f, d0: vec3f) -> Path {
   var beta = vec3f(1.0);
   var specular = true;
   var bounce_pdf = -1.0;
+  var lamps = 0u;
+  if (P.env.w > 0u) { lamps = bitcast<u32>(tris[2u].w); }
   let studio = P.sun.w > 0.5;
   let has_env = P.env.x > 0u;
   let sun = P.sun.xyz;
@@ -345,7 +358,12 @@ fn trace(o0: vec3f, d0: vec3f) -> Path {
       out.normal = ns;
     }
     if (kind == LIGHT) {
-      out.light += beta * albedo * 6.0;
+      let ti = TS * hit.tri;
+      let m = bitcast<u32>(tris[ti].w) * MAT;
+      if (!emitting_side(ti, m, d)) { break; }
+      var weight = 1.0;
+      if (bounce_pdf >= 0.0) { weight = mis(bounce_pdf, lamp_pdf(ti, lamps, d, t)); }
+      out.light += beta * albedo * (6.0 * mats[m + 4u].w * weight);
       break;
     }
     if (kind == GLASS) {
@@ -386,6 +404,32 @@ fn trace(o0: vec3f, d0: vec3f) -> Path {
         let vis = visible(p + n * 1e-3, wi);
         let f = bsdf(ns, wo, wi, a, f0, diffuse, p_spec);
         out.light += beta * vis * env_eval(wi) * P.up.w * f.xyz * (ci * mis(pe, f.w) / pe);
+      }
+    }
+    // Direct light from an emitter, balanced against the ordinary bounce as in Scene::trace.
+    if (lamps > 0u && depth + 1u < P.size.z) {
+      let i = min(u32(rnd() * f32(lamps)), lamps - 1u);
+      let index = bitcast<u32>(tris[TS * i + 1u].w);
+      let ti = TS * index;
+      let u = sqrt(rnd());
+      let v = u * rnd();
+      let q = tris[ti].xyz + tris[ti + 1u].xyz * (u - v) + tris[ti + 2u].xyz * v;
+      let start = p + n * 1e-3;
+      let ray = q - start;
+      let dir = ray / max(length(ray), 1e-12);
+      let ci = dot(ns, dir);
+      let pe = lamp_pdf(ti, lamps, dir, length(ray));
+      let m = bitcast<u32>(tris[ti].w) * MAT;
+      if (emitting_side(ti, m, dir) && pe > 1e-8 && ci > 0.0 && dot(n, dir) > 0.0 && closest(start, dir, false).tri == index) {
+        var color = mats[m].xyz;
+        let tex = bitcast<u32>(mats[m + 1u].z);
+        if (tex != NONE) {
+          let at = q - mats[m + 4u].xyz;
+          color = texel(tex, dot(at, mats[m + 2u].xyz) / mats[m + 2u].w, dot(at, mats[m + 3u].xyz) / mats[m + 3u].w);
+        }
+        let tint = tris[ti + 6u].xyz * (1.0 - u) + tris[ti + 7u].xyz * (u - v) + tris[ti + 8u].xyz * v;
+        let f = bsdf(ns, wo, dir, a, f0, diffuse, p_spec);
+        out.light += beta * color * tint * (6.0 * mats[m + 4u].w) * f.xyz * (ci * mis(pe, f.w) / pe);
       }
     }
     var wi: vec3f;

@@ -904,6 +904,7 @@ fn rest_of_scene(root: &Model, at: Editing, opened: &Opened, m: &Model, textures
             "metalness": m.metalness,
             "glass": m.glass,
             "emission": m.emission,
+            "lamp": m.lamp,
             "maps": m.maps.as_ref().map(|k| json!({"roughness": k.roughness, "metalness": k.metalness, "normal": k.normal, "normalStrength": k.normal_strength})),
         })).collect::<Vec<_>>(),
         // face-me figures: triangles and edges around their own point, and the
