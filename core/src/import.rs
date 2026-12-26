@@ -20,6 +20,8 @@ pub struct ImportResult {
     pub groups: usize,
     pub faces: usize,
     pub skipped: usize,
+    /// an OBJ's material files that were too big to read, so their colors are missing (20 at most)
+    pub material_files_left_out: Vec<String>,
 }
 
 /// `newmtl` name -> diffuse color, from an .mtl file's text.
@@ -63,6 +65,7 @@ pub fn import_obj(m: &mut Model, text: &str, dir: Option<&Path>, name: &str, y_u
     // each material file is read once, however many lines name it
     let mut libs: std::collections::HashSet<String> = Default::default();
     let mut libs_left = crate::safety::MAX_MTL_BYTES;
+    let mut left_out: Vec<String> = vec![];
     loop {
     let lines: Vec<&str> = all_lines.by_ref().take(BLOCK).collect();
     if lines.is_empty() {
@@ -101,9 +104,20 @@ pub fn import_obj(m: &mut Model, text: &str, dir: Option<&Path>, name: &str, y_u
                 let file = it.collect::<Vec<_>>().join(" ");
                 // the material file sits beside the OBJ: a bare file name, never a path out of its folder
                 let plain = !file.is_empty() && std::path::Path::new(&file).file_name().is_some_and(|n| n == std::ffi::OsStr::new(&file)) && !file.contains(['/', '\\', ':']);
-                if let Some(t) = dir.filter(|_| plain && libs.insert(file.clone())).and_then(|d| crate::safety::read_regular_string(&d.join(&file), libs_left).ok()) {
-                    libs_left = libs_left.saturating_sub(t.len() as u64);
-                    colors.extend(parse_mtl(&t));
+                if let Some(at) = dir.filter(|_| plain && libs.insert(file.clone())).map(|d| d.join(&file)) {
+                    match crate::safety::read_regular_string(&at, libs_left) {
+                        Ok(t) => {
+                            libs_left = libs_left.saturating_sub(t.len() as u64);
+                            colors.extend(parse_mtl(&t));
+                        }
+                        // (one that isn't there is nothing to tell: many OBJ files name a material file they came without)
+                        Err(_) if std::fs::metadata(&at).is_ok_and(|f| f.is_file() && f.len() > libs_left) => {
+                            if left_out.len() < 20 {
+                                left_out.push(file.chars().take(80).collect());
+                            }
+                        }
+                        Err(_) => {}
+                    }
                 }
             }
             Some("usemtl") => material = Some(it.collect::<Vec<_>>().join(" ")),
@@ -167,5 +181,5 @@ pub fn import_obj(m: &mut Model, text: &str, dir: Option<&Path>, name: &str, y_u
     m.definitions.insert(component, Definition { name: name.to_string(), model: std::sync::Arc::new(def), attrs: Default::default(), source: None, cuts: false, face_me: false, cut: None });
     let instance = m.new_id();
     m.instances.insert(instance, Instance { parent: None, def: component, name: name.to_string(), transform: DMat4::from_translation(at), tag: None, hidden: false, attrs: Default::default() });
-    Ok(ImportResult { instance, component, groups: objects.len(), faces, skipped })
+    Ok(ImportResult { instance, component, groups: objects.len(), faces, skipped, material_files_left_out: left_out })
 }

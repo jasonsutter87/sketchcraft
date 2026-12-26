@@ -300,7 +300,11 @@ impl Engine {
                 let p = path.as_deref().map(std::path::Path::new);
                 let label = name.or_else(|| p.and_then(|p| p.file_stem()).map(|s| tidy_name(&s.to_string_lossy()))).unwrap_or_else(|| "Imported".into());
                 let r = crate::import::import_obj(m, &text, p.and_then(|p| p.parent()), &label, up.eq_ignore_ascii_case("y"), scale, v3(at))?;
-                json!({"instance": r.instance, "component": r.component, "groups": r.groups, "faces": r.faces, "skipped": r.skipped})
+                let mut v = json!({"instance": r.instance, "component": r.component, "groups": r.groups, "faces": r.faces, "skipped": r.skipped});
+                if !r.material_files_left_out.is_empty() {
+                    v["material_files_left_out"] = json!(r.material_files_left_out);
+                }
+                v
             }
             Command::ImportStl { path, data, units, merge_coplanar, at, name } => {
                 let bytes = mesh_file_bytes("import_stl", "STL", data, &path)?;

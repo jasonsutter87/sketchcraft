@@ -54,6 +54,17 @@ describe("map tiles waiting to load (#971)", () => {
     expect(asked).toHaveLength(4);
   });
 
+  it("loads what a map asks for after saying it shows it, whatever another map does in between (#927)", async () => {
+    const [a, b] = [{}, {}];
+    look(a, row(10, 8));
+    m.showing(b, row(11, 8)); // as the picker does it: said first, asked for next
+    m.showing(a, row(10, 8)); // the other map is drawn again
+    for (let x = 0; x < 8; x++) m.want(11, x, 0);
+    m.showing(a, row(10, 8));
+    await settle();
+    expect(asked.filter((k) => k.startsWith("11/"))).toHaveLength(8);
+  });
+
   it("keeps what another open map still shows", async () => {
     const [a, b] = [{}, {}];
     look(a, row(10, 8));

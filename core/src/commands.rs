@@ -297,6 +297,8 @@ pub struct Engine {
     pub undo_budget: usize,
     /// what each copy of the model in the undo and redo lists measured, so a step is measured once, not on every command
     step_sizes: HashMap<(usize, usize, usize), usize>,
+    /// what a copy in the history holds that the one after it doesn't share, by the two of them
+    step_alone: HashMap<((usize, usize, usize), (usize, usize, usize)), usize>,
     /// an open batch: the model before it began, the revision then, and when
     batch: Option<(Model, u64, crate::clock::Instant)>,
     /// whose the open batch is (see `BatchKind`)
@@ -1409,9 +1411,13 @@ impl Engine {
     /// (the newest step is always kept).
     fn trim_undo(&mut self) {
         let mut memo = std::mem::take(&mut self.step_sizes);
-        let mut total: usize = self.undo.iter().map(|s| step_bytes(&mut memo, s)).sum();
+        let mut alone = std::mem::take(&mut self.step_alone);
+        let held = alone_bytes(&mut alone, &self.undo, &self.model);
+        let mut gone = 0;
+        let mut total: usize = self.undo.iter().map(|s| step_bytes(&mut memo, s)).sum::<usize>() + held.iter().sum::<usize>();
         while self.undo.len() > UNDO_LIMIT || (self.undo.len() > 1 && total > if self.undo_budget == 0 { UNDO_BYTES } else { self.undo_budget }) {
-            total = total.saturating_sub(step_bytes(&mut memo, &self.undo[0]));
+            total = total.saturating_sub(step_bytes(&mut memo, &self.undo[0]) + held[gone]);
+            gone += 1;
             self.undo.remove(0);
             if !self.step_origins.is_empty() {
                 self.step_origins.remove(0);
@@ -1419,9 +1425,12 @@ impl Engine {
         }
         // what Redo holds counts against the same memory (patches are small; copies are not)
         let limit = if self.undo_budget == 0 { UNDO_BYTES } else { self.undo_budget };
-        let mut redo_total: usize = self.redo.iter().map(|s| step_bytes(&mut memo, s)).sum();
+        let held = alone_bytes(&mut alone, &self.redo, &self.model);
+        let mut gone = 0;
+        let mut redo_total: usize = self.redo.iter().map(|s| step_bytes(&mut memo, s)).sum::<usize>() + held.iter().sum::<usize>();
         while self.redo.len() > 1 && redo_total > limit {
-            redo_total = redo_total.saturating_sub(step_bytes(&mut memo, &self.redo[0]));
+            redo_total = redo_total.saturating_sub(step_bytes(&mut memo, &self.redo[0]) + held[gone]);
+            gone += 1;
             self.redo.remove(0);
             if !self.redo_origins.is_empty() {
                 self.redo_origins.remove(0);
@@ -1430,7 +1439,9 @@ impl Engine {
         // forget the copies that are gone
         let live: std::collections::HashSet<(usize, usize, usize)> = self.undo.iter().chain(self.redo.iter()).flat_map(step_keys).collect();
         memo.retain(|k, _| live.contains(k));
+        alone.retain(|(a, b), _| live.contains(a) && live.contains(b));
         self.step_sizes = memo;
+        self.step_alone = alone;
     }
 
     /// Undo (`back`) or Redo one step. A step taken since the last reload is a copy of the model; one taken before
@@ -1797,6 +1808,33 @@ fn step_keys(s: &Step) -> Vec<(usize, usize, usize)> {
 
 fn sized(memo: &mut HashMap<(usize, usize, usize), usize>, m: &Model) -> usize {
     *memo.entry(model_key(m)).or_insert_with(|| m.approx_bytes())
+}
+
+/// For each step of a list, what only it still holds of the parts copies share (`Model::unshared_bytes`): each copy is set
+/// against the one after it, the last against the model as it is now. Two copies in the history never change, so a pair is
+/// measured once.
+#[allow(clippy::type_complexity)]
+fn alone_bytes(memo: &mut HashMap<((usize, usize, usize), (usize, usize, usize)), usize>, steps: &[Step], now: &Model) -> Vec<usize> {
+    let mut out = vec![0; steps.len()];
+    let mut next: Option<&Model> = None;
+    for (i, s) in steps.iter().enumerate().rev() {
+        let mut against = |m: &Model, next: Option<&Model>| match next {
+            Some(n) => *memo.entry((model_key(m), model_key(n))).or_insert_with(|| m.unshared_bytes(n)),
+            None => m.unshared_bytes(now),
+        };
+        match s {
+            Step::Snap(m) => {
+                out[i] = against(m, next);
+                next = Some(m);
+            }
+            Step::Patch(_) => {}
+            Step::Stale { before, after } => {
+                out[i] = against(after, next) + against(before, Some(after));
+                next = Some(before);
+            }
+        }
+    }
+    out
 }
 
 /// `Step::approx_bytes`, measuring each copy of the model once.

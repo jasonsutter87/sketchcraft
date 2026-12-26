@@ -32,6 +32,8 @@ export function want(z: number, x: number, y: number) {
   void pump();
   return null;
 }
+/** What a tile shows now, asking for nothing. */
+const have = (key: string) => tiles.get(key) ?? null;
 /** what each map on screen shows now, by picker */
 const inView = new Map<object, Set<string>>();
 /**
@@ -125,11 +127,18 @@ export function RegionPicker({ value, onChange, min = 50, max = 1000, units = "m
       if (ty < 0 || ty >= n) continue;
       const x = ((tx % n) + n) % n;
       shown.push(`${zoom}/${x}/${ty}`);
-      imgs.push({ key: `${zoom}/${tx}/${ty}`, left: tx * TILE - (cx - W / 2), top: ty * TILE - (cy - H / 2), src: mapOn ? want(zoom, x, ty) : null });
+      imgs.push({ key: `${zoom}/${tx}/${ty}`, left: tx * TILE - (cx - W / 2), top: ty * TILE - (cy - H / 2), src: mapOn ? have(`${zoom}/${x}/${ty}`) : null });
     }
 
+  // Say what is in view first, then ask for it: a tile asked for while drawing could be dropped again by another open map
+  // before this one had said it shows it, and it stayed blank until the map was moved (#927).
   useEffect(() => {
     showing(map, shown);
+    if (!mapOn) return;
+    for (const key of shown) {
+      const [z, x, y] = key.split("/").map(Number);
+      want(z, x, y);
+    }
   });
 
   const move = (x: number, y: number) => {
