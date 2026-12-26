@@ -137,3 +137,43 @@ fn native_render_contains_foliage_without_mutating_the_document() {
     );
     assert_eq!(serde_json::to_value(&e.model).unwrap(), saved);
 }
+
+#[test]
+fn understory_recipes_are_transient_pickable_and_visible_in_render() {
+    let (mut e, id) = trunk();
+    let mut opts = pt::PtOpts {
+        width: 80,
+        height: 64,
+        samples: 1,
+        denoise: false,
+        ground: false,
+        ..Default::default()
+    };
+    opts.camera.eye = [0., -3., 1.5];
+    opts.camera.target = [0., 0., 0.3];
+    let bare = pt::render(&e.model, &opts);
+    let base = scene::build(&e.model, None);
+    let count = e.model.expanded_count().unwrap();
+    for kind in ["maple", "shrub", "rock", "moss"] {
+        let recipe = json!({"kind":kind,"seed":42}).to_string();
+        run(
+            &mut e,
+            json!({"cmd":"set_attrs","id":id,"attrs":{"garden_v1":recipe}}),
+        );
+        let saved = serde_json::to_value(&e.model).unwrap();
+        let view = scene::build(&e.model, None);
+        let owners = view["triFace"].as_array().unwrap();
+        assert!(owners.len() > base["triFace"].as_array().unwrap().len());
+        assert!(owners.iter().all(|v| v == id));
+        assert_ne!(pt::render(&e.model, &opts), bare, "{kind}");
+        assert_eq!(saved, serde_json::to_value(&e.model).unwrap());
+        assert_eq!(count, e.model.expanded_count().unwrap());
+    }
+    for bad in [r#"{"kind":"oak","seed":3}"#, r#"{"kind":"rock","seed":-1}"#] {
+        run(
+            &mut e,
+            json!({"cmd":"set_attrs","id":id,"attrs":{"garden_v1":bad}}),
+        );
+        assert_eq!(base["positions"], scene::build(&e.model, None)["positions"]);
+    }
+}

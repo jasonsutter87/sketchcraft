@@ -6,6 +6,7 @@ use crate::model::{Id, Model};
 use glam::{DMat4, DVec3};
 use std::f64::consts::TAU;
 
+mod garden;
 const ATTR: &str = "pine_crowns_v1";
 const MAX_PADS: usize = 2048;
 const DETAIL_BUDGET: usize = 520_000;
@@ -16,9 +17,16 @@ struct Recipe {
     pads: Vec<[f64; 4]>,
 }
 
+#[derive(serde::Deserialize)]
+struct GardenRecipe {
+    seed: u32,
+    kind: garden::Kind,
+}
+
 struct Pad {
     owner: Id,
     seed: u32,
+    kind: Option<garden::Kind>,
     transform: DMat4,
     pixels: f64,
 }
@@ -49,6 +57,9 @@ impl Pad {
                 color,
             )
         };
+        if let Some(kind) = self.kind {
+            return kind.grow(self.seed, level, &mut triangle);
+        }
         let mut rng = Random(self.seed);
         let start = rng.unit() * TAU;
         for i in 0..7 {
@@ -151,7 +162,7 @@ fn projected(t: DMat4, o: &crate::pt::PtOpts) -> f64 {
 pub(crate) fn draw(m: &Model, camera: Option<&crate::pt::PtOpts>, emit: &mut Emit<'_>) {
     let mut pads = Vec::new();
     'trees: for (&owner, inst) in &m.instances {
-        let Some(raw) = inst.attrs.get(ATTR) else {
+        let Some(raw) = inst.attrs.get(ATTR).or_else(|| inst.attrs.get("garden_v1")) else {
             continue;
         };
         if raw.len() > 2048
@@ -167,8 +178,22 @@ pub(crate) fn draw(m: &Model, camera: Option<&crate::pt::PtOpts>, emit: &mut Emi
         if def.face_me {
             continue;
         }
-        let Ok(r) = serde_json::from_str::<Recipe>(raw) else {
-            continue;
+        let (r, kind) = if inst.attrs.contains_key(ATTR) {
+            let Ok(r) = serde_json::from_str::<Recipe>(raw) else {
+                continue;
+            };
+            (r, None)
+        } else {
+            let Ok(g) = serde_json::from_str::<GardenRecipe>(raw) else {
+                continue;
+            };
+            (
+                Recipe {
+                    seed: g.seed,
+                    pads: vec![[0., 0., 0., 1.]],
+                },
+                Some(g.kind),
+            )
         };
         if r.pads.is_empty()
             || r.pads.len() > 12
@@ -191,6 +216,7 @@ pub(crate) fn draw(m: &Model, camera: Option<&crate::pt::PtOpts>, emit: &mut Emi
                 }
                 pads.push(Pad {
                     owner,
+                    kind,
                     seed: r.seed.wrapping_add((i as u32).wrapping_mul(2654435761)),
                     transform: t,
                     pixels: camera.map_or(0., |o| projected(t, o)),
@@ -214,10 +240,16 @@ pub(crate) fn draw(m: &Model, camera: Option<&crate::pt::PtOpts>, emit: &mut Emi
         } else {
             0
         };
-        while level > 0 && [0, 1288, 4228, 15008][level] > left {
+        let cost = |l| {
+            p.kind
+                .map_or([0, 1288, 4228, 15008][l], |kind| kind.cost(l))
+        };
+        while level > 0 && cost(level) > left {
             level -= 1;
         }
-        left -= [0, 1288, 4228, 15008][level];
+        if level > 0 {
+            left -= cost(level);
+        }
         p.grow(level, emit);
     }
 }
