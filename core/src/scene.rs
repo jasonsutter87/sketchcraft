@@ -992,6 +992,8 @@ fn rest_of_scene(root: &Model, at: Editing, opened: &Opened, m: &Model, textures
         "classes": root.classes,
         "location": root.location,
         "environment": root.environment,
+        // the placements plants grow on: a landscape is laid out without them (viewport/landscape.ts)
+        "planted": if root.environment.is_some() { crate::pine::owners(root).into_iter().collect::<Vec<_>>() } else { Vec::new() },
         "hdri": root.hdri.as_ref().map(|h| json!({"id": hdri_id(&h.data), "rotation": h.rotation, "strength": h.strength})),
         "photoPoints": root.photo_points,
         "cages": root.cages.iter().filter(|(g, _)| root.groups.contains_key(g)).map(|(g, c)| (g.to_string(), c.for_window())).collect::<std::collections::BTreeMap<_, _>>(),
