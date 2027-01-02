@@ -491,6 +491,25 @@ pub fn guide_at(view: &View, guides: &[Guide], half: f64) -> Option<usize> {
 /// The nearest thing so far.
 struct Best<T>(Option<(f64, T)>);
 
+/// Points this close on screen (px) are the same spot: the one nearer the camera is taken (#1066).
+const SAME_SPOT: f64 = 0.5;
+
+impl Best<(DVec3, Kind, Word)> {
+    /// `offer` for a point: of two on the same spot of the screen (a top and a bottom corner in a flat view), the one
+    /// nearer the camera, the one you see, wins; otherwise the nearer to the cursor, as `offer`.
+    fn offer_point(&mut self, away: Option<f64>, r: f64, x: (DVec3, Kind, Word), ray: &Ray) {
+        let Some(d) = away.filter(|&d| d < r) else { return };
+        let depth = |q: DVec3| (q - ray.o).dot(ray.d);
+        let better = match &self.0 {
+            None => true,
+            Some((bd, b)) => d < bd - SAME_SPOT || (d < bd + SAME_SPOT && depth(x.0) < depth(b.0) - 1e-9),
+        };
+        if better {
+            self.0 = Some((d, x));
+        }
+    }
+}
+
 impl<T> Best<T> {
     const NONE: Self = Best(None);
     /// `x`, `away` pixels off, when that is within `r` and nearer than what there is.
@@ -536,7 +555,7 @@ pub fn infer(view: &View, s: &Scene, axes: &Axes, ask: &Ask, scan: Option<Option
     let consider = |q: DVec3, kind: Kind, word: Word, r: f64, best: &mut Best<_>| {
         let d = view.away(q).filter(|&d| d < r);
         if d.is_some() && on_plane(q) && visible(q) {
-            best.offer(d, r, (q, kind, word));
+            best.offer_point(d, r, (q, kind, word), &ray);
         }
     };
     for (a, b) in found(s.edges, |i| next_point(view, s.edges, i, ENDPOINT_RADIUS, false)) {
@@ -596,6 +615,11 @@ pub fn infer(view: &View, s: &Scene, axes: &Axes, ask: &Ask, scan: Option<Option
         let away = |q: DVec3| if on_plane(q) && q.distance(o) >= 1e-4 { view.away(q) } else { None };
         let mut best = Best::NONE;
         for (k, along) in numbered(axes) {
+            // an axis that points straight into the screen (blue in a Top view) can't be followed with the mouse:
+            // every point on it is under the cursor at once (#1066)
+            if along.dot(ray.d).abs() > 0.999 {
+                continue;
+            }
             let q = ray.closest(o, along);
             best.offer(away(q), POINT_RADIUS, (q, k, along));
         }
@@ -847,6 +871,33 @@ mod tests {
         let n = centers(&mut pts, &[24, 24, 24, 2]);
         assert_eq!(n, 2, "not the oval, nor a single line");
         assert!(pts[0].distance(one) < 1e-9 && pts[1].distance(two) < 1e-9, "{:?}", &pts[..2]);
+    }
+
+    /// Looking straight down (a Top view, parallel), the cursor over (0, 0).
+    fn top_view() -> View {
+        let eye = DVec3::new(0.0, 0.0, 50.0);
+        let look = DMat4::look_at_rh(eye, DVec3::ZERO, DVec3::Y);
+        View { m: DMat4::orthographic_rh_gl(-10.0, 10.0, -7.0, 7.0, 0.1, 500.0) * look, size: SIZE, cursor: SIZE / 2.0, ray: Ray { o: eye, d: DVec3::NEG_Z } }
+    }
+
+    #[test]
+    fn in_a_top_view_the_top_corner_wins_over_the_one_under_it() {
+        // a 30 mm tall upright edge right under the cursor, listed bottom first: the corner you see is the top one (#1066)
+        for edges in [[[[0.0, 0.0, 0.0], [0.0, 0.0, 0.03]]], [[[0.0, 0.0, 0.03], [0.0, 0.0, 0.0]]]] {
+            let scene = Scene { edges: &edges, guides: &[], centers: &[], crossings: &[], origin: DVec3::new(5.0, 5.0, 0.0) };
+            let s = infer(&top_view(), &scene, &AXES, &Ask::default(), None, &mut Recent::NONE).unwrap();
+            assert_eq!(s.kind, Kind::Endpoint);
+            assert!((s.p.z - 0.03).abs() < 1e-6, "{:?}", s.p);
+        }
+    }
+
+    #[test]
+    fn in_a_top_view_the_blue_axis_is_not_followed() {
+        // from a point right under the cursor, nothing along blue: it points into the screen (#1066)
+        let scene = Scene { edges: &[], guides: &[], centers: &[], crossings: &[], origin: DVec3::new(5.0, 5.0, 0.0) };
+        let ask = Ask { anchor: Some(DVec3::new(0.001, 0.0, 0.0)), ..Ask::default() };
+        let s = infer(&top_view(), &scene, &AXES, &ask, None, &mut Recent::NONE);
+        assert!(s.is_none_or(|s| s.axis != Some(2)), "{s:?}");
     }
 
     #[test]
