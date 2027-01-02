@@ -71,6 +71,9 @@ export function AxisGizmo({
     let raf = 0;
     const m = new THREE.Matrix4();
     const v = new THREE.Vector3();
+    // what was drawn last: nothing to change while the camera keeps still (#1063)
+    const last = new THREE.Matrix4();
+    let drawn: SVGSVGElement | null = null;
     const tick = () => {
       raf = requestAnimationFrame(tick);
       const cam = camera();
@@ -78,6 +81,9 @@ export function AxisGizmo({
       if (!cam || !el) return;
       // the view's rotation only: world axes as the camera sees them
       m.extractRotation(cam.matrixWorldInverse);
+      if (drawn === el && m.equals(last)) return;
+      last.copy(m);
+      drawn = el;
       const c = SIZE / 2;
       const order: [string, number][] = [];
       for (const a of AXES) {

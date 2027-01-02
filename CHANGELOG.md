@@ -32,6 +32,8 @@ What changed in each SketchCraft release, newest first. The format follows
   signature, so someone who broke into the website couldn't pass off another plugin or model. (#816)
 
 ### Fixed
+- **The axis gizmo rests when the view does.** It redrew itself on every frame while nothing moved, which on Linux kept
+  more than one processor core busy. Thanks to @Bargsteen, who measured it. (#1063)
 - **Hiding a tag reaches inside components.** Turning off a tag now also hides what carries it inside a component, such as a door's
   swing or a tagged part of a SketchUp import, and renaming a tag renames it there too. (Refs #851)
 - **Walls drawn with the Line tool always fill in.** On a shape that wasn't square to the axes, the last line could close a wall
