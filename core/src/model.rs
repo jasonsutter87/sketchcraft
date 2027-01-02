@@ -3041,6 +3041,11 @@ impl Model {
             self.faces.retain(|_, f| !inside(&f.group));
             self.edges.retain(|_, e| !inside(&e.group));
             self.vertices.retain(|_, v| !inside(&v.group));
+            // a line or face of another group that still ends on one of those corners goes with them: left, it would
+            // point at nothing (#1069: a loose line grouped before the fix; any older file)
+            let vertices = &self.vertices;
+            self.edges.retain(|_, e| vertices.contains_key(&e.a) && vertices.contains_key(&e.b));
+            self.faces.retain(|_, f| f.loops().flatten().all(|v| vertices.contains_key(v)));
             self.instances.retain(|_, i| !inside(&i.parent));
             for g in &tree {
                 self.groups.remove(g);
@@ -3270,7 +3275,16 @@ impl Model {
         }
         // a corner that faces outside the group also use can't belong to both: the
         // group gets its own copy (and its own copies of the edges between them)
-        let shared: BTreeSet<Id> = self.faces.iter().filter(|(k, _)| !inside.contains(k)).flat_map(|(_, f)| f.loops().flatten().copied()).filter(|v| verts.contains(v)).collect();
+        let mut shared: BTreeSet<Id> = self.faces.iter().filter(|(k, _)| !inside.contains(k)).flat_map(|(_, f)| f.loops().flatten().copied()).filter(|v| verts.contains(v)).collect();
+        // nor can one that an outside loose line (a side of no face going in) ends on: the line stays where it is, on
+        // the original corner, and would otherwise join the outside to a corner the group owns (#1069)
+        let sides_in: BTreeSet<(Id, Id)> = faces.iter().flat_map(|f| self.faces[f].loops().flat_map(|l| pairs(l).map(|(a, b)| (a.min(b), a.max(b))).collect::<Vec<_>>()).collect::<Vec<_>>()).collect();
+        for e in self.edges.values() {
+            // (a line with both ends on the group's corners goes in with it, as before)
+            if verts.contains(&e.a) != verts.contains(&e.b) && !sides_in.contains(&(e.a.min(e.b), e.a.max(e.b))) {
+                shared.extend([e.a, e.b].into_iter().filter(|v| verts.contains(v)));
+            }
+        }
         let mut remap: HashMap<Id, Id> = HashMap::new();
         for v in &shared {
             let p = self.vertices[v].p;
@@ -4639,6 +4653,30 @@ impl Model {
     /// Things in the model that refer to something that isn't there, as short phrases ("edge 7", "material #ff0000"),
     /// sorted, at most `MAX_PROBLEMS`. `full` false: only what would make drawing or saving panic or fail (a point,
     /// a component definition that is missing); `full` true: also every group, material and other reference.
+    /// Drop loose lines (the side of no face) that end on a point that isn't there, and say how many went. Such a line
+    /// draws nothing and nothing needs it; a file that has them (#1069: a group deleted while a loose line still ended
+    /// on its corner) opens without them instead of being refused. Lines of faces are left for `broken_refs` to judge.
+    pub fn drop_dangling_lines(&mut self) -> usize {
+        let vertices = &self.vertices;
+        let dangling: Vec<Id> = self.edges.iter().filter(|(_, e)| !vertices.contains_key(&e.a) || !vertices.contains_key(&e.b)).map(|(k, _)| *k).collect();
+        if dangling.is_empty() {
+            return 0;
+        }
+        let sides: std::collections::HashSet<(Id, Id)> = self.faces.values().flat_map(|f| f.loops().flat_map(|l| pairs(l).map(|(a, b)| (a.min(b), a.max(b))).collect::<Vec<_>>()).collect::<Vec<_>>()).collect();
+        let mut gone = 0;
+        for id in dangling {
+            let e = &self.edges[&id];
+            if !sides.contains(&(e.a.min(e.b), e.a.max(e.b))) {
+                self.edges.remove(&id);
+                gone += 1;
+            }
+        }
+        if gone > 0 {
+            crate::safety::note_skipped(&format!("{gone} loose line{}", if gone == 1 { "" } else { "s" }), "ended on a point that isn't in the file, so they were left out");
+        }
+        gone
+    }
+
     pub fn broken_refs(&self, full: bool) -> Vec<String> {
         let root = Root { defs: self.definitions.keys().copied().collect(), materials: self.materials.keys().cloned().collect() };
         self.broken_refs_in(full, &root)

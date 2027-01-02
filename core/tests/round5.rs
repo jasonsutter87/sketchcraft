@@ -236,10 +236,14 @@ fn restore_never_hands_out_an_id_twice_and_refuses_an_inconsistent_model() {
     let id = *bad.faces.keys().next().unwrap();
     bad.faces.get_mut(&id).unwrap().outer.push(99_999);
     assert!(e.replace_model(bad).is_err());
-    // an edge to a missing point; a placement of a missing component
+    // a line to a missing point: it draws nothing and nothing needs it, so it is left out (with a note) and the rest
+    // is restored (#1069); what comes in is consistent
     let mut bad = e.model.clone();
-    bad.edges.values_mut().next().unwrap().a = 88_888;
-    assert!(e.replace_model(bad).is_err());
+    let (&lid, line) = bad.edges.iter_mut().next().unwrap();
+    line.a = 88_888;
+    e.replace_model(bad).unwrap();
+    assert!(!e.model.edges.contains_key(&lid));
+    assert!(e.model.broken_refs(false).is_empty(), "{:?}", e.model.broken_refs(false));
 }
 
 #[test]

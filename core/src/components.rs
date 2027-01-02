@@ -632,10 +632,12 @@ impl Model {
                     if e.hidden || !visible {
                         return None;
                     }
+                    // a line whose end isn't there is left out, not the whole frame (#1069)
+                    let (Some(va), Some(vb)) = (self.vertices.get(&e.a), self.vertices.get(&e.b)) else { return None };
                     Some(WEdge {
                         owner: owner.unwrap_or(id),
-                        a: t.transform_point3(self.p(e.a)),
-                        b: t.transform_point3(self.p(e.b)),
+                        a: t.transform_point3(va.p),
+                        b: t.transform_point3(vb.p),
                         soft: e.soft,
                         path: path.clone(),
                         v: [e.a, e.b],

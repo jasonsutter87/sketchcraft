@@ -89,6 +89,7 @@ pub fn parse_model(text: &str, name: &str) -> Result<(Model, GroupRepair)> {
         bail!("{name} was saved by a newer SketchCraft ({}), so it can't be placed here: update SketchCraft to use it", ro.reasons.join("; "));
     }
     let mut m: Model = serde_json::from_str(text).with_context(|| format!("{name} isn't a SketchCraft file"))?;
+    m.drop_dangling_lines();
     // a file from outside: the same checks as opening it (consistent, ids above every id in it)
     if let Some(what) = m.broken_refs(false).first() {
         bail!("{name} isn't a consistent model ({what} refers to something that isn't there)");

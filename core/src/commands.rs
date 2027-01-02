@@ -1036,7 +1036,8 @@ impl Engine {
     }
 
     /// Replace the whole model with `model` as one undoable step (a restore from a backup).
-    pub fn replace_model(&mut self, model: Model) -> Result<crate::model::GroupRepair> {
+    pub fn replace_model(&mut self, mut model: Model) -> Result<crate::model::GroupRepair> {
+        model.drop_dangling_lines();
         if self.batch.is_some() {
             bail!("a plugin is still running; try again when it has finished");
         }
